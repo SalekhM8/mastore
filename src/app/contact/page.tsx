@@ -20,8 +20,8 @@ export default function ContactPage() {
       </p>
       <h2>Company</h2>
       <p>
-        Salekh Ventures Ltd, registered in England and Wales, company number [COMPANY NUMBER]. Registered office:
-        [REGISTERED ADDRESS].
+        Salekh Ventures Ltd, registered in England and Wales, company number 16500570. Registered office: 66 Gladstone
+        Road, Sparkbrook, Birmingham, England, B11 1LW.
       </p>
     </Prose>
   );

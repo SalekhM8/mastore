@@ -7,9 +7,9 @@ export default function PrivacyPage() {
     <Prose eyebrow="Legal" title="Privacy policy" updated="18 September 2026">
       <p>
         This policy explains what Mastore HQ ("Mastore", "we") collects, why, and what we do with it. Mastore is
-        operated by Salekh Ventures Ltd, registered in England and Wales, company number [COMPANY NUMBER], registered
-        office [REGISTERED ADDRESS]. We are the data controller for the information described here. Contact:{" "}
-        <a href="mailto:security@mastorehq.com">security@mastorehq.com</a>.
+        operated by Salekh Ventures Ltd, registered in England and Wales, company number 16500570, registered office 66
+        Gladstone Road, Sparkbrook, Birmingham, England, B11 1LW. We are the data controller for the information
+        described here. Contact: <a href="mailto:security@mastorehq.com">security@mastorehq.com</a>.
       </p>
 
       <h2>What Mastore is</h2>

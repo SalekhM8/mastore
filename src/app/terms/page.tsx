@@ -7,8 +7,8 @@ export default function TermsPage() {
     <Prose eyebrow="Legal" title="Terms of service" updated="18 September 2026">
       <p>
         These terms govern your use of Mastore HQ ("Mastore", "the service"), provided by Salekh Ventures Ltd, company
-        number [COMPANY NUMBER], registered office [REGISTERED ADDRESS] ("we", "us"). By creating an account you agree
-        to them.
+        number 16500570, registered office 66 Gladstone Road, Sparkbrook, Birmingham, England, B11 1LW ("we", "us"). By
+        creating an account you agree to them.
       </p>
 
       <h2>1. The service</h2>
