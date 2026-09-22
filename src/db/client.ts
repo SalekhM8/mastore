@@ -18,7 +18,8 @@ export function db(): postgres.Sql {
       // no prepared statements. Locally, a small pool against Docker.
       max: local ? 5 : 1,
       idle_timeout: 20,
-      connect_timeout: 10,
+      // Cold Vercel functions plus the Supabase pooler occasionally take more than ten seconds to connect.
+      connect_timeout: 30,
       prepare: false,
       ...(local ? {} : { ssl: "require" as const }),
       onnotice: () => {},
