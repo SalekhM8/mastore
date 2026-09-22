@@ -2,12 +2,19 @@ import type { ChannelAccountRow } from "@/db/channel-accounts";
 import { setAccountStatus } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { findListingByExternalId, recordRemoteQuantity } from "@/db/listings";
+import {
+  findListingByExternalId,
+  recordListingDetails,
+  recordListingStatus,
+  recordRemoteQuantity,
+  toListingRef,
+} from "@/db/listings";
 import { logActivity, raiseIncident } from "@/db/ops";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { planInbound } from "@/domain/ledger/inbound";
 import { withContext } from "@/lib/log";
-import { CHANNEL_LABEL } from "./connectors";
+import { CHANNEL_LABEL, getConnector } from "./connectors";
+import { loadFreshAccount } from "./credentials";
 import { requestPushesOrRun } from "./push";
 
 /**
@@ -23,6 +30,11 @@ export interface InboundSummary {
   ignored: number;
   jobsRequested: number;
   oversells: number;
+}
+
+async function currentOnHand(skuId: string): Promise<number> {
+  const rows = await db()<{ on_hand: number }[]>`select on_hand from public.sku_stock where sku_id = ${skuId}`;
+  return rows[0]?.on_hand ?? 0;
 }
 
 async function skuForOrderLine(workspaceId: string, saleKey: string): Promise<string | null> {
@@ -71,8 +83,73 @@ export async function processInbound(
         });
         continue;
       case "listing_changed": {
+        // The seller changed the listing on the marketplace itself. Follow the marketplace: read the
+        // live quantity, and if it disagrees with the ledger, record a manual adjustment sourced from
+        // this account so every other channel is updated and this one is not pushed back.
         const listing = await findListingByExternalId(account.id, plan.externalListingId);
-        if (listing && plan.quantity !== undefined) await recordRemoteQuantity(listing.id, plan.quantity);
+        if (!listing) {
+          summary.ignored++;
+          continue;
+        }
+        let quantity = plan.quantity;
+        let status = plan.status;
+        if ((quantity === undefined || status === undefined) && listing.managed) {
+          const connector = getConnector(channel);
+          const fresh = await loadFreshAccount(channel, account.id);
+          if (connector?.snapshotListing && fresh.ok) {
+            const snap = await connector.snapshotListing(fresh.context, toListingRef(listing));
+            if (snap.kind === "ok") {
+              quantity = snap.value.available;
+              status = snap.value.status;
+              if (snap.value.priceMinor > 0 || snap.value.title) {
+                await recordListingDetails(listing.id, {
+                  ...(snap.value.title ? { title: snap.value.title } : {}),
+                  ...(snap.value.priceMinor > 0 ? { priceMinor: snap.value.priceMinor } : {}),
+                });
+              }
+            }
+          }
+        }
+        if (status === "ended" && listing.status !== "ended") {
+          await recordListingStatus(listing.id, "ended");
+          await logActivity({
+            workspaceId: account.workspace_id,
+            channelAccountId: account.id,
+            skuId: listing.sku_id,
+            message: `${label}: listing ${listing.title_snapshot ?? plan.externalListingId} was ended on ${label}.`,
+          });
+        }
+        if (quantity !== undefined) {
+          await recordRemoteQuantity(listing.id, quantity);
+          if (listing.managed && listing.sku_id && status !== "ended") {
+            const onHand = await currentOnHand(listing.sku_id);
+            if (quantity !== onHand) {
+              const result = await applyLedgerEvent({
+                workspaceId: account.workspace_id,
+                skuId: listing.sku_id,
+                kind: "manual_adjust",
+                quantityDelta: quantity - onHand,
+                idempotencyKey: `${channel}:${account.external_account_id}:listing:${plan.externalListingId}:edit:${inbound.occurredAt}`,
+                actor: `system:${channel}_edit`,
+                sourceChannelAccountId: account.id,
+                occurredAt: inbound.occurredAt,
+                metadata: { remote_quantity: quantity, previous_on_hand: onHand, source },
+              });
+              if (!result.duplicate) {
+                summary.applied++;
+                jobIds.push(...result.job_ids);
+                await logActivity({
+                  workspaceId: account.workspace_id,
+                  channelAccountId: account.id,
+                  skuId: listing.sku_id,
+                  message: `${label}: quantity changed on ${label} to ${quantity}. Stock now ${result.on_hand}, ${result.job_ids.length} other channel${result.job_ids.length === 1 ? "" : "s"} updated.`,
+                  context: { event_seq: result.event_seq, source },
+                });
+              }
+              continue;
+            }
+          }
+        }
         summary.ignored++;
         continue;
       }

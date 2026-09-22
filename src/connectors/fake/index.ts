@@ -105,6 +105,17 @@ export class FakeConnector implements ChannelConnector {
     this.pushed.push({ op: "delist", externalListingId: listing.externalListingId, value: 0 });
     return { kind: "ok", value: undefined };
   }
+  async snapshotListing(_a: AccountContext, listing: ListingRef) {
+    return {
+      kind: "ok" as const,
+      value: {
+        available: this.remoteQty.get(listing.externalListingId) ?? 0,
+        priceMinor: 1000,
+        title: `Remote ${listing.externalListingId}`,
+        status: "active" as const,
+      },
+    };
+  }
   async verifyWebhook(request: RawWebhookRequest) {
     const body = JSON.parse(request.rawBody) as { id: string; topic: string };
     return { valid: request.headers["x-fake-signature"] === "valid", externalEventId: body.id, topic: body.topic };

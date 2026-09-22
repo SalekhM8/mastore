@@ -1,7 +1,14 @@
 import { finalizeCreatedListing } from "@/db/catalogue";
 import { setAccountStatus, touchAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
-import { getListing, recordPushApplied, setListingError, skuLastEventSeq, toListingRef } from "@/db/listings";
+import {
+  getListing,
+  recordListingDetails,
+  recordPushApplied,
+  setListingError,
+  skuLastEventSeq,
+  toListingRef,
+} from "@/db/listings";
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { claimPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
 import type { Channel, PushResult } from "@/domain/channels/types";
@@ -116,6 +123,16 @@ export async function runPushJob(
     case "price":
       result = await connector.pushPrice(account, ref, job.desired.price_minor ?? 0);
       break;
+    case "listing_update": {
+      const changes = (job.desired.changes ?? {}) as { title?: string; priceMinor?: number };
+      result = await connector.updateListing(account, ref, job.desired.changes ?? {});
+      if (result.kind === "ok")
+        await recordListingDetails(listing.id, {
+          ...(changes.title ? { title: changes.title } : {}),
+          ...(changes.priceMinor ? { priceMinor: changes.priceMinor } : {}),
+        });
+      break;
+    }
     case "listing_create": {
       const created = await connector.createListing(account, job.desired.draft);
       if (created.kind === "ok") {
@@ -153,7 +170,9 @@ export async function runPushJob(
             ? `${label}: ${title} ended after stock reached 0.`
             : job.kind === "listing_create"
               ? `${label}: ${title} listed with quantity ${quantity}.`
-              : `${label}: ${title} set to ${quantity}.`,
+              : job.kind === "listing_update"
+                ? `${label}: ${title} details updated.`
+                : `${label}: ${title} set to ${quantity}.`,
         context: { job_id: jobId, kind: job.kind, quantity, duration_ms: durationMs },
       });
       jlog.info({ durationMs }, "push succeeded");

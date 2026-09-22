@@ -88,3 +88,27 @@ export async function skuLastEventSeq(skuId: string): Promise<number> {
   >`select last_event_seq from public.sku_stock where sku_id = ${skuId}`;
   return Number(rows[0]?.last_event_seq ?? 0);
 }
+
+/** Listings a product change must reach: managed and live, with the account channel. */
+export async function liveListingsForSku(skuId: string): Promise<(ChannelListingRow & { channel: string })[]> {
+  return db()<(ChannelListingRow & { channel: string })[]>`
+    select cl.*, a.channel
+    from public.channel_listings cl join public.channel_accounts a on a.id = cl.channel_account_id
+    where cl.sku_id = ${skuId} and cl.managed and cl.status in ('active','pending','error') and a.deleted_at is null`;
+}
+
+export async function recordListingDetails(
+  listingId: string,
+  details: { title?: string; priceMinor?: number },
+): Promise<void> {
+  await db()`
+    update public.channel_listings
+    set title_snapshot = coalesce(${details.title ?? null}, title_snapshot),
+        price_minor = coalesce(${details.priceMinor ?? null}, price_minor),
+        last_error = null
+    where id = ${listingId}`;
+}
+
+export async function recordListingStatus(listingId: string, status: "active" | "ended"): Promise<void> {
+  await db()`update public.channel_listings set status = ${status} where id = ${listingId}`;
+}

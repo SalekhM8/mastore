@@ -71,6 +71,11 @@ export interface ChannelConnector {
   delist(account: AccountContext, listing: ListingRef): Promise<PushResult>;
 
   verifyWebhook(request: RawWebhookRequest): Promise<WebhookVerification>;
+  /** Read one listing's live quantity, price and status. Used after a channel says a listing changed. */
+  snapshotListing?(
+    account: AccountContext,
+    listing: ListingRef,
+  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>>;
   /** Channels that push per-seller events only after being asked (eBay Platform Notifications). */
   subscribeSellerEvents?(account: AccountContext): Promise<PushResult>;
   parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]>;

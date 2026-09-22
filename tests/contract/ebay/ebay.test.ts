@@ -590,11 +590,6 @@ describe("eBay misc", () => {
     expect(calls[0].url).toBe("https://api.sandbox.ebay.com/sell/account/v1/privilege");
   });
 
-  it("updateListing is terminal not_implemented with a seller message", async () => {
-    const { c } = connector({});
-    const updated = await c.updateListing(account, inventoryListing, {});
-    expect(updated.kind).toBe("terminal");
-  });
 
   it("uses production hosts when configured", () => {
     const { c } = connector({}, { env: "production" });
@@ -725,5 +720,44 @@ describe("eBay Platform Notifications", () => {
         occurredAt: "2026-09-18T15:02:09.000Z",
       },
     ]);
+  });
+});
+
+describe("eBay listing edits", () => {
+  it("updateListing on a trading listing sends ReviseFixedPriceItem with only the changed fields", async () => {
+    const { c, calls } = connector({ "POST /ws/api.dll": () => xml(fixture("revise_fixed_price_item_ok.xml")) });
+    const res = await c.updateListing(account, tradingListing, {
+      title: "New title",
+      priceMinor: 1450,
+      photoUrls: ["https://example.com/a.jpg"],
+      brand: "Mastore",
+    });
+    expect(res).toEqual({ kind: "ok", value: undefined });
+    const req = calls[0];
+    expect(req.headers["x-ebay-api-call-name"]).toBe("ReviseFixedPriceItem");
+    expect(req.body).toContain("<ItemID>110556789099</ItemID>");
+    expect(req.body).toContain("<Title>New title</Title>");
+    expect(req.body).toContain('<StartPrice currencyID="GBP">14.50</StartPrice>');
+    expect(req.body).toContain("<PictureURL>https://example.com/a.jpg</PictureURL>");
+    expect(req.body).toContain("<Name>Brand</Name><Value>Mastore</Value>");
+    expect(req.body).not.toContain("<Description>");
+    expect(req.body).not.toContain("<ConditionID>");
+  });
+
+  it("updateListing with nothing to change makes no call", async () => {
+    const { c, calls } = connector({});
+    const res = await c.updateListing(account, tradingListing, {});
+    expect(res.kind).toBe("ok");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("snapshotListing reads live quantity, price, title and status from GetItem", async () => {
+    const { c, calls } = connector({ "POST /ws/api.dll": () => xml(fixture("get_item_snapshot.xml")) });
+    const res = await c.snapshotListing(account, tradingListing);
+    expect(calls[0].headers["x-ebay-api-call-name"]).toBe("GetItem");
+    expect(res).toEqual({
+      kind: "ok",
+      value: { available: 5, priceMinor: 1450, title: "Mastore test tee (edited on eBay)", status: "active" },
+    });
   });
 });

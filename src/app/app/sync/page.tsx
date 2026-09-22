@@ -77,7 +77,9 @@ export default async function SyncPage() {
                     ? `Quantity → ${desired.quantity ?? 0}`
                     : j.kind === "listing_create"
                       ? "Publish listing"
-                      : j.kind;
+                      : j.kind === "listing_update"
+                        ? "Update details"
+                        : j.kind;
               return (
                 <tr key={j.id}>
                   <Td className="tnum text-ink-muted">{new Date(j.created_at).toLocaleString("en-GB")}</Td>

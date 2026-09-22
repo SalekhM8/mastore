@@ -406,3 +406,86 @@ export async function setNotificationPreferences(
   if (failure) return failure;
   return { kind: "ok", value: undefined };
 }
+
+export interface ListingChanges {
+  readonly title?: string;
+  readonly description?: string;
+  readonly priceMinor?: number;
+  readonly condition?: string;
+  readonly photoUrls?: readonly string[];
+  readonly brand?: string;
+  readonly attributes?: Readonly<Record<string, string>>;
+}
+
+/** ReviseFixedPriceItem: change title, description, price, condition, photos or specifics on a live listing. */
+export async function reviseFixedPriceItem(
+  cfg: EbayConfig,
+  token: string,
+  itemId: string,
+  changes: ListingChanges,
+): Promise<PushResult> {
+  const parts: string[] = [`<ItemID>${escapeXml(itemId)}</ItemID>`];
+  if (changes.title !== undefined) parts.push(`<Title>${escapeXml(changes.title.slice(0, 80))}</Title>`);
+  if (changes.description !== undefined) parts.push(`<Description><![CDATA[${changes.description}]]></Description>`);
+  if (changes.priceMinor !== undefined)
+    parts.push(`<StartPrice currencyID="GBP">${money(changes.priceMinor)}</StartPrice>`);
+  if (changes.condition !== undefined)
+    parts.push(`<ConditionID>${CONDITION_ID[changes.condition] ?? "3000"}</ConditionID>`);
+  if (changes.photoUrls !== undefined && changes.photoUrls.length > 0)
+    parts.push(
+      `<PictureDetails>${changes.photoUrls.map((u) => `<PictureURL>${escapeXml(u)}</PictureURL>`).join("")}</PictureDetails>`,
+    );
+  const specifics = Object.entries({
+    ...(changes.brand ? { Brand: changes.brand } : {}),
+    ...(changes.attributes ?? {}),
+  });
+  if (specifics.length > 0)
+    parts.push(
+      `<ItemSpecifics>${specifics.map(([n, v]) => `<NameValueList><Name>${escapeXml(n)}</Name><Value>${escapeXml(v)}</Value></NameValueList>`).join("")}</ItemSpecifics>`,
+    );
+  if (parts.length === 1) return { kind: "ok", value: undefined };
+  const res = await call(cfg, token, "ReviseFixedPriceItem", `<Item>${parts.join("")}</Item>`);
+  if (res.kind !== "ok") return res;
+  return classify(res.value, "ReviseFixedPriceItem") ?? { kind: "ok", value: undefined };
+}
+
+export interface ItemSnapshot {
+  readonly itemId: string;
+  readonly available: number;
+  readonly priceMinor: number;
+  readonly title: string;
+  readonly status: string;
+}
+
+/** GetItem with the fields the inbound path needs after eBay tells us a listing changed. */
+export async function getItemSnapshot(
+  cfg: EbayConfig,
+  token: string,
+  itemId: string,
+): Promise<PushResult<ItemSnapshot>> {
+  const res = await call(
+    cfg,
+    token,
+    "GetItem",
+    `<ItemID>${escapeXml(itemId)}</ItemID><DetailLevel>ReturnAll</DetailLevel><OutputSelector>Item.Quantity</OutputSelector><OutputSelector>Item.SellingStatus</OutputSelector><OutputSelector>Item.Title</OutputSelector><OutputSelector>Item.StartPrice</OutputSelector>`,
+  );
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetItem");
+  if (failure) return failure;
+  const item = tagBlocks(res.value.xml, "Item")[0] ?? "";
+  const selling = tagBlocks(item, "SellingStatus")[0] ?? "";
+  const quantity = Number(tagText(item, "Quantity") ?? "0") || 0;
+  const sold = Number(tagText(selling, "QuantitySold") ?? "0") || 0;
+  const status = tagText(selling, "ListingStatus") ?? "Unknown";
+  const price = tagText(selling, "CurrentPrice") ?? tagText(item, "StartPrice") ?? "0";
+  return {
+    kind: "ok",
+    value: {
+      itemId,
+      available: status === "Active" ? Math.max(0, quantity - sold) : 0,
+      priceMinor: toMinor(price),
+      title: tagText(item, "Title") ?? "",
+      status,
+    },
+  };
+}

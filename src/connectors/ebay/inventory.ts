@@ -193,3 +193,45 @@ export async function listInventory(
     },
   };
 }
+
+/** Update the product fields of an Inventory API item (title, description, photos, condition, brand). */
+export async function updateInventoryItem(
+  cfg: EbayConfig,
+  token: string,
+  sku: string,
+  changes: { title?: string; description?: string; photoUrls?: readonly string[]; condition?: string; brand?: string },
+): Promise<PushResult> {
+  const conditionMap: Record<string, string> = {
+    new: "NEW",
+    new_other: "NEW_OTHER",
+    refurbished: "SELLER_REFURBISHED",
+    used_like_new: "LIKE_NEW",
+    used_very_good: "USED_VERY_GOOD",
+    used_good: "USED_GOOD",
+    used_acceptable: "USED_ACCEPTABLE",
+    for_parts: "FOR_PARTS_OR_NOT_WORKING",
+  };
+  const current = await exchange(cfg, apiUrl(cfg, `/sell/inventory/v1/inventory_item/${encodeURIComponent(sku)}`), {
+    method: "GET",
+    headers: restHeaders(token),
+  });
+  if (current.kind !== "ok") return current;
+  if (current.value.status < 200 || current.value.status >= 300)
+    return classifyRest(current.value, "inventory item read");
+  const body = (current.value.json ?? {}) as Record<string, unknown>;
+  const product = { ...((body.product as Record<string, unknown>) ?? {}) };
+  if (changes.title !== undefined) product.title = changes.title.slice(0, 80);
+  if (changes.description !== undefined) product.description = changes.description;
+  if (changes.photoUrls !== undefined && changes.photoUrls.length > 0) product.imageUrls = [...changes.photoUrls];
+  if (changes.brand !== undefined) product.brand = changes.brand;
+  const next: Record<string, unknown> = { ...body, product };
+  if (changes.condition !== undefined) next.condition = conditionMap[changes.condition] ?? body.condition;
+  const res = await exchange(cfg, apiUrl(cfg, `/sell/inventory/v1/inventory_item/${encodeURIComponent(sku)}`), {
+    method: "PUT",
+    headers: restHeaders(token),
+    body: JSON.stringify(next),
+  });
+  if (res.kind !== "ok") return res;
+  if (res.value.status < 200 || res.value.status >= 300) return classifyRest(res.value, "inventory item update");
+  return { kind: "ok", value: undefined };
+}

@@ -8,7 +8,7 @@ export interface PushJobRow {
   channel_account_id: string;
   channel_listing_id: string;
   kind: "stock" | "price" | "listing_create" | "listing_update" | "delist" | "relist";
-  desired: { quantity?: number; price_minor?: number; draft?: unknown };
+  desired: { quantity?: number; price_minor?: number; draft?: unknown; changes?: Record<string, unknown> };
   ledger_seq: string; // bigint comes back as string
   priority: number;
   status: "queued" | "running" | "succeeded" | "failed" | "superseded" | "dead";
@@ -107,5 +107,27 @@ export async function enqueueStockJob(input: {
     returning id`;
   const row = rows[0];
   if (!row) throw new Error("enqueueStockJob returned no row");
+  return row.id;
+}
+
+/** Enqueue a listing_update job carrying the changed fields the connector will send. */
+export async function enqueueListingUpdateJob(input: {
+  workspaceId: string;
+  channelAccountId: string;
+  channelListingId: string;
+  changes: Record<string, unknown>;
+  quantity: number;
+  ledgerSeq: number;
+}): Promise<string> {
+  const sql = db();
+  const rows = await sql<{ id: string }[]>`
+    insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired, ledger_seq, priority)
+    values (${input.workspaceId}, ${input.channelAccountId}, ${input.channelListingId}, 'listing_update',
+            ${json(sql, { quantity: input.quantity, changes: input.changes })}, ${input.ledgerSeq}, 3)
+    on conflict (channel_listing_id, kind) where status = 'queued'
+    do update set desired = public.push_jobs.desired || excluded.desired, next_attempt_at = now()
+    returning id`;
+  const row = rows[0];
+  if (!row) throw new Error("enqueueListingUpdateJob returned no row");
   return row.id;
 }

@@ -8,8 +8,9 @@ import { createPendingListing, createProductWithSku, getProductForListing } from
 import { getChannelAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
+import { liveListingsForSku } from "@/db/listings";
 import { logActivity } from "@/db/ops";
-import { enqueueListingCreateJob } from "@/db/push-jobs";
+import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } from "@/db/push-jobs";
 import type { ListingDraft } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
@@ -168,5 +169,142 @@ export async function setStock(formData: FormData): Promise<void> {
   revalidatePath(back);
   redirect(
     `${back}?notice=${encodeURIComponent(`Stock set to ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued" : "sent"}.`)}`,
+  );
+}
+
+const EditForm = z.object({
+  productId: z.string().uuid(),
+  title: z.string().trim().min(1).max(80),
+  description: z.string().trim().min(1).max(20000),
+  price: z.coerce.number().positive(),
+  condition: z.enum([
+    "new",
+    "new_other",
+    "refurbished",
+    "used_like_new",
+    "used_very_good",
+    "used_good",
+    "used_acceptable",
+    "for_parts",
+  ]),
+  brand: z.string().trim().max(65).optional(),
+  cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
+  photos: z.string().optional(),
+});
+
+/** Edit the product once; every live listing gets the changed fields. */
+export async function updateProduct(formData: FormData): Promise<void> {
+  const { workspace } = await requireWorkspace();
+  const parsed = EditForm.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const id = String(formData.get("productId") ?? "");
+    redirect(
+      `/app/catalogue/${id}/edit?error=${encodeURIComponent(`Check: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`)}`,
+    );
+  }
+  const f = parsed.data;
+  const back = `/app/catalogue/${f.productId}`;
+  const product = await getProductForListing(workspace.id, f.productId);
+  if (!product) redirect("/app/catalogue?error=Not+found");
+  const priceMinor = Math.round(f.price * 100);
+  const photoUrls = (f.photos ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => /^https?:\/\//.test(s));
+  const sql = db();
+  await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
+            condition = ${f.condition}, brand = ${f.brand ?? null},
+            cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)} where id = ${f.productId} and workspace_id = ${workspace.id}`;
+  await sql`delete from public.product_photos where product_id = ${f.productId}`;
+  for (const [i, url] of photoUrls.entries()) {
+    await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${f.productId}, ${i}, ${url})`;
+  }
+  const changes: Record<string, unknown> = {
+    title: f.title,
+    description: f.description,
+    priceMinor,
+    condition: f.condition,
+    ...(f.brand ? { brand: f.brand } : {}),
+    ...(photoUrls.length ? { photoUrls } : {}),
+  };
+  const live = await liveListingsForSku(product.sku_id);
+  const jobIds: string[] = [];
+  for (const l of live) {
+    if (l.external_listing_id.startsWith("pending:")) continue;
+    jobIds.push(
+      await enqueueListingUpdateJob({
+        workspaceId: workspace.id,
+        channelAccountId: l.channel_account_id,
+        channelListingId: l.id,
+        changes,
+        quantity: product.on_hand,
+        ledgerSeq: Number(product.last_event_seq),
+      }),
+    );
+  }
+  await logActivity({
+    workspaceId: workspace.id,
+    skuId: product.sku_id,
+    message: `${f.title}: details updated. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} being updated.`,
+  });
+  const r = await requestPushesOrRun(jobIds);
+  revalidatePath(back);
+  redirect(
+    `${back}?notice=${encodeURIComponent(`Saved. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued for update" : "updated"}.`)}`,
+  );
+}
+
+const RemoveForm = z.object({ productId: z.string().uuid(), confirm: z.literal("on") });
+
+/** End the item on every channel it is live on, then archive it here. Stock history is kept. */
+export async function removeProduct(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const parsed = RemoveForm.safeParse({ productId: formData.get("productId"), confirm: formData.get("confirm") });
+  if (!parsed.success)
+    redirect(
+      `/app/catalogue/${String(formData.get("productId") ?? "")}?error=${encodeURIComponent("Tick the box to confirm removal.")}`,
+    );
+  const product = await getProductForListing(workspace.id, parsed.data.productId);
+  if (!product) redirect("/app/catalogue?error=Not+found");
+  const live = await liveListingsForSku(product.sku_id);
+  const jobIds: string[] = [];
+  for (const l of live) {
+    if (l.external_listing_id.startsWith("pending:") || l.status === "ended") continue;
+    jobIds.push(
+      await enqueueStockJob({
+        workspaceId: workspace.id,
+        channelAccountId: l.channel_account_id,
+        channelListingId: l.id,
+        quantity: 0,
+        ledgerSeq: Number(product.last_event_seq),
+        priority: 0,
+        kind: "delist",
+      }),
+    );
+  }
+  if (product.on_hand > 0) {
+    await applyLedgerEvent({
+      workspaceId: workspace.id,
+      skuId: product.sku_id,
+      kind: "manual_adjust",
+      quantityDelta: -product.on_hand,
+      idempotencyKey: manualKey({ userId, skuId: product.sku_id, action: "adjust", clientId: `remove-${Date.now()}` }),
+      actor: `user:${userId}`,
+      metadata: { reason: "product removed" },
+    });
+  }
+  const sql = db();
+  await sql`update public.channel_listings set managed = false where sku_id = ${product.sku_id} and status = 'pending'`;
+  await sql`update public.products set status = 'archived', deleted_at = now() where id = ${product.id} and workspace_id = ${workspace.id}`;
+  await sql`update public.skus set deleted_at = now() where id = ${product.sku_id}`;
+  await logActivity({
+    workspaceId: workspace.id,
+    skuId: product.sku_id,
+    message: `${product.title} removed. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} being ended.`,
+  });
+  const r = await requestPushesOrRun(jobIds);
+  revalidatePath("/app/catalogue");
+  redirect(
+    `/app/catalogue?notice=${encodeURIComponent(`${product.title} removed. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "being ended" : "ended"}.`)}`,
   );
 }

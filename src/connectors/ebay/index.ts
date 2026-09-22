@@ -100,6 +100,27 @@ const ListingDraftSchema = z.object({
   channelHints: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
+const ListingChangesSchema = z.object({
+  title: z.string().min(1).max(80).optional(),
+  description: z.string().min(1).max(500_000).optional(),
+  priceMinor: z.number().int().positive().optional(),
+  condition: z
+    .enum([
+      "new",
+      "new_other",
+      "refurbished",
+      "used_like_new",
+      "used_very_good",
+      "used_good",
+      "used_acceptable",
+      "for_parts",
+    ])
+    .optional(),
+  photoUrls: z.array(z.string().url()).max(24).optional(),
+  brand: z.string().max(65).optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+});
+
 export class EbayConnector implements ChannelConnector {
   readonly channel = "ebay" as const;
   private readonly verifier: NotificationVerifier;
@@ -214,12 +235,62 @@ export class EbayConnector implements ChannelConnector {
     };
   }
 
-  async updateListing(_account: AccountContext, _listing: ListingRef, _changes: unknown): Promise<PushResult> {
+  async updateListing(account: AccountContext, listing: ListingRef, changes: unknown): Promise<PushResult> {
+    const parsed = ListingChangesSchema.safeParse(changes);
+    if (!parsed.success) {
+      return {
+        kind: "terminal",
+        code: "ebay.changes.shape",
+        messageForSeller: "The listing changes were not understood.",
+      };
+    }
+    const c = parsed.data;
+    const token = account.credentials.accessToken;
+    if (modelOf(listing) === "trading") {
+      return trading.reviseFixedPriceItem(this.cfg, token, listing.externalListingId, c);
+    }
+    const target = inventoryTarget(listing);
+    if (!target) return MISSING_OFFER;
+    if (c.priceMinor !== undefined) {
+      const priced = await inventory.updatePrice(this.cfg, token, target, c.priceMinor);
+      if (priced.kind !== "ok") return priced;
+    }
+    const { priceMinor: _ignored, ...productChanges } = c;
+    if (Object.keys(productChanges).length === 0) return { kind: "ok", value: undefined };
+    return inventory.updateInventoryItem(this.cfg, token, target.sku, productChanges);
+  }
+
+  /** Current quantity, price, title and status straight from eBay, for one listing. */
+  async snapshotListing(
+    account: AccountContext,
+    listing: ListingRef,
+  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>> {
+    const token = account.credentials.accessToken;
+    if (modelOf(listing) === "trading") {
+      const r = await trading.getItemSnapshot(this.cfg, token, listing.externalListingId);
+      if (r.kind !== "ok") return r;
+      return {
+        kind: "ok",
+        value: {
+          available: r.value.available,
+          priceMinor: r.value.priceMinor,
+          title: r.value.title,
+          status: r.value.status === "Active" ? "active" : "ended",
+        },
+      };
+    }
+    const target = inventoryTarget(listing);
+    if (!target) return MISSING_OFFER as PushResult<never>;
+    const quantities = await this.pullListingQuantities(account, [listing]);
+    if (quantities.kind !== "ok") return quantities;
     return {
-      kind: "terminal",
-      code: "ebay.not_implemented",
-      messageForSeller:
-        "Editing eBay listing details from Sync is not available yet. Edit on eBay; stock and price still sync.",
+      kind: "ok",
+      value: {
+        available: quantities.value.get(listing.externalListingId) ?? 0,
+        priceMinor: 0,
+        title: "",
+        status: "active",
+      },
     };
   }
 

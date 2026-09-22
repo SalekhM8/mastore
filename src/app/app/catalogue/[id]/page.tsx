@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { Badge, Button, Card, Notice, PageHeader, Stat } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { publishToChannel, setStock } from "../actions";
+import { publishToChannel, removeProduct, setStock } from "../actions";
 
 function pounds(minor: number | string | null | undefined): string {
   if (minor === null || minor === undefined) return "unknown";
@@ -85,7 +85,15 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
         ← Catalogue
       </Link>
       <div className="mt-2">
-        <PageHeader eyebrow={sku?.sku ?? ""} title={product.title} />
+        <PageHeader
+          eyebrow={sku?.sku ?? ""}
+          title={product.title}
+          actions={
+            <ButtonLink href={`/app/catalogue/${product.id}/edit`} tone="ghost">
+              Edit details
+            </ButtonLink>
+          }
+        />
       </div>
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
@@ -205,6 +213,20 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
             </li>
           ) : null}
         </ul>
+      </Card>
+
+      <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Remove</h2>
+      <Card>
+        <form action={removeProduct} className="flex flex-wrap items-center gap-4 text-sm">
+          <input type="hidden" name="productId" value={product.id} />
+          <label className="flex items-center gap-2 text-ink-muted">
+            <input type="checkbox" name="confirm" className="h-4 w-4 accent-structural" />
+            End this item on every channel and remove it from the catalogue
+          </label>
+          <Button type="submit" tone="danger" size="sm">
+            Remove product
+          </Button>
+        </form>
       </Card>
     </div>
   );

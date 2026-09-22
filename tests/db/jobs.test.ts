@@ -96,12 +96,8 @@ describe("inbound sale through to push", () => {
     // The import baseline queued a stock push; the sale's delist makes it stale.
     expect(jobs.map((j) => [j.kind, j.status])).toEqual([
       ["stock", "superseded"],
-      ["delist", "queued"],
+      ["delist", "succeeded"],
     ]);
-    const delist = jobs[1];
-
-    const outcome = await runPushJob("storefront", delist?.id as string);
-    expect(outcome).toEqual({ outcome: "succeeded" });
     expect(fake.pushed).toEqual([{ op: "delist", externalListingId: "dst-1", value: 0 }]);
 
     const [l] =
@@ -139,7 +135,7 @@ describe("inbound sale through to push", () => {
     expect(first.applied).toBe(1);
     expect(second).toMatchObject({ applied: 0, duplicates: 1 });
     const jobs =
-      await sql`select desired from public.push_jobs where channel_listing_id = ${targetListing} and status = 'queued'`;
+      await sql`select desired from public.push_jobs where channel_listing_id = ${targetListing} and kind = 'stock' and status <> 'superseded' order by created_at desc limit 1`;
     expect(jobs).toHaveLength(1);
     expect(jobs[0]?.desired).toEqual({ quantity: 3 });
   });
@@ -291,8 +287,9 @@ describe("listing reconciliation", () => {
     const r = await reconcileListingsForAccount(await accountRow(acct));
     expect(r).toEqual({ checked: 1, drift: 1, corrected: 1 });
     const jobs =
-      await sql`select kind, priority, desired, status from public.push_jobs where channel_listing_id = ${listing} and status = 'queued'`;
-    expect(jobs).toEqual([{ kind: "stock", priority: 0, desired: { quantity: 2 }, status: "queued" }]);
+      await sql`select kind, priority, desired, status from public.push_jobs where channel_listing_id = ${listing} and status <> 'superseded' order by created_at desc limit 1`;
+    expect(jobs).toEqual([{ kind: "stock", priority: 0, desired: { quantity: 2 }, status: "succeeded" }]);
+    expect(fake.pushed).toContainEqual({ op: "stock", externalListingId: "rec-1", value: 2 });
     const [l] = await sql`select remote_quantity from public.channel_listings where id = ${listing}`;
     expect(l?.remote_quantity).toBe(7);
   });
@@ -323,5 +320,54 @@ describe("listing import", () => {
 
     const second = await runImport(await accountRow(acct));
     expect(second).toMatchObject({ seen: 2, created: 0, linked: 2, baselined: 0 });
+  });
+});
+
+describe("edits and removal", () => {
+  it("a quantity edited on the marketplace becomes a manual adjustment and fans out to the other channels", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const ebayLike = await connectedAccount(wsA, "store-edit-src");
+    const other = await connectedAccount(wsA, "store-edit-dst");
+    await listingOn(wsA, ebayLike, f.skuId, "edit-src", "Tee");
+    const otherListing = await listingOn(wsA, other, f.skuId, "edit-dst", "Tee");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 3, key: `base:${f.skuId}` });
+    // Clear the baseline pushes so only the edit's fan-out is measured.
+    await sql`update public.push_jobs set status = 'superseded' where channel_account_id in (${ebayLike}, ${other})`;
+    fake.seedRemote("edit-src", 7);
+    const summary = await processInbound(
+      await accountRow(ebayLike),
+      [{ type: "listing_changed", externalListingId: "edit-src", occurredAt: new Date().toISOString() }],
+      "webhook",
+    );
+    expect(summary.applied).toBe(1);
+    const [stock] = await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`;
+    expect(stock?.on_hand).toBe(7);
+    const forOther =
+      await sql`select kind, desired, status from public.push_jobs where channel_listing_id = ${otherListing} and status <> 'superseded' order by created_at desc limit 1`;
+    expect(forOther).toEqual([{ kind: "stock", desired: { quantity: 7 }, status: "succeeded" }]);
+    expect(fake.pushed).toContainEqual({ op: "stock", externalListingId: "edit-dst", value: 7 });
+    const forSource =
+      await sql`select count(*)::int as n from public.push_jobs where channel_account_id = ${ebayLike} and status = 'queued'`;
+    expect(forSource[0]?.n).toBe(0);
+  });
+
+  it("a listing_update job sends the changed fields and records the new title and price", async () => {
+    const { enqueueListingUpdateJob } = await import("@/db/push-jobs");
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, "store-upd");
+    const listing = await listingOn(wsA, acct, f.skuId, "upd-1", "Old title");
+    const jobId = await enqueueListingUpdateJob({
+      workspaceId: wsA,
+      channelAccountId: acct,
+      channelListingId: listing,
+      changes: { title: "New title", priceMinor: 999 },
+      quantity: 1,
+      ledgerSeq: 0,
+    });
+    const out = await runPushJob("storefront", jobId);
+    expect(out).toEqual({ outcome: "succeeded" });
+    expect(fake.pushed).toEqual([{ op: "update", externalListingId: "upd-1" }]);
+    const [l] = await sql`select title_snapshot, price_minor from public.channel_listings where id = ${listing}`;
+    expect(l).toEqual({ title_snapshot: "New title", price_minor: "999" });
   });
 });

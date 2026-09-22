@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Badge, ButtonLink, Empty, PageHeader, Table, Td, Th } from "@/components/ui";
+import { Badge, ButtonLink, Empty, Notice, PageHeader, Table, Td, Th } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -8,7 +8,10 @@ function pounds(minor: number | null | undefined): string {
   return `£${(minor / 100).toFixed(2)}`;
 }
 
-export default async function CataloguePage() {
+export default async function CataloguePage(props: PageProps<"/app/catalogue">) {
+  const sp = await props.searchParams;
+  const notice = typeof sp.notice === "string" ? sp.notice : null;
+  const error = typeof sp.error === "string" ? sp.error : null;
   const { workspace } = await requireWorkspace();
   const supabase = await supabaseServer();
   const { data: products } = await supabase
@@ -29,6 +32,8 @@ export default async function CataloguePage() {
         description="One record per item. Publish it to any channel from its page."
         actions={<ButtonLink href="/app/catalogue/new">New product</ButtonLink>}
       />
+      {notice ? <Notice>{notice}</Notice> : null}
+      {error ? <Notice kind="error">{error}</Notice> : null}
       {(products?.length ?? 0) === 0 ? (
         <Empty>Nothing here yet. Connect a channel and import its listings, or add a product.</Empty>
       ) : (
