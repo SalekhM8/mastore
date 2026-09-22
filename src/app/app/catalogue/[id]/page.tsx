@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Badge, Button, Card, Notice, PageHeader, Stat } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { publishToChannel } from "../actions";
+import { publishToChannel, setStock } from "../actions";
 
 function pounds(minor: number | string | null | undefined): string {
   if (minor === null || minor === undefined) return "unknown";
@@ -98,6 +98,27 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       </div>
 
       <Card className="mt-6">
+        <form action={setStock} className="mb-5 flex flex-wrap items-end gap-3 border-b border-concrete/60 pb-5">
+          <input type="hidden" name="productId" value={product.id} />
+          <div className="flex flex-col gap-1">
+            <label className="eyebrow text-ink-muted" htmlFor="quantity">
+              Set stock to
+            </label>
+            <input
+              id="quantity"
+              name="quantity"
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={onHand}
+              className="w-28 rounded-xl border border-concrete bg-white/80 px-3 py-2 text-sm text-naval tnum"
+            />
+          </div>
+          <Button type="submit" tone="secondary" size="sm">
+            Update stock everywhere
+          </Button>
+          <span className="text-xs text-ink-muted">Every live listing gets the new quantity within a minute.</span>
+        </form>
         <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4">
           {[
             ["Type", product.item_type],

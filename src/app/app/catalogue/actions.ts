@@ -132,3 +132,41 @@ export async function publishToChannel(formData: FormData): Promise<void> {
     `${back}?notice=${encodeURIComponent(r.ran > 0 ? `${label}: publish finished. See the listing status below.` : `${label}: publish queued.`)}`,
   );
 }
+
+const StockForm = z.object({ productId: z.string().uuid(), quantity: z.coerce.number().int().min(0).max(100000) });
+
+/** Set the SKU's stock to an exact number. The ledger records the difference and fans out to every managed listing. */
+export async function setStock(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const parsed = StockForm.safeParse({ productId: formData.get("productId"), quantity: formData.get("quantity") });
+  if (!parsed.success) redirect("/app/catalogue?error=Bad+request");
+  const back = `/app/catalogue/${parsed.data.productId}`;
+  const product = await getProductForListing(workspace.id, parsed.data.productId);
+  if (!product) redirect(`${back}?error=Not+found`);
+  const delta = parsed.data.quantity - product.on_hand;
+  if (delta === 0) redirect(`${back}?notice=${encodeURIComponent("Stock already at that number.")}`);
+  const result = await applyLedgerEvent({
+    workspaceId: workspace.id,
+    skuId: product.sku_id,
+    kind: delta > 0 ? "restock" : "manual_adjust",
+    quantityDelta: delta,
+    idempotencyKey: manualKey({
+      userId,
+      skuId: product.sku_id,
+      action: delta > 0 ? "restock" : "adjust",
+      clientId: `${Date.now()}`,
+    }),
+    actor: `user:${userId}`,
+    metadata: { set_to: parsed.data.quantity },
+  });
+  await logActivity({
+    workspaceId: workspace.id,
+    skuId: product.sku_id,
+    message: `${product.title}: stock set to ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} queued.`,
+  });
+  const r = await requestPushesOrRun(result.job_ids);
+  revalidatePath(back);
+  redirect(
+    `${back}?notice=${encodeURIComponent(`Stock set to ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued" : "sent"}.`)}`,
+  );
+}
