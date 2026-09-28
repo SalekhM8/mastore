@@ -1,0 +1,95 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type { NormalisedInbound } from "@/domain/channels/types";
+import type { RawWebhookRequest, WebhookVerification } from "../contract";
+import type { TikTokConfig } from "./config";
+import { WebhookBody } from "./schemas";
+
+/**
+ * TikTok Shop webhooks. The `Authorization` header is the lowercase hex of
+ * HMAC-SHA256(app_secret, app_key + raw body), with no scheme prefix. The body is
+ * `{type, tts_notification_id, shop_id, timestamp, data}`; the numeric type is not reliably
+ * documented, so the topic is read from the data shape: an order id means an order event, a
+ * product id means a listing event.
+ */
+
+function lookup(headers: Readonly<Record<string, string>>, name: string): string | undefined {
+  const direct = headers[name];
+  if (direct) return direct;
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
+  return key ? headers[key] : undefined;
+}
+
+export function sign(cfg: TikTokConfig, body: string): string {
+  return createHmac("sha256", cfg.appSecret).update(`${cfg.appKey}${body}`).digest("hex");
+}
+
+export function topicOf(data: Readonly<Record<string, unknown>>): string {
+  if (typeof data.order_id === "string") {
+    if (typeof data.cancel_status === "string" || typeof data.cancel_id === "string")
+      return "CANCELLATION_STATUS_CHANGE";
+    if (typeof data.return_status === "string" || typeof data.return_id === "string") return "RETURN_STATUS_CHANGE";
+    return "ORDER_STATUS_CHANGE";
+  }
+  if (typeof data.product_id === "string") return "PRODUCT_CHANGE";
+  if (typeof data.expire_time === "number" || typeof data.expire_at === "number")
+    return "UPCOMING_AUTHORIZATION_EXPIRATION";
+  if (typeof data.deauthorize_time === "number" || typeof data.deauthorized_time === "number")
+    return "SELLER_DEAUTHORIZATION";
+  return "UNKNOWN";
+}
+
+export function verify(cfg: TikTokConfig, request: RawWebhookRequest): WebhookVerification {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(request.rawBody);
+  } catch {
+    payload = undefined;
+  }
+  const parsed = WebhookBody.safeParse(payload);
+  const externalEventId =
+    parsed.success && parsed.data.tts_notification_id
+      ? parsed.data.tts_notification_id
+      : `unparsed:${createHash("sha256").update(request.rawBody).digest("hex")}`;
+  const topic = parsed.success ? topicOf(parsed.data.data) : "UNKNOWN";
+  const invalid: WebhookVerification = { valid: false, externalEventId, topic };
+  const given = lookup(request.headers, "authorization");
+  if (!given || !parsed.success) return invalid;
+  const a = Buffer.from(given.trim(), "utf8");
+  const b = Buffer.from(sign(cfg, request.rawBody), "utf8");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return invalid;
+  const orderId = parsed.data.data.order_id;
+  return {
+    valid: true,
+    externalEventId,
+    topic,
+    externalAccountId: parsed.data.shop_id,
+    ...(typeof orderId === "string" ? { externalOrderId: orderId } : {}),
+  };
+}
+
+/**
+ * Order events name the order; the ingest job fetches it. Product events become listing_changed
+ * so the snapshot path reads the live quantity and status. Deauthorisation becomes auth_revoked.
+ */
+export function parseInbound(payload: unknown, topic: string): readonly NormalisedInbound[] {
+  const parsed = WebhookBody.safeParse(payload);
+  if (!parsed.success) return [];
+  const at = new Date((parsed.data.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
+  if (topic === "SELLER_DEAUTHORIZATION") return [{ type: "auth_revoked", occurredAt: at }];
+  if (topic === "PRODUCT_CHANGE") {
+    const productId = parsed.data.data.product_id;
+    if (typeof productId !== "string") return [];
+    const status = parsed.data.data.status;
+    return [
+      {
+        type: "listing_changed",
+        externalListingId: productId,
+        occurredAt: at,
+        ...(status === "DELETED" || status === "PLATFORM_DEACTIVATED" || status === "SELLER_DEACTIVATED"
+          ? { status: "ended" as const }
+          : {}),
+      },
+    ];
+  }
+  return [];
+}

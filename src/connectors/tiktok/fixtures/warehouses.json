@@ -1,0 +1,1 @@
+{ "code": 0, "message": "success", "request_id": "r2", "data": { "warehouses": [ { "id": "7000000000000000001", "name": "Birmingham", "type": "SALES_WAREHOUSE", "sub_type": "DOMESTIC_WAREHOUSE", "effect_status": "ENABLED", "is_default": true } ] } }

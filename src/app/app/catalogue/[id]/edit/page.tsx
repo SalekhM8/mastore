@@ -33,6 +33,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const attrs = (product.attributes ?? {}) as Record<string, unknown>;
   const asin = typeof attrs.asin === "string" ? attrs.asin : "";
   const etsyTaxonomy = typeof attrs.etsy_taxonomy_id === "string" ? attrs.etsy_taxonomy_id : "";
+  const tiktokCategory = typeof attrs.tiktok_category_id === "string" ? attrs.tiktok_category_id : "";
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";
@@ -161,6 +162,18 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
               className={inputClass}
             />,
             "Etsy needs a category to list.",
+          )}
+          {field(
+            "tiktok_category_id",
+            "TikTok Shop category id",
+            <input
+              id="tiktok_category_id"
+              name="tiktok_category_id"
+              inputMode="numeric"
+              defaultValue={tiktokCategory}
+              className={inputClass}
+            />,
+            "TikTok Shop needs a leaf category to list.",
           )}
           {field(
             "cost",

@@ -3,6 +3,7 @@ import type { ChannelConnector } from "@/connectors/contract";
 import { EbayConnector } from "@/connectors/ebay";
 import { EtsyConnector } from "@/connectors/etsy";
 import { FakeConnector } from "@/connectors/fake";
+import { TikTokConnector } from "@/connectors/tiktok";
 import type { Channel } from "@/domain/channels/types";
 import { env } from "@/lib/env";
 
@@ -15,6 +16,7 @@ const overrides = new Map<Channel, ChannelConnector>();
 let ebay: EbayConnector | undefined;
 let amazon: AmazonConnector | undefined;
 let etsy: EtsyConnector | undefined;
+let tiktok: TikTokConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -59,6 +61,17 @@ export function getConnector(channel: Channel): ChannelConnector | null {
         ...(e.ETSY_WEBHOOK_SECRET ? { webhookSecret: e.ETSY_WEBHOOK_SECRET } : {}),
       });
       return etsy;
+    }
+    case "tiktok": {
+      const e = env();
+      if (!e.TIKTOK_APP_KEY || !e.TIKTOK_APP_SECRET) return null;
+      tiktok ??= new TikTokConnector({
+        appKey: e.TIKTOK_APP_KEY,
+        appSecret: e.TIKTOK_APP_SECRET,
+        env: e.TIKTOK_ENV,
+        ...(e.TIKTOK_SERVICE_ID ? { serviceId: e.TIKTOK_SERVICE_ID } : {}),
+      });
+      return tiktok;
     }
     case "storefront":
       return new FakeConnector();

@@ -131,6 +131,18 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             "Etsy needs a category to list. Find the id in Etsy's category list.",
           )}
           {field(
+            "tiktok_category_id",
+            "TikTok Shop category id",
+            <input
+              id="tiktok_category_id"
+              name="tiktok_category_id"
+              inputMode="numeric"
+              className={inputClass}
+              placeholder="e.g. 601226"
+            />,
+            "TikTok Shop needs a leaf category to list.",
+          )}
+          {field(
             "cost",
             "Cost price, £ (optional)",
             <input

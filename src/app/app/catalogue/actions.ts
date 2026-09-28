@@ -38,6 +38,7 @@ const ProductForm = z.object({
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
+  tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
   photos: z.string().optional(),
 });
 
@@ -70,6 +71,7 @@ export async function createProduct(formData: FormData): Promise<void> {
     attributes: {
       ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
       ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
+      ...(f.tiktok_category_id ? { tiktok_category_id: f.tiktok_category_id } : {}),
     },
   });
   const sql = db();
@@ -123,6 +125,9 @@ export async function publishToChannel(formData: FormData): Promise<void> {
       ...(asin ? { asin } : {}),
       ...(typeof product.attributes.etsy_taxonomy_id === "string" && product.attributes.etsy_taxonomy_id
         ? { etsy_taxonomy_id: product.attributes.etsy_taxonomy_id }
+        : {}),
+      ...(typeof product.attributes.tiktok_category_id === "string" && product.attributes.tiktok_category_id
+        ? { tiktok_category_id: product.attributes.tiktok_category_id }
         : {}),
     },
   };
@@ -208,6 +213,7 @@ const EditForm = z.object({
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
+  tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
   photos: z.string().optional(),
 });
 
@@ -234,7 +240,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null })}
+            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, tiktok_category_id: f.tiktok_category_id || null })}
             where id = ${f.productId} and workspace_id = ${workspace.id}`;
   await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;

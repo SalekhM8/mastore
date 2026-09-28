@@ -35,6 +35,11 @@ const serverSchema = z.object({
   ETSY_SHARED_SECRET: z.string().optional(),
   /** Signing secret from Etsy's webhook portal (whsec_…). */
   ETSY_WEBHOOK_SECRET: z.string().optional(),
+  TIKTOK_APP_KEY: z.string().optional(),
+  TIKTOK_APP_SECRET: z.string().optional(),
+  /** Service id of the app in Partner Center, used in the seller authorisation link. */
+  TIKTOK_SERVICE_ID: z.string().optional(),
+  TIKTOK_ENV: z.enum(["sandbox", "production"]).default("production"),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),

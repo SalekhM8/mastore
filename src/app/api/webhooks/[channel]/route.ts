@@ -33,7 +33,15 @@ function externalEventId(channel: string, body: string, headers: Record<string, 
     const j = JSON.parse(body) as Record<string, unknown>;
     const notif = j.notification as Record<string, unknown> | undefined;
     const meta = j.NotificationMetadata as Record<string, unknown> | undefined; // Amazon
-    const candidates = [notif?.notificationId, meta?.NotificationId, j.id, j.event_id, j.eventId, j.notificationId];
+    const candidates = [
+      notif?.notificationId,
+      meta?.NotificationId,
+      j.tts_notification_id, // TikTok Shop
+      j.id,
+      j.event_id,
+      j.eventId,
+      j.notificationId,
+    ];
     const found = candidates.find((c): c is string => typeof c === "string" && c.length > 0);
     if (found) return found;
   } catch {
@@ -43,6 +51,7 @@ function externalEventId(channel: string, body: string, headers: Record<string, 
     headers["x-ebay-signature"] ??
     headers["x-mastore-signature"] ??
     headers["webhook-signature"] ??
+    (channel === "tiktok" ? headers.authorization : undefined) ??
     headers["x-depop-signature"] ??
     headers["stripe-signature"] ??
     "";

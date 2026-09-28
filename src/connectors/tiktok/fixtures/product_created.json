@@ -1,0 +1,1 @@
+{ "code": 0, "message": "success", "request_id": "r4", "data": { "product_id": "1729000000000000999", "skus": [ { "id": "1729000000000001000", "seller_sku": "MAS-TEE-001", "sales_attributes": [] } ], "warnings": [ { "message": "Product is under review." } ] } }

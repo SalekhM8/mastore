@@ -1,0 +1,1 @@
+{ "code": 0, "message": "success", "request_id": "r1", "data": { "shops": [ { "id": "7495000000000000123", "name": "Mastore Test Shop", "region": "GB", "seller_type": "LOCAL", "cipher": "ROW_cipher_GB_abc", "code": "GBLCTEST" }, { "id": "7495000000000000456", "name": "Mastore DE", "region": "DE", "seller_type": "CROSS_BORDER", "cipher": "ROW_cipher_DE_def", "code": "DEXB" } ] } }
