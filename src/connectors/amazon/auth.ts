@@ -151,7 +151,7 @@ export async function getSellerIdentity(
     };
   }
   const uk = parsed.data.payload.find((p) => p.marketplace.id === UK_MARKETPLACE_ID);
-  if (!uk || !uk.participation.isParticipating) {
+  if (!uk?.participation.isParticipating) {
     return {
       kind: "terminal",
       code: "amazon.identity.not_uk",

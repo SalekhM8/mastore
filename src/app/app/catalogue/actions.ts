@@ -37,6 +37,7 @@ const ProductForm = z.object({
   sku: z.string().trim().max(80).optional(),
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
+  etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
   photos: z.string().optional(),
 });
 
@@ -66,7 +67,10 @@ export async function createProduct(formData: FormData): Promise<void> {
     priceMinor: Math.round(f.price * 100),
     sku,
     condition: f.condition,
-    attributes: f.asin ? { asin: f.asin.toUpperCase() } : {},
+    attributes: {
+      ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
+      ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
+    },
   });
   const sql = db();
   await sql`update public.products set description = ${f.description}, brand = ${f.brand ?? null},
@@ -117,6 +121,9 @@ export async function publishToChannel(formData: FormData): Promise<void> {
     attributes: {
       ...(product.barcode ? { barcode: product.barcode } : {}),
       ...(asin ? { asin } : {}),
+      ...(typeof product.attributes.etsy_taxonomy_id === "string" && product.attributes.etsy_taxonomy_id
+        ? { etsy_taxonomy_id: product.attributes.etsy_taxonomy_id }
+        : {}),
     },
   };
   const listingId = await createPendingListing({
@@ -200,6 +207,7 @@ const EditForm = z.object({
   cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
+  etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
   photos: z.string().optional(),
 });
 
@@ -226,7 +234,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null })}
+            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null })}
             where id = ${f.productId} and workspace_id = ${workspace.id}`;
   await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;

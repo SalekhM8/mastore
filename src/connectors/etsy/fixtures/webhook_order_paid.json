@@ -1,0 +1,1 @@
+{ "event_type": "order.paid", "resource_url": "https://api.etsy.com/v3/application/shops/44556677/receipts/3300112233", "shop_id": 44556677 }

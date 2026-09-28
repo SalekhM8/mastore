@@ -32,6 +32,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   }
   const attrs = (product.attributes ?? {}) as Record<string, unknown>;
   const asin = typeof attrs.asin === "string" ? attrs.asin : "";
+  const etsyTaxonomy = typeof attrs.etsy_taxonomy_id === "string" ? attrs.etsy_taxonomy_id : "";
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";
@@ -148,6 +149,18 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             "Amazon ASIN",
             <input id="asin" name="asin" maxLength={10} defaultValue={asin} className={inputClass} />,
             "Only needed for Amazon when there is no barcode.",
+          )}
+          {field(
+            "etsy_taxonomy_id",
+            "Etsy category id",
+            <input
+              id="etsy_taxonomy_id"
+              name="etsy_taxonomy_id"
+              inputMode="numeric"
+              defaultValue={etsyTaxonomy}
+              className={inputClass}
+            />,
+            "Etsy needs a category to list.",
           )}
           {field(
             "cost",

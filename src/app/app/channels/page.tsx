@@ -62,6 +62,12 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
             >
               Connect Amazon
             </a>
+            <a
+              href="/connect/etsy/start"
+              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
+            >
+              Connect Etsy
+            </a>
           </div>
         }
       />

@@ -1,0 +1,20 @@
+{
+  "count": 2,
+  "results": [
+    {
+      "receipt_id": 3300112233, "status": "paid", "is_paid": true, "is_shipped": false,
+      "created_timestamp": 1790420405, "updated_timestamp": 1790420409,
+      "name": "A Buyer", "first_line": "1 Some Street", "city": "Birmingham", "zip": "B11 1LW", "country_iso": "GB", "buyer_email": "buyer@example.com",
+      "transactions": [
+        { "transaction_id": 4400112233, "listing_id": 1706001234, "sku": "MAS-TEE-001", "quantity": 2, "price": { "amount": 1250, "divisor": 100, "currency_code": "GBP" }, "paid_timestamp": 1790420405, "created_timestamp": 1790420400 }
+      ]
+    },
+    {
+      "receipt_id": 3300445566, "status": "canceled", "is_paid": true,
+      "created_timestamp": 1790330000, "updated_timestamp": 1790408000,
+      "transactions": [
+        { "transaction_id": 4400445566, "listing_id": 1706005678, "sku": "MAS-A2102D", "quantity": 1, "price": { "amount": 4000, "divisor": 100, "currency_code": "GBP" }, "paid_timestamp": 1790330000 }
+      ]
+    }
+  ]
+}

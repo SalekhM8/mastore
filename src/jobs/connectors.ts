@@ -1,6 +1,7 @@
 import { AmazonConnector } from "@/connectors/amazon";
 import type { ChannelConnector } from "@/connectors/contract";
 import { EbayConnector } from "@/connectors/ebay";
+import { EtsyConnector } from "@/connectors/etsy";
 import { FakeConnector } from "@/connectors/fake";
 import type { Channel } from "@/domain/channels/types";
 import { env } from "@/lib/env";
@@ -13,6 +14,7 @@ import { env } from "@/lib/env";
 const overrides = new Map<Channel, ChannelConnector>();
 let ebay: EbayConnector | undefined;
 let amazon: AmazonConnector | undefined;
+let etsy: EtsyConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -46,6 +48,17 @@ export function getConnector(channel: Channel): ChannelConnector | null {
         ...(e.AMAZON_FORWARD_SECRET ? { forwardSecret: e.AMAZON_FORWARD_SECRET } : {}),
       });
       return amazon;
+    }
+    case "etsy": {
+      const e = env();
+      if (!e.ETSY_KEYSTRING) return null;
+      etsy ??= new EtsyConnector({
+        keystring: e.ETSY_KEYSTRING,
+        ...(e.ETSY_SHARED_SECRET ? { sharedSecret: e.ETSY_SHARED_SECRET } : {}),
+        pkceSecret: e.OAUTH_STATE_SECRET,
+        ...(e.ETSY_WEBHOOK_SECRET ? { webhookSecret: e.ETSY_WEBHOOK_SECRET } : {}),
+      });
+      return etsy;
     }
     case "storefront":
       return new FakeConnector();

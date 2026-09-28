@@ -27,6 +27,8 @@ function headersToRecord(h: Headers): Record<string, string> {
 
 /** Best-effort external id from the body so vendor retries dedupe at the receipt. */
 function externalEventId(channel: string, body: string, headers: Record<string, string>): string {
+  // Etsy stamps every delivery, retries included, with the same webhook-id.
+  if (headers["webhook-id"]) return `${channel}:${headers["webhook-id"]}`;
   try {
     const j = JSON.parse(body) as Record<string, unknown>;
     const notif = j.notification as Record<string, unknown> | undefined;
@@ -40,6 +42,7 @@ function externalEventId(channel: string, body: string, headers: Record<string, 
   const sig =
     headers["x-ebay-signature"] ??
     headers["x-mastore-signature"] ??
+    headers["webhook-signature"] ??
     headers["x-depop-signature"] ??
     headers["stripe-signature"] ??
     "";

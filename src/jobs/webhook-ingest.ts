@@ -98,8 +98,11 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
   // Some notifications name an order without its lines (eBay ORDER_CONFIRMATION, Amazon ORDER_CHANGE).
   // Fetch that one order when the connector can, else a targeted poll for this account picks it up
   // now rather than at the next scheduled poll.
-  const namesOrderOnly =
-    inbound.length === 0 && (verification.topic === "ORDER_CONFIRMATION" || verification.topic === "ORDER_CHANGE");
+  const orderTopic =
+    verification.topic === "ORDER_CONFIRMATION" ||
+    verification.topic === "ORDER_CHANGE" ||
+    verification.topic.startsWith("order.");
+  const namesOrderOnly = inbound.length === 0 && (orderTopic || Boolean(verification.externalOrderId));
   let viaPoll = false;
   if (namesOrderOnly && verification.externalOrderId && connector.pullOrder) {
     const fresh = await loadFreshAccount(channel, account.id);

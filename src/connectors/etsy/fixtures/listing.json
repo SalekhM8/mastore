@@ -1,0 +1,20 @@
+{
+  "listing_id": 1706001234,
+  "shop_id": 44556677,
+  "title": "Vintage 90s Navy Tee, Medium",
+  "description": "Worn twice, no marks.",
+  "state": "active",
+  "quantity": 4,
+  "price": { "amount": 1250, "divisor": 100, "currency_code": "GBP" },
+  "url": "https://www.etsy.com/uk/listing/1706001234/vintage-90s-navy-tee",
+  "updated_timestamp": 1790424000,
+  "images": [
+    { "listing_image_id": 5601, "rank": 1, "url_fullxfull": "https://i.etsystatic.com/tee-full.jpg", "url_570xN": "https://i.etsystatic.com/tee-570.jpg" }
+  ],
+  "inventory": {
+    "products": [
+      { "product_id": 9901, "sku": "MAS-TEE-001", "is_deleted": false, "offerings": [ { "offering_id": 7701, "quantity": 4, "is_enabled": true, "is_deleted": false, "price": { "amount": 1250, "divisor": 100, "currency_code": "GBP" } } ], "property_values": [] }
+    ],
+    "price_on_property": [], "quantity_on_property": [], "sku_on_property": []
+  }
+}

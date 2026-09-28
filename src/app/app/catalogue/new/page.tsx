@@ -119,6 +119,18 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             "Only needed for Amazon when there is no barcode.",
           )}
           {field(
+            "etsy_taxonomy_id",
+            "Etsy category id",
+            <input
+              id="etsy_taxonomy_id"
+              name="etsy_taxonomy_id"
+              inputMode="numeric"
+              className={inputClass}
+              placeholder="e.g. 1207"
+            />,
+            "Etsy needs a category to list. Find the id in Etsy's category list.",
+          )}
+          {field(
             "cost",
             "Cost price, £ (optional)",
             <input

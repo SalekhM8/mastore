@@ -1,0 +1,285 @@
+import { z } from "zod";
+import type {
+  ChannelCapabilities,
+  CredentialBundle,
+  HealthReport,
+  NormalisedInbound,
+  Page,
+  PushResult,
+  RemoteListing,
+  RemoteListingRef,
+  WorkspaceId,
+} from "@/domain/channels/types";
+import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import * as auth from "./auth";
+import { type EtsyConfig, MARKETPLACE } from "./config";
+import { apiUrl, exchange, headers } from "./http";
+import * as listings from "./listings";
+import * as orders from "./orders";
+import { verify } from "./webhooks";
+
+export type { EtsyConfig } from "./config";
+export { sign as signWebhook } from "./webhooks";
+
+const WHEN_MADE = [
+  "made_to_order",
+  "2020_2026",
+  "2010_2019",
+  "2007_2009",
+  "before_2007",
+  "2000_2006",
+  "1990s",
+  "1980s",
+  "1970s",
+  "1960s",
+  "1950s",
+  "1940s",
+  "1930s",
+  "1920s",
+  "1910s",
+  "1900s",
+  "1800s",
+  "1700s",
+  "before_1700",
+] as const;
+
+const ListingDraftSchema = z.object({
+  sku: z.string().min(1).max(32),
+  title: z.string().min(1).max(140),
+  description: z.string().min(1).max(500_000),
+  priceMinor: z.number().int().positive(),
+  quantity: z.number().int().min(0),
+  condition: z.string().optional(),
+  photoUrls: z.array(z.string().url()).max(10),
+  brand: z.string().optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+  channelHints: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+});
+
+const ListingChangesSchema = z.object({
+  title: z.string().min(1).max(140).optional(),
+  description: z.string().min(1).max(500_000).optional(),
+  priceMinor: z.number().int().positive().optional(),
+  photoUrls: z.array(z.string().url()).max(10).optional(),
+  condition: z.string().optional(),
+  brand: z.string().optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+});
+
+function idOf(listing: ListingRef): string {
+  return listing.externalIds.listingId ?? listing.externalListingId;
+}
+
+/**
+ * Etsy. One shop per connected account, keyed by shop id. Listings must sit in an Etsy category
+ * (taxonomy id) and be handmade, vintage (20+ years) or a craft supply, so the product carries
+ * those as attributes. Sales arrive by webhook (order.paid) with a receipt fetch, and by poll.
+ * See README.md in this folder.
+ */
+export class EtsyConnector implements ChannelConnector {
+  readonly channel = "etsy" as const;
+
+  constructor(private readonly cfg: EtsyConfig) {}
+
+  capabilities(): ChannelCapabilities {
+    return { multiQuantity: true, webhooks: true, createListings: true, priceUpdates: true, auth: "oauth" };
+  }
+
+  buildAuthorizeUrl(input: { workspaceId: WorkspaceId; state: string; redirectUri: string }): URL {
+    return auth.buildAuthorizeUrl(this.cfg, input);
+  }
+
+  exchangeAuthCode(input: {
+    code: string;
+    redirectUri: string;
+    params?: Readonly<Record<string, string>>;
+  }): Promise<PushResult<CredentialBundle>> {
+    const state = input.params?.state;
+    if (!state) {
+      return Promise.resolve({
+        kind: "terminal",
+        code: "etsy.oauth.no_state",
+        messageForSeller: "Etsy returned no state, so the sign-in could not be verified. Start again.",
+      });
+    }
+    return auth.exchangeAuthCode(this.cfg, { code: input.code, redirectUri: input.redirectUri, state });
+  }
+
+  refreshCredentials(bundle: CredentialBundle): Promise<PushResult<CredentialBundle>> {
+    return auth.refreshCredentials(this.cfg, bundle);
+  }
+
+  async identify(
+    bundle: CredentialBundle,
+  ): Promise<PushResult<{ externalAccountId: string; displayName: string; marketplace: string }>> {
+    const res = await auth.getShopIdentity(this.cfg, bundle);
+    if (res.kind !== "ok") return res;
+    return {
+      kind: "ok",
+      value: { externalAccountId: res.value.shopId, displayName: res.value.shopName, marketplace: MARKETPLACE },
+    };
+  }
+
+  async healthCheck(account: AccountContext): Promise<HealthReport> {
+    const checkedAt = (this.cfg.now ? this.cfg.now() : new Date()).toISOString();
+    const res = await exchange(this.cfg, apiUrl(`/shops/${encodeURIComponent(account.externalAccountId)}`), {
+      method: "GET",
+      headers: headers(this.cfg, account.credentials.accessToken),
+    });
+    if (res.kind !== "ok") return { ok: false, checkedAt, detail: res.kind === "retryable" ? res.message : res.kind };
+    const ok = res.value.status >= 200 && res.value.status < 300;
+    return ok ? { ok, checkedAt } : { ok, checkedAt, detail: `Etsy returned ${res.value.status}` };
+  }
+
+  listRemoteListings(account: AccountContext, cursor?: string): Promise<PushResult<Page<RemoteListing>>> {
+    return listings.listShopListings(
+      this.cfg,
+      account.credentials.accessToken,
+      account.externalAccountId,
+      cursor ? Number(cursor) : 0,
+    );
+  }
+
+  /** Quantity on the inventory. A listing Etsy sold out or we deactivated comes back when stock returns. */
+  async pushStock(account: AccountContext, listing: ListingRef, quantity: number): Promise<PushResult> {
+    const token = account.credentials.accessToken;
+    const id = idOf(listing);
+    if (quantity <= 0) return listings.deactivate(this.cfg, token, account.externalAccountId, id);
+    const set = await listings.setQuantity(this.cfg, token, id, quantity);
+    if (set.kind !== "ok") return set;
+    const snap = await listings.getListing(this.cfg, token, id);
+    if (snap.kind === "ok" && (snap.value.state === "inactive" || snap.value.state === "sold_out")) {
+      return listings.setState(this.cfg, token, account.externalAccountId, id, "active");
+    }
+    return set;
+  }
+
+  pushPrice(account: AccountContext, listing: ListingRef, priceMinor: number): Promise<PushResult> {
+    return listings.setPrice(this.cfg, account.credentials.accessToken, idOf(listing), priceMinor);
+  }
+
+  async createListing(account: AccountContext, payload: unknown): Promise<PushResult<RemoteListingRef>> {
+    const parsed = ListingDraftSchema.safeParse(payload);
+    if (!parsed.success) {
+      return {
+        kind: "terminal",
+        code: "etsy.draft.shape",
+        messageForSeller: `The listing is missing something Etsy needs: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`,
+      };
+    }
+    const d = parsed.data;
+    const hints = { ...(d.attributes ?? {}), ...(d.channelHints?.etsy ?? {}) };
+    const taxonomyId = Number(hints.etsyTaxonomyId ?? hints.etsy_taxonomy_id ?? hints.taxonomyId ?? "");
+    if (!Number.isInteger(taxonomyId) || taxonomyId <= 0) {
+      return {
+        kind: "terminal",
+        code: "etsy.needs_taxonomy",
+        messageForSeller:
+          "Etsy needs a category for this product. Add the Etsy category id on the product, then publish again.",
+      };
+    }
+    const whenMadeRaw = hints.etsyWhenMade ?? hints.etsy_when_made ?? hints.whenMade;
+    const whenMade = (WHEN_MADE as readonly string[]).includes(whenMadeRaw ?? "")
+      ? (whenMadeRaw as listings.WhenMade)
+      : d.condition === "new"
+        ? "2020_2026"
+        : "before_2007";
+    const whoMadeRaw = hints.etsyWhoMade ?? hints.etsy_who_made ?? hints.whoMade;
+    const whoMade: listings.WhoMade =
+      whoMadeRaw === "i_did" || whoMadeRaw === "collective" || whoMadeRaw === "someone_else"
+        ? whoMadeRaw
+        : "someone_else";
+    const isSupply = (hints.etsyIsSupply ?? hints.etsy_is_supply ?? "") === "true";
+    const res = await listings.createListing(this.cfg, account.credentials.accessToken, account.externalAccountId, {
+      sku: d.sku,
+      title: d.title,
+      description: d.description,
+      priceMinor: d.priceMinor,
+      quantity: d.quantity,
+      photoUrls: d.photoUrls,
+      taxonomyId,
+      whoMade,
+      whenMade,
+      isSupply,
+      ...(d.brand ? { tags: [d.brand.slice(0, 20)] } : {}),
+    });
+    if (res.kind !== "ok") return res;
+    return {
+      kind: "ok",
+      value: { externalListingId: res.value.listingId, externalIds: { listingId: res.value.listingId, sku: d.sku } },
+    };
+  }
+
+  updateListing(account: AccountContext, listing: ListingRef, changes: unknown): Promise<PushResult> {
+    const parsed = ListingChangesSchema.safeParse(changes);
+    if (!parsed.success) {
+      return Promise.resolve({
+        kind: "terminal",
+        code: "etsy.changes.shape",
+        messageForSeller: "The listing changes were not understood.",
+      });
+    }
+    const c = parsed.data;
+    return listings.updateListing(this.cfg, account.credentials.accessToken, account.externalAccountId, idOf(listing), {
+      ...(c.title ? { title: c.title } : {}),
+      ...(c.description ? { description: c.description } : {}),
+      ...(c.priceMinor !== undefined ? { priceMinor: c.priceMinor } : {}),
+      ...(c.photoUrls ? { photoUrls: c.photoUrls } : {}),
+    });
+  }
+
+  async snapshotListing(
+    account: AccountContext,
+    listing: ListingRef,
+  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>> {
+    const r = await listings.getListing(this.cfg, account.credentials.accessToken, idOf(listing));
+    if (r.kind === "terminal" && r.code === "etsy.not_found") {
+      return { kind: "ok", value: { available: 0, priceMinor: 0, title: "", status: "ended" } };
+    }
+    if (r.kind !== "ok") return r;
+    const s = r.value;
+    const ended = s.state === "removed" || s.state === "expired" || s.state === "inactive";
+    return {
+      kind: "ok",
+      value: { available: s.available, priceMinor: s.priceMinor, title: s.title, status: ended ? "ended" : "active" },
+    };
+  }
+
+  delist(account: AccountContext, listing: ListingRef): Promise<PushResult> {
+    return listings.deactivate(this.cfg, account.credentials.accessToken, account.externalAccountId, idOf(listing));
+  }
+
+  async verifyWebhook(request: RawWebhookRequest): Promise<WebhookVerification> {
+    return verify(this.cfg, request);
+  }
+
+  /** Etsy webhooks name the receipt but carry no lines; the ingest job fetches it with pullOrder. */
+  async parseInbound(): Promise<readonly NormalisedInbound[]> {
+    return [];
+  }
+
+  pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
+    return orders.getReceipt(this.cfg, account.credentials.accessToken, account.externalAccountId, orderId);
+  }
+
+  pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>> {
+    return orders.pullReceipts(this.cfg, account.credentials.accessToken, account.externalAccountId, sinceIso, cursor);
+  }
+
+  async pullListingQuantities(
+    account: AccountContext,
+    refs: readonly ListingRef[],
+  ): Promise<PushResult<ReadonlyMap<string, number>>> {
+    const out = new Map<string, number>();
+    for (const ref of refs) {
+      const r = await listings.getListing(this.cfg, account.credentials.accessToken, idOf(ref));
+      if (r.kind === "terminal" && r.code === "etsy.not_found") {
+        out.set(ref.externalListingId, 0);
+        continue;
+      }
+      if (r.kind !== "ok") return r;
+      out.set(ref.externalListingId, r.value.available);
+    }
+    return { kind: "ok", value: out };
+  }
+}

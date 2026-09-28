@@ -31,6 +31,10 @@ const serverSchema = z.object({
     .transform((v) => v === "1" || v === "true"),
   /** Shared secret the AWS forwarder signs notification bodies with. */
   AMAZON_FORWARD_SECRET: z.string().min(32).optional(),
+  ETSY_KEYSTRING: z.string().optional(),
+  ETSY_SHARED_SECRET: z.string().optional(),
+  /** Signing secret from Etsy's webhook portal (whsec_…). */
+  ETSY_WEBHOOK_SECRET: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),
