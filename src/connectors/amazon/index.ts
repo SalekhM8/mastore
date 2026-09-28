@@ -1,0 +1,325 @@
+import { z } from "zod";
+import type {
+  ChannelCapabilities,
+  CredentialBundle,
+  HealthReport,
+  NormalisedInbound,
+  Page,
+  PushResult,
+  RemoteListing,
+  RemoteListingRef,
+  WorkspaceId,
+} from "@/domain/channels/types";
+import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import * as auth from "./auth";
+import * as catalog from "./catalog";
+import { type AmazonConfig, UK_MARKETPLACE_ID } from "./config";
+import { apiHeaders, apiUrl, exchange } from "./http";
+import * as listings from "./listings";
+import { parseOrderChange, verifyForwarded } from "./notifications";
+import * as orders from "./orders";
+
+export type { AmazonConfig } from "./config";
+export { signBody } from "./notifications";
+
+const CONDITIONS = [
+  "new",
+  "new_other",
+  "refurbished",
+  "used_like_new",
+  "used_very_good",
+  "used_good",
+  "used_acceptable",
+  "for_parts",
+] as const;
+
+const ListingDraftSchema = z.object({
+  sku: z.string().min(1).max(40),
+  title: z.string().min(1).max(500),
+  description: z.string().max(500_000).optional(),
+  priceMinor: z.number().int().positive(),
+  quantity: z.number().int().min(0),
+  condition: z.enum(CONDITIONS),
+  photoUrls: z.array(z.string().url()).optional(),
+  brand: z.string().optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+  channelHints: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+});
+
+const ListingChangesSchema = z.object({
+  title: z.string().min(1).max(500).optional(),
+  description: z.string().max(500_000).optional(),
+  priceMinor: z.number().int().positive().optional(),
+  condition: z.enum(CONDITIONS).optional(),
+  photoUrls: z.array(z.string().url()).optional(),
+  brand: z.string().optional(),
+  attributes: z.record(z.string(), z.string()).optional(),
+});
+
+const NO_SELLER: PushResult = {
+  kind: "auth_revoked",
+  message: "This Amazon account has no seller id on record. Reconnect it from the Channels page.",
+};
+
+function sellerIdOf(account: AccountContext): string | null {
+  return account.credentials.extra?.sellerId ?? account.externalAccountId ?? null;
+}
+
+/** Amazon listings are keyed by seller SKU; the product type is needed on every patch. */
+function target(listing: ListingRef): { sku: string; productType: string } {
+  return {
+    sku: listing.externalIds.sku ?? listing.externalListingId,
+    productType: listing.externalIds.productType ?? "PRODUCT",
+  };
+}
+
+/**
+ * Amazon (amazon.co.uk). Offers attach to catalogue items, so publishing needs an ASIN: either
+ * given by the seller (channelHints.amazon.asin), or found from the product barcode. Notifications
+ * arrive through an AWS forwarder; the order poll is the safety net. See README.md in this folder.
+ */
+export class AmazonConnector implements ChannelConnector {
+  readonly channel = "amazon" as const;
+
+  constructor(private readonly cfg: AmazonConfig) {}
+
+  capabilities(): ChannelCapabilities {
+    return { multiQuantity: true, webhooks: true, createListings: true, priceUpdates: true, auth: "oauth" };
+  }
+
+  buildAuthorizeUrl(input: { workspaceId: WorkspaceId; state: string; redirectUri: string }): URL {
+    return auth.buildAuthorizeUrl(this.cfg, input);
+  }
+
+  exchangeAuthCode(input: {
+    code: string;
+    redirectUri: string;
+    params?: Readonly<Record<string, string>>;
+  }): Promise<PushResult<CredentialBundle>> {
+    const sellerId = input.params?.selling_partner_id;
+    return auth.exchangeAuthCode(this.cfg, {
+      code: input.code,
+      redirectUri: input.redirectUri,
+      ...(sellerId ? { sellerId } : {}),
+    });
+  }
+
+  refreshCredentials(bundle: CredentialBundle): Promise<PushResult<CredentialBundle>> {
+    return auth.refreshCredentials(this.cfg, bundle);
+  }
+
+  /** The seller id (from the OAuth redirect) is the account key; the store name is what the seller sees. */
+  async identify(
+    bundle: CredentialBundle,
+  ): Promise<PushResult<{ externalAccountId: string; displayName: string; marketplace: string }>> {
+    const res = await auth.getSellerIdentity(this.cfg, bundle);
+    if (res.kind !== "ok") return res;
+    return {
+      kind: "ok",
+      value: {
+        externalAccountId: res.value.sellerId,
+        displayName: res.value.storeName,
+        marketplace: res.value.marketplaceId,
+      },
+    };
+  }
+
+  async healthCheck(account: AccountContext): Promise<HealthReport> {
+    const checkedAt = (this.cfg.now ? this.cfg.now() : new Date()).toISOString();
+    const res = await exchange(this.cfg, apiUrl(this.cfg, "/sellers/v1/marketplaceParticipations"), {
+      method: "GET",
+      headers: apiHeaders(account.credentials.accessToken),
+    });
+    if (res.kind !== "ok") return { ok: false, checkedAt, detail: res.kind === "retryable" ? res.message : res.kind };
+    const ok = res.value.status >= 200 && res.value.status < 300;
+    return ok ? { ok, checkedAt } : { ok, checkedAt, detail: `Amazon returned ${res.value.status}` };
+  }
+
+  listRemoteListings(account: AccountContext, cursor?: string): Promise<PushResult<Page<RemoteListing>>> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return Promise.resolve(NO_SELLER as PushResult<never>);
+    return listings.searchListings(this.cfg, account.credentials.accessToken, sellerId, cursor);
+  }
+
+  pushStock(account: AccountContext, listing: ListingRef, quantity: number): Promise<PushResult> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return Promise.resolve(NO_SELLER);
+    const t = target(listing);
+    return listings.patchQuantity(this.cfg, account.credentials.accessToken, sellerId, t.sku, t.productType, quantity);
+  }
+
+  pushPrice(account: AccountContext, listing: ListingRef, priceMinor: number): Promise<PushResult> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return Promise.resolve(NO_SELLER);
+    const t = target(listing);
+    return listings.patchPrice(this.cfg, account.credentials.accessToken, sellerId, t.sku, t.productType, priceMinor);
+  }
+
+  async createListing(account: AccountContext, payload: unknown): Promise<PushResult<RemoteListingRef>> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return NO_SELLER as PushResult<never>;
+    const parsed = ListingDraftSchema.safeParse(payload);
+    if (!parsed.success) {
+      return {
+        kind: "terminal",
+        code: "amazon.draft.shape",
+        messageForSeller:
+          "The listing is missing something Amazon needs: " +
+          parsed.error.issues.map((i) => i.path.join(".")).join(", "),
+      };
+    }
+    const d = parsed.data;
+    const token = account.credentials.accessToken;
+    const hints = d.channelHints?.amazon ?? {};
+
+    // 1. Which catalogue item? An ASIN from the seller wins; otherwise look the barcode up.
+    let asin = hints.asin?.trim() || d.attributes?.asin?.trim() || "";
+    let productType = hints.productType?.trim() || "";
+    const barcode = (hints.barcode ?? d.attributes?.barcode ?? "").trim();
+    if (asin && !productType) {
+      const found = await catalog.findCatalogItem(this.cfg, token, asin, "ASIN");
+      if (found.kind !== "ok") return found as PushResult<never>;
+      if (!found.value) {
+        return {
+          kind: "terminal",
+          code: "amazon.asin_not_found",
+          messageForSeller: `Amazon has no catalogue item with ASIN ${asin} on amazon.co.uk. Check the ASIN on the product.`,
+        };
+      }
+      productType = found.value.productType;
+    } else if (!asin && barcode) {
+      const type = catalog.identifierTypeFor(barcode);
+      if (!type) {
+        return {
+          kind: "terminal",
+          code: "amazon.barcode.shape",
+          messageForSeller: `The barcode ${barcode} is not an EAN, UPC or ISBN, so Amazon cannot match it. Add the ASIN to the product instead.`,
+        };
+      }
+      const found = await catalog.findCatalogItem(this.cfg, token, barcode, type);
+      if (found.kind !== "ok") return found as PushResult<never>;
+      if (!found.value) {
+        return {
+          kind: "terminal",
+          code: "amazon.barcode_not_found",
+          messageForSeller: `Amazon has no catalogue item for barcode ${barcode}. Add the ASIN to the product, or create the item in Seller Central first.`,
+        };
+      }
+      asin = found.value.asin;
+      productType = found.value.productType;
+    }
+    if (!asin) {
+      return {
+        kind: "terminal",
+        code: "amazon.needs_asin",
+        messageForSeller:
+          "Amazon lists against an existing catalogue item. Add the product's barcode (EAN, UPC or ISBN) or its ASIN, then publish again.",
+      };
+    }
+
+    // 2. The offer.
+    const res = await listings.putOffer(this.cfg, token, sellerId, {
+      sku: d.sku,
+      asin,
+      productType: productType || "PRODUCT",
+      priceMinor: d.priceMinor,
+      quantity: d.quantity,
+      condition: listings.CONDITION_MAP[d.condition] ?? "used_good",
+      ...(d.description && d.condition !== "new" ? { conditionNote: d.description } : {}),
+    });
+    if (res.kind !== "ok") return res;
+    return {
+      kind: "ok",
+      value: { externalListingId: d.sku, externalIds: { sku: d.sku, asin, productType: productType || "PRODUCT" } },
+    };
+  }
+
+  async updateListing(account: AccountContext, listing: ListingRef, changes: unknown): Promise<PushResult> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return NO_SELLER;
+    const parsed = ListingChangesSchema.safeParse(changes);
+    if (!parsed.success) {
+      return {
+        kind: "terminal",
+        code: "amazon.changes.shape",
+        messageForSeller: "The listing changes were not understood.",
+      };
+    }
+    const c = parsed.data;
+    const t = target(listing);
+    return listings.patchOffer(this.cfg, account.credentials.accessToken, sellerId, t.sku, t.productType, {
+      ...(c.priceMinor !== undefined ? { priceMinor: c.priceMinor } : {}),
+      ...(c.condition ? { condition: listings.CONDITION_MAP[c.condition] ?? "used_good" } : {}),
+      ...(c.description !== undefined && c.condition !== "new" ? { conditionNote: c.description } : {}),
+      ...(c.title ? { title: c.title } : {}),
+      ...(c.description ? { description: c.description } : {}),
+      ...(c.photoUrls ? { photoUrls: c.photoUrls } : {}),
+    });
+  }
+
+  async snapshotListing(
+    account: AccountContext,
+    listing: ListingRef,
+  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return NO_SELLER as PushResult<never>;
+    const t = target(listing);
+    const r = await listings.getListing(this.cfg, account.credentials.accessToken, sellerId, t.sku);
+    if (r.kind === "terminal" && r.code === "amazon.not_found") {
+      return { kind: "ok", value: { available: 0, priceMinor: 0, title: "", status: "ended" } };
+    }
+    if (r.kind !== "ok") return r;
+    return {
+      kind: "ok",
+      value: { available: r.value.available, priceMinor: r.value.priceMinor, title: r.value.title, status: "active" },
+    };
+  }
+
+  delist(account: AccountContext, listing: ListingRef): Promise<PushResult> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return Promise.resolve(NO_SELLER);
+    return listings.deleteListing(this.cfg, account.credentials.accessToken, sellerId, target(listing).sku);
+  }
+
+  async verifyWebhook(request: RawWebhookRequest): Promise<WebhookVerification> {
+    return verifyForwarded(this.cfg, request);
+  }
+
+  async parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]> {
+    if (topic !== "ORDER_CHANGE") return [];
+    return parseOrderChange(payload);
+  }
+
+  /** ORDER_CHANGE names the order but not its prices; the ingest job fetches the order here. */
+  pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
+    return orders.getOrder(this.cfg, account.credentials.accessToken, orderId);
+  }
+
+  pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>> {
+    return orders.pullOrders(this.cfg, account.credentials.accessToken, sinceIso, cursor);
+  }
+
+  async pullListingQuantities(
+    account: AccountContext,
+    refs: readonly ListingRef[],
+  ): Promise<PushResult<ReadonlyMap<string, number>>> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return NO_SELLER as PushResult<never>;
+    const out = new Map<string, number>();
+    for (const ref of refs) {
+      const r = await listings.getListing(this.cfg, account.credentials.accessToken, sellerId, target(ref).sku);
+      if (r.kind === "terminal" && r.code === "amazon.not_found") {
+        out.set(ref.externalListingId, 0);
+        continue;
+      }
+      if (r.kind !== "ok") return r;
+      out.set(ref.externalListingId, r.value.available);
+    }
+    return { kind: "ok", value: out };
+  }
+
+  /** For tests and the connect flow. */
+  static marketplace(): string {
+    return UK_MARKETPLACE_ID;
+  }
+}

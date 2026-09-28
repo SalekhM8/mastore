@@ -100,6 +100,25 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             <input id="brand" name="brand" maxLength={65} className={inputClass} placeholder="Nike" />,
           )}
           {field(
+            "barcode",
+            "Barcode (EAN, UPC or ISBN)",
+            <input
+              id="barcode"
+              name="barcode"
+              maxLength={20}
+              inputMode="numeric"
+              className={inputClass}
+              placeholder="5012345678900"
+            />,
+            "Amazon matches its catalogue by barcode. Optional elsewhere.",
+          )}
+          {field(
+            "asin",
+            "Amazon ASIN",
+            <input id="asin" name="asin" maxLength={10} className={inputClass} placeholder="B08N5WRWNW" />,
+            "Only needed for Amazon when there is no barcode.",
+          )}
+          {field(
             "cost",
             "Cost price, £ (optional)",
             <input

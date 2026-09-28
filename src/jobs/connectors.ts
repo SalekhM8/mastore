@@ -1,3 +1,4 @@
+import { AmazonConnector } from "@/connectors/amazon";
 import type { ChannelConnector } from "@/connectors/contract";
 import { EbayConnector } from "@/connectors/ebay";
 import { FakeConnector } from "@/connectors/fake";
@@ -11,6 +12,7 @@ import { env } from "@/lib/env";
 
 const overrides = new Map<Channel, ChannelConnector>();
 let ebay: EbayConnector | undefined;
+let amazon: AmazonConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -31,6 +33,19 @@ export function getConnector(channel: Channel): ChannelConnector | null {
         ...(e.EBAY_DEV_ID ? { devId: e.EBAY_DEV_ID } : {}),
       });
       return ebay;
+    }
+    case "amazon": {
+      const e = env();
+      if (!e.AMAZON_CLIENT_ID || !e.AMAZON_CLIENT_SECRET || !e.AMAZON_APP_ID) return null;
+      amazon ??= new AmazonConnector({
+        clientId: e.AMAZON_CLIENT_ID,
+        clientSecret: e.AMAZON_CLIENT_SECRET,
+        appId: e.AMAZON_APP_ID,
+        env: e.AMAZON_ENV,
+        draft: e.AMAZON_APP_DRAFT,
+        ...(e.AMAZON_FORWARD_SECRET ? { forwardSecret: e.AMAZON_FORWARD_SECRET } : {}),
+      });
+      return amazon;
     }
     case "storefront":
       return new FakeConnector();

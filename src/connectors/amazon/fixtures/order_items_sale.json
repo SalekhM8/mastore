@@ -1,0 +1,9 @@
+{
+  "payload": {
+    "AmazonOrderId": "203-1234567-1234567",
+    "OrderItems": [
+      { "ASIN": "B08N5WRWNW", "SellerSKU": "MAS-TEE-001", "OrderItemId": "58888888888888", "QuantityOrdered": 2, "QuantityShipped": 0, "ItemPrice": { "CurrencyCode": "GBP", "Amount": "25.00" } },
+      { "ASIN": "B0NOSKU00001", "OrderItemId": "58888888888889", "QuantityOrdered": 1, "ItemPrice": { "CurrencyCode": "GBP", "Amount": "9.99" } }
+    ]
+  }
+}

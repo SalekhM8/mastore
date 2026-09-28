@@ -590,7 +590,6 @@ describe("eBay misc", () => {
     expect(calls[0].url).toBe("https://api.sandbox.ebay.com/sell/account/v1/privilege");
   });
 
-
   it("uses production hosts when configured", () => {
     const { c } = connector({}, { env: "production" });
     expect(c.buildAuthorizeUrl({ workspaceId: "ws" as WorkspaceId, state: "s", redirectUri: "" }).origin).toBe(

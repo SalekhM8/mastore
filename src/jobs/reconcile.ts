@@ -133,7 +133,8 @@ export async function reconcileListingsForAccount(
 
 const ORDER_POLL_CRON: Record<Channel, string> = {
   ebay: "*/5 * * * *",
-  amazon: "*/5 * * * *",
+  // Amazon's getOrders allows one call a minute per seller; two minutes keeps a margin for Check now.
+  amazon: "*/2 * * * *",
   tiktok: "*/5 * * * *",
   depop: "*/10 * * * *",
   etsy: "*/30 * * * *",

@@ -14,7 +14,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, title, description, brand, condition, base_price_minor, cost_minor, product_photos(storage_path, position)",
+      "id, title, description, brand, condition, base_price_minor, cost_minor, attributes, product_photos(storage_path, position), skus(barcode, deleted_at)",
     )
     .eq("workspace_id", workspace.id)
     .eq("id", id)
@@ -30,6 +30,11 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
       </p>
     );
   }
+  const attrs = (product.attributes ?? {}) as Record<string, unknown>;
+  const asin = typeof attrs.asin === "string" ? attrs.asin : "";
+  const barcode =
+    ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
+      ?.barcode ?? "";
   const photos = ((product.product_photos ?? []) as Array<{ storage_path: string; position: number }>)
     .sort((a, b) => a.position - b.position)
     .map((p) => p.storage_path)
@@ -124,6 +129,25 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             "brand",
             "Brand",
             <input id="brand" name="brand" maxLength={65} defaultValue={product.brand ?? ""} className={inputClass} />,
+          )}
+          {field(
+            "barcode",
+            "Barcode (EAN, UPC or ISBN)",
+            <input
+              id="barcode"
+              name="barcode"
+              maxLength={20}
+              inputMode="numeric"
+              defaultValue={barcode}
+              className={inputClass}
+            />,
+            "Amazon matches its catalogue by barcode.",
+          )}
+          {field(
+            "asin",
+            "Amazon ASIN",
+            <input id="asin" name="asin" maxLength={10} defaultValue={asin} className={inputClass} />,
+            "Only needed for Amazon when there is no barcode.",
           )}
           {field(
             "cost",

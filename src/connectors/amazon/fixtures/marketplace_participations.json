@@ -1,0 +1,13 @@
+{
+  "payload": [
+    {
+      "marketplace": { "id": "A1F83G8C2ARO7P", "name": "Amazon.co.uk", "countryCode": "GB", "defaultCurrencyCode": "GBP", "defaultLanguageCode": "en_GB", "domainName": "www.amazon.co.uk" },
+      "participation": { "isParticipating": true, "hasSuspendedListings": false },
+      "storeName": "Mastore Test Store"
+    },
+    {
+      "marketplace": { "id": "A1PA6795UKMFR9", "name": "Amazon.de", "countryCode": "DE", "defaultCurrencyCode": "EUR", "defaultLanguageCode": "de_DE", "domainName": "www.amazon.de" },
+      "participation": { "isParticipating": false, "hasSuspendedListings": false }
+    }
+  ]
+}

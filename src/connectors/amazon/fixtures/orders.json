@@ -1,0 +1,10 @@
+{
+  "payload": {
+    "NextToken": "MRgZW55IGRvbGxhcnMgd2l0aCB0d28gY2VudHM=",
+    "Orders": [
+      { "AmazonOrderId": "203-1234567-1234567", "PurchaseDate": "2026-09-26T11:20:05Z", "LastUpdateDate": "2026-09-26T11:20:09Z", "OrderStatus": "Unshipped", "FulfillmentChannel": "MFN", "MarketplaceId": "A1F83G8C2ARO7P" },
+      { "AmazonOrderId": "203-7654321-7654321", "PurchaseDate": "2026-09-25T18:00:00Z", "LastUpdateDate": "2026-09-26T08:00:00Z", "OrderStatus": "Canceled", "FulfillmentChannel": "MFN", "MarketplaceId": "A1F83G8C2ARO7P" },
+      { "AmazonOrderId": "203-0000000-0000000", "PurchaseDate": "2026-09-26T12:00:00Z", "LastUpdateDate": "2026-09-26T12:00:00Z", "OrderStatus": "PendingAvailability", "MarketplaceId": "A1F83G8C2ARO7P" }
+    ]
+  }
+}

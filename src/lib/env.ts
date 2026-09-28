@@ -20,6 +20,17 @@ const serverSchema = z.object({
   EBAY_DEV_ID: z.string().optional(),
   EBAY_ENV: z.enum(["sandbox", "production"]).default("sandbox"),
   EBAY_DELETION_VERIFICATION_TOKEN: z.string().min(32).max(80).optional(),
+  AMAZON_CLIENT_ID: z.string().optional(),
+  AMAZON_CLIENT_SECRET: z.string().optional(),
+  AMAZON_APP_ID: z.string().optional(),
+  AMAZON_ENV: z.enum(["sandbox", "production"]).default("sandbox"),
+  /** True while the app is Draft in the Solution Provider Portal: consent URLs carry version=beta. */
+  AMAZON_APP_DRAFT: z
+    .enum(["0", "1", "true", "false"])
+    .default("1")
+    .transform((v) => v === "1" || v === "true"),
+  /** Shared secret the AWS forwarder signs notification bodies with. */
+  AMAZON_FORWARD_SECRET: z.string().min(32).optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),

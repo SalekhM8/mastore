@@ -1,0 +1,21 @@
+{
+  "sku": "MAS-TEE-001",
+  "summaries": [
+    {
+      "marketplaceId": "A1F83G8C2ARO7P",
+      "asin": "B08N5WRWNW",
+      "productType": "SHIRT",
+      "conditionType": "used_very_good",
+      "status": ["BUYABLE", "DISCOVERABLE"],
+      "itemName": "Mastore Test Tee, Medium, Navy",
+      "createdDate": "2026-09-20T10:00:00Z",
+      "lastUpdatedDate": "2026-09-26T09:15:00Z",
+      "mainImage": { "link": "https://m.media-amazon.com/images/I/tee.jpg", "height": 500, "width": 500 }
+    }
+  ],
+  "offers": [
+    { "marketplaceId": "A1F83G8C2ARO7P", "offerType": "B2C", "price": { "currencyCode": "GBP", "amount": 12.5 } }
+  ],
+  "fulfillmentAvailability": [{ "fulfillmentChannelCode": "DEFAULT", "quantity": 4 }],
+  "issues": []
+}

@@ -41,6 +41,9 @@ export interface WebhookVerification {
   /** The seller account the event belongs to, when the payload identifies it. Without it the
    *  ingest job cannot route the event and marks the receipt unmatched; the order poll picks it up. */
   readonly externalAccountId?: string;
+  /** The order the event is about, when the payload names one but carries no line items. The
+   *  ingest job then fetches that order with `pullOrder` instead of polling everything. */
+  readonly externalOrderId?: string;
   /** Some channels need a synchronous challenge reply (eBay). */
   readonly challengeResponse?: { status: number; body: string; contentType: string };
 }
@@ -54,7 +57,12 @@ export interface ChannelConnector {
   capabilities(): ChannelCapabilities;
 
   buildAuthorizeUrl(input: { workspaceId: WorkspaceId; state: string; redirectUri: string }): URL | null;
-  exchangeAuthCode(input: { code: string; redirectUri: string }): Promise<PushResult<CredentialBundle>>;
+  /** `params` is every query parameter the channel sent to the callback; Amazon puts the seller id there. */
+  exchangeAuthCode(input: {
+    code: string;
+    redirectUri: string;
+    params?: Readonly<Record<string, string>>;
+  }): Promise<PushResult<CredentialBundle>>;
   refreshCredentials(bundle: CredentialBundle): Promise<PushResult<CredentialBundle>>;
   /** Who do these credentials belong to? Used once at connect time to key the channel account. */
   identify(
@@ -79,6 +87,8 @@ export interface ChannelConnector {
   /** Channels that push per-seller events only after being asked (eBay Platform Notifications). */
   subscribeSellerEvents?(account: AccountContext): Promise<PushResult>;
   parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]>;
+  /** One order by its marketplace id, for notifications that name an order without its lines. */
+  pullOrder?(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>>;
   pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>>;
   pullListingQuantities(
     account: AccountContext,

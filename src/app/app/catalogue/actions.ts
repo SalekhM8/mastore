@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createPendingListing, createProductWithSku, getProductForListing } from "@/db/catalogue";
 import { getChannelAccount } from "@/db/channel-accounts";
-import { db } from "@/db/client";
+import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import { liveListingsForSku } from "@/db/listings";
 import { logActivity } from "@/db/ops";
@@ -35,6 +35,8 @@ const ProductForm = z.object({
   brand: z.string().trim().max(65).optional(),
   cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
   sku: z.string().trim().max(80).optional(),
+  barcode: z.string().trim().max(20).optional(),
+  asin: z.string().trim().max(10).optional(),
   photos: z.string().optional(),
 });
 
@@ -64,11 +66,12 @@ export async function createProduct(formData: FormData): Promise<void> {
     priceMinor: Math.round(f.price * 100),
     sku,
     condition: f.condition,
-    attributes: {},
+    attributes: f.asin ? { asin: f.asin.toUpperCase() } : {},
   });
   const sql = db();
   await sql`update public.products set description = ${f.description}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)} where id = ${productId}`;
+  if (f.barcode) await sql`update public.skus set barcode = ${f.barcode} where id = ${skuId}`;
   for (const [i, url] of photoUrls.entries()) {
     await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${productId}, ${i}, ${url})`;
   }
@@ -100,6 +103,7 @@ export async function publishToChannel(formData: FormData): Promise<void> {
   if (product.on_hand <= 0)
     redirect(`${back}?error=${encodeURIComponent("Nothing in stock to list. Add stock first.")}`);
 
+  const asin = typeof product.attributes.asin === "string" ? product.attributes.asin.trim() : "";
   const draft: ListingDraft = {
     sku: product.sku,
     title: product.title,
@@ -109,6 +113,11 @@ export async function publishToChannel(formData: FormData): Promise<void> {
     condition: (product.condition ?? "used_very_good") as ListingDraft["condition"],
     photoUrls: product.photo_urls,
     ...(product.brand ? { brand: product.brand } : {}),
+    // Identifiers a marketplace may need to match its own catalogue (Amazon needs one of them).
+    attributes: {
+      ...(product.barcode ? { barcode: product.barcode } : {}),
+      ...(asin ? { asin } : {}),
+    },
   };
   const listingId = await createPendingListing({
     workspaceId: workspace.id,
@@ -189,6 +198,8 @@ const EditForm = z.object({
   ]),
   brand: z.string().trim().max(65).optional(),
   cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
+  barcode: z.string().trim().max(20).optional(),
+  asin: z.string().trim().max(10).optional(),
   photos: z.string().optional(),
 });
 
@@ -214,7 +225,10 @@ export async function updateProduct(formData: FormData): Promise<void> {
   const sql = db();
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
-            cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)} where id = ${f.productId} and workspace_id = ${workspace.id}`;
+            cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
+            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null })}
+            where id = ${f.productId} and workspace_id = ${workspace.id}`;
+  await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;
   for (const [i, url] of photoUrls.entries()) {
     await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${f.productId}, ${i}, ${url})`;

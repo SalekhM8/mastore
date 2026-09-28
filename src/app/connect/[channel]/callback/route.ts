@@ -32,9 +32,14 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     log.warn({ error: sp.get("error") }, "seller declined or channel returned an error");
     fail(`${label} did not complete the connection. Nothing was changed.`);
   }
-  const code = sp.get("code");
+  // Amazon names the code `spapi_oauth_code`; everyone else uses `code`.
+  const code = sp.get("code") ?? sp.get("spapi_oauth_code");
   const state = sp.get("state");
   if (!code || !state) fail(`${label} returned an incomplete response.`);
+  const params: Record<string, string> = {};
+  sp.forEach((v, k) => {
+    params[k] = v;
+  });
 
   const verified = verifyOAuthState(env().OAUTH_STATE_SECRET, state, request.cookies.get(STATE_COOKIE)?.value);
   if (
@@ -50,7 +55,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const connector = getConnector(channel.data);
   if (!connector) fail("This channel is not configured.");
   const redirectUri = `${env().APP_URL}/connect/${channel.data}/callback`;
-  const exchanged = await connector.exchangeAuthCode({ code, redirectUri });
+  const exchanged = await connector.exchangeAuthCode({ code, redirectUri, params });
   if (exchanged.kind !== "ok") {
     log.warn({ result: exchanged }, "code exchange failed");
     fail(`${label} rejected the authorisation. Try connecting again.`);

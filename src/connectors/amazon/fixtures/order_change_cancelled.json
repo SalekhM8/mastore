@@ -1,0 +1,27 @@
+{
+  "NotificationVersion": "1.0",
+  "NotificationType": "ORDER_CHANGE",
+  "PayloadVersion": "1.0",
+  "EventTime": "2026-09-26T13:00:00.000Z",
+  "Payload": {
+    "OrderChangeNotification": {
+      "NotificationLevel": "OrderLevel",
+      "SellerId": "A3TH9S8BH6GOGM",
+      "AmazonOrderId": "203-7654321-7654321",
+      "OrderChangeType": "OrderStatusChange",
+      "OrderChangeTrigger": { "TimeOfOrderChange": "2026-09-26T12:59:58.000Z", "ChangeReason": "Order cancelled" },
+      "Summary": {
+        "MarketplaceId": "A1F83G8C2ARO7P",
+        "OrderStatus": "Canceled",
+        "PurchaseDate": "2026-09-25T18:00:00Z",
+        "DestinationPostalCode": null,
+        "FulfillmentType": "MFN",
+        "OrderType": "StandardOrder",
+        "OrderItems": [
+          { "OrderItemId": "58888888888890", "SellerSKU": "MAS-A2102D", "SupplySourceId": null, "Quantity": 1, "QuantityShipped": 0 }
+        ]
+      }
+    }
+  },
+  "NotificationMetadata": { "ApplicationId": "amzn1.sp.solution.09f4904f-2a6d-4932-a0b6-e65e81b1bd98", "SubscriptionId": "93b098e1", "PublishTime": "2026-09-26T13:00:00.500Z", "NotificationId": "5f2f1d2c-0f3a-4c1e-9d3f-cancelled001" }
+}

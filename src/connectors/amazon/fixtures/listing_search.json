@@ -1,0 +1,18 @@
+{
+  "numberOfResults": 2,
+  "pagination": { "nextToken": "eyJwYWdlIjoyfQ==" },
+  "items": [
+    {
+      "sku": "MAS-TEE-001",
+      "summaries": [{ "marketplaceId": "A1F83G8C2ARO7P", "asin": "B08N5WRWNW", "productType": "SHIRT", "status": ["BUYABLE"], "itemName": "Mastore Test Tee, Medium, Navy" }],
+      "offers": [{ "marketplaceId": "A1F83G8C2ARO7P", "offerType": "B2C", "price": { "currencyCode": "GBP", "amount": "12.50" } }],
+      "fulfillmentAvailability": [{ "fulfillmentChannelCode": "DEFAULT", "quantity": 4 }]
+    },
+    {
+      "sku": "MAS-A2102D",
+      "summaries": [{ "marketplaceId": "A1F83G8C2ARO7P", "asin": "B07XJ8C8F5", "productType": "SHOES", "status": ["DISCOVERABLE"], "itemName": "Trainers, UK 9" }],
+      "offers": [],
+      "fulfillmentAvailability": [{ "fulfillmentChannelCode": "DEFAULT", "quantity": 0 }]
+    }
+  ]
+}

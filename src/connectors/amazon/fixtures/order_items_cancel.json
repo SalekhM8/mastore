@@ -1,0 +1,8 @@
+{
+  "payload": {
+    "AmazonOrderId": "203-7654321-7654321",
+    "OrderItems": [
+      { "ASIN": "B07XJ8C8F5", "SellerSKU": "MAS-A2102D", "OrderItemId": "58888888888890", "QuantityOrdered": 1, "ItemPrice": { "CurrencyCode": "GBP", "Amount": "40.00" } }
+    ]
+  }
+}

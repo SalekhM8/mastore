@@ -30,13 +30,19 @@ function externalEventId(channel: string, body: string, headers: Record<string, 
   try {
     const j = JSON.parse(body) as Record<string, unknown>;
     const notif = j.notification as Record<string, unknown> | undefined;
-    const candidates = [notif?.notificationId, j.id, j.event_id, j.eventId, j.notificationId];
+    const meta = j.NotificationMetadata as Record<string, unknown> | undefined; // Amazon
+    const candidates = [notif?.notificationId, meta?.NotificationId, j.id, j.event_id, j.eventId, j.notificationId];
     const found = candidates.find((c): c is string => typeof c === "string" && c.length > 0);
     if (found) return found;
   } catch {
     // not JSON; fall through
   }
-  const sig = headers["x-ebay-signature"] ?? headers["x-depop-signature"] ?? headers["stripe-signature"] ?? "";
+  const sig =
+    headers["x-ebay-signature"] ??
+    headers["x-mastore-signature"] ??
+    headers["x-depop-signature"] ??
+    headers["stripe-signature"] ??
+    "";
   return `${channel}:${createHash("sha256").update(body).update(sig).digest("hex")}`;
 }
 

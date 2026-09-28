@@ -78,11 +78,13 @@ export function encryptCredentials(
 export function decryptCredentials(ciphertext: Buffer, aad: CredentialAad, master: MasterKey): CredentialBundle {
   if (ciphertext[0] !== VERSION) throw new Error(`unknown credentials blob version ${ciphertext[0]}`);
   const a = aadBytes(aad);
-  let p = 1;
-  const dekNonce = ciphertext.subarray(p, (p += NONCE_LEN));
-  const wrapped = ciphertext.subarray(p, (p += KEY_LEN + TAG_LEN));
-  const dataNonce = ciphertext.subarray(p, (p += NONCE_LEN));
-  const sealed = ciphertext.subarray(p);
+  const dekNonceEnd = 1 + NONCE_LEN;
+  const wrappedEnd = dekNonceEnd + KEY_LEN + TAG_LEN;
+  const dataNonceEnd = wrappedEnd + NONCE_LEN;
+  const dekNonce = ciphertext.subarray(1, dekNonceEnd);
+  const wrapped = ciphertext.subarray(dekNonceEnd, wrappedEnd);
+  const dataNonce = ciphertext.subarray(wrappedEnd, dataNonceEnd);
+  const sealed = ciphertext.subarray(dataNonceEnd);
   const dek = open(master.key, dekNonce, wrapped, a);
   try {
     const json = open(dek, dataNonce, sealed, a).toString("utf8");

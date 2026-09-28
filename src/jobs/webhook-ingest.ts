@@ -6,6 +6,7 @@ import type { Channel } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
 import { EVENTS, inngest, WebhookReceivedData } from "./client";
 import { getConnector } from "./connectors";
+import { loadFreshAccount } from "./credentials";
 import { processInbound } from "./inbound";
 import { pollOrdersForAccount } from "./reconcile";
 
@@ -93,16 +94,32 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
     return { status: "unmatched", detail: "account_not_connected" };
   }
 
-  const inbound = await connector.parseInbound(payload, verification.topic);
-  // Some notifications only carry an order id. A targeted poll for this account picks the order up now
-  // rather than waiting for the scheduled poll.
-  const summary =
-    inbound.length === 0 && verification.topic === "ORDER_CONFIRMATION"
-      ? await (async () => {
-          await pollOrdersForAccount(account);
-          return { applied: 0, duplicates: 0, unmatched: 0, ignored: 0, jobsRequested: 0, oversells: 0, viaPoll: true };
-        })()
-      : await processInbound(account, inbound, "webhook");
+  let inbound = await connector.parseInbound(payload, verification.topic);
+  // Some notifications name an order without its lines (eBay ORDER_CONFIRMATION, Amazon ORDER_CHANGE).
+  // Fetch that one order when the connector can, else a targeted poll for this account picks it up
+  // now rather than at the next scheduled poll.
+  const namesOrderOnly =
+    inbound.length === 0 && (verification.topic === "ORDER_CONFIRMATION" || verification.topic === "ORDER_CHANGE");
+  let viaPoll = false;
+  if (namesOrderOnly && verification.externalOrderId && connector.pullOrder) {
+    const fresh = await loadFreshAccount(channel, account.id);
+    if (fresh.ok) {
+      const order = await connector.pullOrder(fresh.context, verification.externalOrderId);
+      if (order.kind === "ok") inbound = order.value;
+      else
+        log.warn(
+          { result: order.kind, orderId: verification.externalOrderId },
+          "order fetch after notification failed",
+        );
+    }
+  }
+  if (inbound.length === 0 && namesOrderOnly) {
+    await pollOrdersForAccount(account);
+    viaPoll = true;
+  }
+  const summary = viaPoll
+    ? { applied: 0, duplicates: 0, unmatched: 0, ignored: 0, jobsRequested: 0, oversells: 0, viaPoll: true }
+    : await processInbound(account, inbound, "webhook");
   await updateWebhookReceipt(receiptId, {
     status: "processed",
     workspaceId: account.workspace_id,

@@ -130,6 +130,7 @@ export interface ProductForListing {
   item_type: "unique" | "stocked";
   sku_id: string;
   sku: string;
+  barcode: string | null;
   on_hand: number;
   last_event_seq: string | number;
   photo_urls: string[];
@@ -138,7 +139,7 @@ export interface ProductForListing {
 export async function getProductForListing(workspaceId: string, productId: string): Promise<ProductForListing | null> {
   const rows = await db()<ProductForListing[]>`
     select p.id, p.workspace_id, p.title, p.description, p.brand, p.condition, p.attributes, p.base_price_minor, p.item_type,
-           s.id as sku_id, s.sku, coalesce(ss.on_hand, 0) as on_hand, coalesce(ss.last_event_seq, 0) as last_event_seq,
+           s.id as sku_id, s.sku, s.barcode, coalesce(ss.on_hand, 0) as on_hand, coalesce(ss.last_event_seq, 0) as last_event_seq,
            coalesce((select array_agg(ph.storage_path order by ph.position) from public.product_photos ph where ph.product_id = p.id), '{}') as photo_urls
     from public.products p
     join public.skus s on s.product_id = p.id and s.deleted_at is null

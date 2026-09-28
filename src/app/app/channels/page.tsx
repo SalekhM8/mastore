@@ -49,12 +49,20 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         title="Channels"
         description="Every marketplace account Mastore speaks to. Sync is off until you turn it on."
         actions={
-          <a
-            href="/connect/ebay/start"
-            className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-          >
-            Connect eBay
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a
+              href="/connect/ebay/start"
+              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
+            >
+              Connect eBay
+            </a>
+            <a
+              href="/connect/amazon/start"
+              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
+            >
+              Connect Amazon
+            </a>
+          </div>
         }
       />
       {notice ? <Notice>{notice}</Notice> : null}
