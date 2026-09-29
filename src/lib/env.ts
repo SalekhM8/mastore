@@ -40,6 +40,11 @@ const serverSchema = z.object({
   /** Service id of the app in Partner Center, used in the seller authorisation link. */
   TIKTOK_SERVICE_ID: z.string().optional(),
   TIKTOK_ENV: z.enum(["sandbox", "production"]).default("production"),
+  DEPOP_CLIENT_ID: z.string().optional(),
+  DEPOP_CLIENT_SECRET: z.string().optional(),
+  DEPOP_ENV: z.enum(["staging", "production"]).default("staging"),
+  /** Secret returned once by POST /api/v1/webhooks/ when the endpoint was registered. */
+  DEPOP_WEBHOOK_SECRET: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),

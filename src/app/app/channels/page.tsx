@@ -74,6 +74,12 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
             >
               Connect TikTok Shop
             </a>
+            <a
+              href="/connect/depop/start"
+              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
+            >
+              Connect Depop
+            </a>
           </div>
         }
       />

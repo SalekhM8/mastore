@@ -1,5 +1,6 @@
 import { AmazonConnector } from "@/connectors/amazon";
 import type { ChannelConnector } from "@/connectors/contract";
+import { DepopConnector } from "@/connectors/depop";
 import { EbayConnector } from "@/connectors/ebay";
 import { EtsyConnector } from "@/connectors/etsy";
 import { FakeConnector } from "@/connectors/fake";
@@ -17,6 +18,7 @@ let ebay: EbayConnector | undefined;
 let amazon: AmazonConnector | undefined;
 let etsy: EtsyConnector | undefined;
 let tiktok: TikTokConnector | undefined;
+let depop: DepopConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -72,6 +74,18 @@ export function getConnector(channel: Channel): ChannelConnector | null {
         ...(e.TIKTOK_SERVICE_ID ? { serviceId: e.TIKTOK_SERVICE_ID } : {}),
       });
       return tiktok;
+    }
+    case "depop": {
+      const e = env();
+      if (!e.DEPOP_CLIENT_ID || !e.DEPOP_CLIENT_SECRET) return null;
+      depop ??= new DepopConnector({
+        clientId: e.DEPOP_CLIENT_ID,
+        clientSecret: e.DEPOP_CLIENT_SECRET,
+        pkceSecret: e.OAUTH_STATE_SECRET,
+        env: e.DEPOP_ENV,
+        ...(e.DEPOP_WEBHOOK_SECRET ? { webhookSecret: e.DEPOP_WEBHOOK_SECRET } : {}),
+      });
+      return depop;
     }
     case "storefront":
       return new FakeConnector();

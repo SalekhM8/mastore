@@ -31,6 +31,8 @@ function externalEventId(channel: string, body: string, headers: Record<string, 
   if (headers["webhook-id"]) return `${channel}:${headers["webhook-id"]}`;
   try {
     const j = JSON.parse(body) as Record<string, unknown>;
+    // Depop reuses one id per order across event types, so the event type and time make it unique.
+    if (channel === "depop" && typeof j.id === "string") return `${j.id}:${j.event_type}:${j.created_at}`;
     const notif = j.notification as Record<string, unknown> | undefined;
     const meta = j.NotificationMetadata as Record<string, unknown> | undefined; // Amazon
     const candidates = [

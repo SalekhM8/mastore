@@ -34,6 +34,8 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const asin = typeof attrs.asin === "string" ? attrs.asin : "";
   const etsyTaxonomy = typeof attrs.etsy_taxonomy_id === "string" ? attrs.etsy_taxonomy_id : "";
   const tiktokCategory = typeof attrs.tiktok_category_id === "string" ? attrs.tiktok_category_id : "";
+  const depopDepartment = typeof attrs.depop_department === "string" ? attrs.depop_department : "";
+  const depopProductType = typeof attrs.depop_product_type === "string" ? attrs.depop_product_type : "";
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";
@@ -174,6 +176,28 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
               className={inputClass}
             />,
             "TikTok Shop needs a leaf category to list.",
+          )}
+          {field(
+            "depop_department",
+            "Depop department",
+            <select id="depop_department" name="depop_department" className={inputClass} defaultValue={depopDepartment}>
+              <option value="">Not set</option>
+              <option value="menswear">Menswear</option>
+              <option value="womenswear">Womenswear</option>
+              <option value="kidswear">Kidswear</option>
+              <option value="everything-else">Everything else</option>
+            </select>,
+          )}
+          {field(
+            "depop_product_type",
+            "Depop product type",
+            <input
+              id="depop_product_type"
+              name="depop_product_type"
+              defaultValue={depopProductType}
+              className={inputClass}
+            />,
+            "Depop's product type id, such as tshirts, jeans or trainers.",
           )}
           {field(
             "cost",

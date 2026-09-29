@@ -39,6 +39,8 @@ const ProductForm = z.object({
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
   tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
+  depop_department: z.string().trim().max(40).optional(),
+  depop_product_type: z.string().trim().max(60).optional(),
   photos: z.string().optional(),
 });
 
@@ -72,6 +74,8 @@ export async function createProduct(formData: FormData): Promise<void> {
       ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
       ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
       ...(f.tiktok_category_id ? { tiktok_category_id: f.tiktok_category_id } : {}),
+      ...(f.depop_department ? { depop_department: f.depop_department } : {}),
+      ...(f.depop_product_type ? { depop_product_type: f.depop_product_type } : {}),
     },
   });
   const sql = db();
@@ -128,6 +132,12 @@ export async function publishToChannel(formData: FormData): Promise<void> {
         : {}),
       ...(typeof product.attributes.tiktok_category_id === "string" && product.attributes.tiktok_category_id
         ? { tiktok_category_id: product.attributes.tiktok_category_id }
+        : {}),
+      ...(typeof product.attributes.depop_department === "string" && product.attributes.depop_department
+        ? { depop_department: product.attributes.depop_department }
+        : {}),
+      ...(typeof product.attributes.depop_product_type === "string" && product.attributes.depop_product_type
+        ? { depop_product_type: product.attributes.depop_product_type }
         : {}),
     },
   };
@@ -214,6 +224,8 @@ const EditForm = z.object({
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
   tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
+  depop_department: z.string().trim().max(40).optional(),
+  depop_product_type: z.string().trim().max(60).optional(),
   photos: z.string().optional(),
 });
 
@@ -240,7 +252,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, tiktok_category_id: f.tiktok_category_id || null })}
+            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, tiktok_category_id: f.tiktok_category_id || null, depop_department: f.depop_department || null, depop_product_type: f.depop_product_type || null })}
             where id = ${f.productId} and workspace_id = ${workspace.id}`;
   await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;

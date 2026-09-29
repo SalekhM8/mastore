@@ -143,6 +143,28 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             "TikTok Shop needs a leaf category to list.",
           )}
           {field(
+            "depop_department",
+            "Depop department",
+            <select id="depop_department" name="depop_department" className={inputClass} defaultValue="">
+              <option value="">Not set</option>
+              <option value="menswear">Menswear</option>
+              <option value="womenswear">Womenswear</option>
+              <option value="kidswear">Kidswear</option>
+              <option value="everything-else">Everything else</option>
+            </select>,
+          )}
+          {field(
+            "depop_product_type",
+            "Depop product type",
+            <input
+              id="depop_product_type"
+              name="depop_product_type"
+              className={inputClass}
+              placeholder="e.g. tshirts"
+            />,
+            "Depop's product type id, such as tshirts, jeans or trainers.",
+          )}
+          {field(
             "cost",
             "Cost price, £ (optional)",
             <input
