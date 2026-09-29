@@ -1,0 +1,14 @@
+{
+  "results": {
+    "order_id": "F0Y1UK2Z",
+    "onbuy_internal_reference": 55120031,
+    "date": "2026-09-26 11:58:10",
+    "updated_at": "2026-09-26 11:58:10",
+    "cancelled_at": null,
+    "status": "Awaiting Dispatch",
+    "currency_code": "GBP",
+    "products": [
+      { "onbuy_internal_reference": 991001, "sku": "MAS-TEE-001", "opc": "8PU2TDFLEE", "quantity": 2, "unit_price": "24.99" }
+    ]
+  }
+}

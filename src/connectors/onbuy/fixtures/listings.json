@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "name": "Vintage Nike T-Shirt Large",
+      "sku": "MAS-TEE-001",
+      "price": "24.99",
+      "stock": 3,
+      "product_listing_id": 8812331,
+      "product_listing_condition_id": 1,
+      "condition": "new",
+      "opc": "8PU2TDFLEE",
+      "product_url": "https://www.onbuy.com/gb/vintage-nike-t-shirt~c1~p8812331/",
+      "image_url": "https://cdn.onbuy.com/images/8PU2TDFLEE/tee.jpg",
+      "product_codes": ["5060012345678"],
+      "updated_at": "2026-09-26 09:14:02"
+    }
+  ],
+  "metadata": { "limit": 100, "offset": 0, "total_rows": 1 }
+}

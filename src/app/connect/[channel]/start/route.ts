@@ -19,6 +19,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const channel = z.enum(CHANNELS).safeParse(raw);
   if (!channel.success) return new Response("unknown channel", { status: 404 });
   const { workspace, userId } = await requireWorkspace();
+  if (channel.data === "onbuy") redirect("/connect/onbuy");
   const connector = getConnector(channel.data);
   if (!connector) redirect(`/app/channels?error=${encodeURIComponent("This channel is not configured yet.")}`);
   const e = env();

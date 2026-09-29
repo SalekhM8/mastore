@@ -45,6 +45,13 @@ const serverSchema = z.object({
   DEPOP_ENV: z.enum(["staging", "production"]).default("staging"),
   /** Secret returned once by POST /api/v1/webhooks/ when the endpoint was registered. */
   DEPOP_WEBHOOK_SECRET: z.string().optional(),
+  /** Sellers paste their own OnBuy keys; this is only the partner token OnBuy issues to listed integrations. */
+  ONBUY_PROVIDER_TOKEN: z.string().optional(),
+  /** OnBuy has no app credentials. "1" turns the channel on. */
+  ONBUY_ENABLED: z
+    .string()
+    .default("1")
+    .transform((v) => v === "1" || v === "true"),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),
