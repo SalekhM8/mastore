@@ -45,7 +45,7 @@ export default function PricingPage() {
               ))}
             </ul>
             <Link
-              href="/login"
+              href="/signup"
               className="mt-8 inline-flex rounded-xl bg-structural px-5 py-3 text-sm font-semibold text-naval hover:bg-structural-600"
             >
               Start the trial

@@ -15,6 +15,7 @@ const NAV = [
   { href: "/app/catalogue", label: "Catalogue", icon: IconBox },
   { href: "/app/channels", label: "Channels", icon: IconPlug },
   { href: "/app/sync", label: "Sync", icon: IconArrows },
+  { href: "/app/billing", label: "Billing", icon: IconCard },
 ] as const;
 
 const KEY = "mastore.sidebar.collapsed";
@@ -178,6 +179,23 @@ function IconPlug() {
     </svg>
   );
 }
+function IconCard() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <rect x="3" y="6" width="18" height="12" rx="2" />
+      <path d="M3 10h18M7 14h4" />
+    </svg>
+  );
+}
+
 function IconArrows() {
   return (
     <svg

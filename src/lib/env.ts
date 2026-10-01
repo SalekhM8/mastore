@@ -52,6 +52,11 @@ const serverSchema = z.object({
     .string()
     .default("1")
     .transform((v) => v === "1" || v === "true"),
+  /** Stripe Billing. Unset locally means the billing gate is off and the billing page is read-only. */
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** The £50/month price id (price_…). Made by `pnpm stripe:setup`. */
+  STRIPE_PRICE_ID: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),

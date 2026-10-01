@@ -25,5 +25,6 @@ export async function createWorkspace(formData: FormData): Promise<void> {
     p_slug: slugify(parsed.data.name),
   });
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
-  redirect("/app");
+  // Card first: the trial is free, but Stripe needs a card to start it. Skipped when billing is off.
+  redirect(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID ? "/app/billing" : "/app");
 }
