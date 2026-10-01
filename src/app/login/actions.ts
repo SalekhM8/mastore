@@ -15,6 +15,7 @@ export async function sendMagicLink(formData: FormData): Promise<void> {
   const parsed = LinkForm.safeParse({ email: formData.get("email"), next: formData.get("next") ?? "/app" });
   if (!parsed.success) redirect("/login?error=Enter+a+valid+email+address");
   const appUrl = process.env.APP_URL ?? "http://localhost:3000";
+  // New addresses get an account via the link too; onboarding follows.
   const supabase = await supabaseServer();
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data.email,

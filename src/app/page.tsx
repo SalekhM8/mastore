@@ -112,7 +112,7 @@ export default function Home() {
           Founding cohort of ten UK sellers. Every channel, every listing, one price.
         </p>
         <Link
-          href="/login"
+          href="/signup"
           className="mt-8 inline-flex rounded-xl bg-naval px-6 py-3 text-sm font-semibold text-optical hover:bg-naval-700"
         >
           Start the trial

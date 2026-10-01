@@ -78,7 +78,16 @@ export default async function LoginPage(props: PageProps<"/login">) {
             <Button type="submit" tone="ghost" className="mt-1">
               Sign in with password
             </Button>
+            <Link href="/forgot" className="text-sm text-structural-200 underline-offset-4 hover:underline">
+              Forgot your password?
+            </Link>
           </form>
+          <p className="mt-6 text-sm text-bone/70">
+            New to Mastore?{" "}
+            <Link href="/signup" className="text-sm text-structural-200 underline-offset-4 hover:underline">
+              Create an account
+            </Link>
+          </p>
         </div>
         <p className="mt-6 text-center text-xs text-bone/50">
           <span className={labelClass} style={{ color: "inherit" }}>
