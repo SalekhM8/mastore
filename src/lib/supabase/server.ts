@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import type { Database } from "@/db/types.gen";
 
 /**
@@ -28,10 +29,20 @@ export async function supabaseServer() {
   );
 }
 
-/** The verified user for this request, or null. Server-verified; never trusts the cookie alone. */
-export async function currentUser() {
-  const supabase = await supabaseServer();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  return data.user;
+export interface SessionUser {
+  id: string;
+  email: string | null;
 }
+
+/**
+ * The verified user for this request, or null. The access token's signature is checked locally
+ * against Supabase's published ES256 key (cached), so this costs no round trip to the Auth server.
+ * Deduplicated per request: the layout and the page both call it and pay once.
+ */
+export const currentUser = cache(async (): Promise<SessionUser | null> => {
+  const supabase = await supabaseServer();
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data?.claims?.sub) return null;
+  const email = data.claims.email;
+  return { id: data.claims.sub, email: typeof email === "string" ? email : null };
+});
