@@ -87,20 +87,19 @@ body {
 }
 
 /* Glass surfaces. Light glass on Bone, dark glass on Naval. */
+/* Light glass sits on the flat Bone background, so there is nothing behind it to blur. The
+   backdrop filter was costing a full-layer repaint per card on every scroll, which is what made
+   the app feel sluggish in Safari. The translucency is kept; the filter is not. */
 .glass {
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.75);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   border-radius: var(--radius-glass);
 }
 .glass-strong {
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow: var(--shadow-glass);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
   border-radius: var(--radius-glass);
 }
 .glass-dark {
