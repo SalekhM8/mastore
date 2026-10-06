@@ -206,7 +206,7 @@ export async function setStock(formData: FormData): Promise<void> {
 const EditForm = z.object({
   productId: z.string().uuid(),
   title: z.string().trim().min(1).max(80),
-  description: z.string().trim().min(1).max(20000),
+  description: z.string().trim().max(20000).default(""),
   price: z.coerce.number().positive(),
   condition: z.enum([
     "new",
@@ -259,14 +259,20 @@ export async function updateProduct(formData: FormData): Promise<void> {
   for (const [i, url] of photoUrls.entries()) {
     await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${f.productId}, ${i}, ${url})`;
   }
+  // Only what the seller actually changed goes to the marketplaces. Sending unchanged fields would
+  // overwrite content the seller wrote on the channel itself, such as an eBay description Mastore never imported.
   const changes: Record<string, unknown> = {
-    title: f.title,
-    description: f.description,
-    priceMinor,
-    condition: f.condition,
-    ...(f.brand ? { brand: f.brand } : {}),
-    ...(photoUrls.length ? { photoUrls } : {}),
+    ...(f.title !== product.title ? { title: f.title } : {}),
+    ...(f.description && f.description !== product.description ? { description: f.description } : {}),
+    ...(priceMinor !== Number(product.base_price_minor) ? { priceMinor } : {}),
+    ...(f.condition !== product.condition ? { condition: f.condition } : {}),
+    ...(f.brand && f.brand !== (product.brand ?? "") ? { brand: f.brand } : {}),
+    ...(photoUrls.length && photoUrls.join("\n") !== product.photo_urls.join("\n") ? { photoUrls } : {}),
   };
+  if (Object.keys(changes).length === 0) {
+    revalidatePath(back);
+    redirect(`${back}?notice=${encodeURIComponent("Saved. Nothing that the marketplaces show was changed.")}`);
+  }
   const live = await liveListingsForSku(product.sku_id);
   const jobIds: string[] = [];
   for (const l of live) {

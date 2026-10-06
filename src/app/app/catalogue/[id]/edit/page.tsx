@@ -88,12 +88,11 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             <textarea
               id="description"
               name="description"
-              required
               rows={5}
               defaultValue={product.description}
               className={inputClass}
             />,
-            undefined,
+            "Leave empty to keep each marketplace's own description. Only fields you change are sent.",
             true,
           )}
           {field(

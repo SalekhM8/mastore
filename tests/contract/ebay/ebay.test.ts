@@ -743,6 +743,17 @@ describe("eBay listing edits", () => {
     expect(req.body).not.toContain("<ConditionID>");
   });
 
+  it("a price at or below the Best Offer auto-decline amount is explained in plain words", async () => {
+    const reply = `<?xml version="1.0" encoding="UTF-8"?><ReviseFixedPriceItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Failure</Ack><Errors><ShortMessage>Invalid best offer amount.</ShortMessage><LongMessage>The amount that will be automatically declined can't be greater than or equal to the Buy It Now price.</LongMessage><ErrorCode>22003</ErrorCode><SeverityCode>Error</SeverityCode></Errors></ReviseFixedPriceItemResponse>`;
+    const { c } = connector({ "POST /ws/api.dll": () => xml(reply) });
+    const res = await c.updateListing(account, tradingListing, { priceMinor: 100 });
+    expect(res.kind).toBe("terminal");
+    if (res.kind === "terminal") {
+      expect(res.code).toBe("ebay.best_offer_threshold");
+      expect(res.messageForSeller).toContain("Best Offer");
+    }
+  });
+
   it("updateListing with nothing to change makes no call", async () => {
     const { c, calls } = connector({});
     const res = await c.updateListing(account, tradingListing, {});

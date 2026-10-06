@@ -84,6 +84,15 @@ function classify(reply: TradingReply, callName: string): Failure | null {
   if (codes.some((c) => TRANSIENT_CODES.has(c))) return { kind: "retryable", message };
   if (codes.some((c) => ENDED_CODES.has(c)))
     return { kind: "terminal", code: "ebay.listing_not_found", messageForSeller: message };
+  // Best Offer thresholds on the listing block a price at or below them (22003 for auto-decline).
+  if (/automatically (declined|accepted)/i.test(message) && /Buy It Now price/i.test(message)) {
+    return {
+      kind: "terminal",
+      code: "ebay.best_offer_threshold",
+      messageForSeller:
+        "This eBay listing has Best Offer with an automatic accept or decline amount at or above the new price. On eBay, lower or remove that amount (Revise listing > Best Offer), then save the price again in Mastore.",
+    };
+  }
   return { kind: "terminal", code: `ebay.trading.${codes[0] ?? "failure"}`, messageForSeller: message };
 }
 
