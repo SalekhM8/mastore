@@ -55,7 +55,8 @@ export async function recordPushApplied(input: {
   const rows = await db()<{ id: string }[]>`
     update public.channel_listings
     set applied_ledger_seq = ${input.ledgerSeq}, pushed_quantity = ${input.quantity}, pushed_at = now(), last_error = null,
-        status = coalesce(${status}, status)
+        -- A later successful push clears an earlier failure: the listing is live again.
+        status = coalesce(${status}, case when status = 'error' then 'active' else status end)
     where id = ${input.listingId} and applied_ledger_seq <= ${input.ledgerSeq}
     returning id`;
   return rows.length > 0;
@@ -124,7 +125,8 @@ export async function recordListingDetails(
     update public.channel_listings
     set title_snapshot = coalesce(${details.title ?? null}, title_snapshot),
         price_minor = coalesce(${details.priceMinor ?? null}, price_minor),
-        last_error = null
+        last_error = null,
+        status = case when status = 'error' then 'active' else status end
     where id = ${listingId}`;
 }
 

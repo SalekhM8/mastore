@@ -42,3 +42,22 @@ describe("manageImportedListings", () => {
     expect(await manageImportedListings(ws, account)).toBe(0);
   });
 });
+
+describe("listing error recovery", () => {
+  it("a successful push or details update after a failure puts the listing back to active", async () => {
+    const { recordListingDetails, recordPushApplied, setListingError } = await import("@/db/listings");
+    const f = await createListedProduct(ws, "stocked", ["ebay"]);
+    const id = f.listings.ebay as string;
+    await setListingError(id, { code: "x" });
+    await recordListingDetails(id, { priceMinor: 200 });
+    let [row] = await sql<{ status: string }[]>`select status from public.channel_listings where id = ${id}`;
+    expect(row?.status).toBe("active");
+    await setListingError(id, { code: "x" });
+    await recordPushApplied({ listingId: id, ledgerSeq: 0, quantity: 1, kind: "stock" });
+    [row] = await sql<{ status: string }[]>`select status from public.channel_listings where id = ${id}`;
+    expect(row?.status).toBe("active");
+    await recordPushApplied({ listingId: id, ledgerSeq: 0, quantity: 0, kind: "delist" });
+    [row] = await sql<{ status: string }[]>`select status from public.channel_listings where id = ${id}`;
+    expect(row?.status).toBe("ended");
+  });
+});
