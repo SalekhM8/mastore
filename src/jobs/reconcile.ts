@@ -1,6 +1,7 @@
 import { type ChannelAccountRow, listAccountsForPull } from "@/db/channel-accounts";
 import { db, json } from "@/db/client";
-import { listManagedListings, recordRemoteQuantity, toListingRef } from "@/db/listings";
+import { applyLedgerEvent } from "@/db/ledger";
+import { listManagedListings, recordChannelEditFollowed, recordRemoteQuantity, toListingRef } from "@/db/listings";
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
@@ -63,7 +64,7 @@ export async function pollOrdersForAccount(
 
 export async function reconcileListingsForAccount(
   row: ChannelAccountRow,
-): Promise<{ checked: number; drift: number; corrected: number } | { skipped: string }> {
+): Promise<{ checked: number; drift: number; corrected: number; followed: number } | { skipped: string }> {
   const channel = row.channel;
   const label = CHANNEL_LABEL[channel];
   const connector = getConnector(channel);
@@ -72,19 +73,63 @@ export async function reconcileListingsForAccount(
   if (!loaded.ok) return { skipped: loaded.reason };
   const log = withContext({ workspaceId: row.workspace_id, channel, channelAccountId: row.id });
 
-  const listings = await listManagedListings(row.id);
-  if (listings.length === 0) return { checked: 0, drift: 0, corrected: 0 };
+  let listings = await listManagedListings(row.id);
+  if (listings.length === 0) return { checked: 0, drift: 0, corrected: 0, followed: 0 };
   const remote = await connector.pullListingQuantities(loaded.context, listings.map(toListingRef));
   if (remote.kind !== "ok") return { skipped: remote.kind };
 
+  // A listing whose live quantity differs from what Mastore last pushed was changed on the channel
+  // (by the seller, or by a sale). Pull this account's orders first so a sale is recorded as a sale;
+  // whatever difference is left after that is a seller edit, and Mastore follows it.
+  const changedOnChannel = (l: (typeof listings)[number], q: number) =>
+    l.pushed_quantity !== null && q !== Number(l.pushed_quantity) && q !== l.desired_quantity;
+  if (
+    listings.some((l) => {
+      const q = remote.value.get(l.external_listing_id);
+      return q !== undefined && changedOnChannel(l, q);
+    })
+  ) {
+    await pollOrdersForAccount(row);
+    listings = await listManagedListings(row.id);
+  }
+
   const drifted: typeof listings = [];
+  let followed = 0;
+  const followJobs: string[] = [];
   for (const l of listings) {
     const q = remote.value.get(l.external_listing_id);
     if (q === undefined) continue;
     await recordRemoteQuantity(l.id, q);
     const inFlight = Number(l.applied_ledger_seq) !== Number(l.last_event_seq);
-    if (q !== l.desired_quantity && !inFlight) drifted.push({ ...l, remote_quantity: q });
+    if (q === l.desired_quantity || inFlight || !l.sku_id) continue;
+    if (changedOnChannel(l, q)) {
+      const result = await applyLedgerEvent({
+        workspaceId: row.workspace_id,
+        skuId: l.sku_id,
+        kind: "manual_adjust",
+        quantityDelta: q - l.on_hand,
+        idempotencyKey: `${channel}:${row.external_account_id}:listing:${l.external_listing_id}:poll-edit:${l.pushed_quantity}->${q}:${l.last_event_seq}`,
+        actor: `system:${channel}_edit`,
+        sourceChannelAccountId: row.id,
+        metadata: { remote_quantity: q, previous_on_hand: l.on_hand, source: "listing_poll" },
+      });
+      await recordChannelEditFollowed(l.id, q, Number(result.event_seq));
+      if (!result.duplicate) {
+        followed++;
+        followJobs.push(...result.job_ids);
+        await logActivity({
+          workspaceId: row.workspace_id,
+          channelAccountId: row.id,
+          skuId: l.sku_id,
+          message: `${label}: quantity changed on ${label} to ${q}. Stock now ${result.on_hand}, ${result.job_ids.length} other channel${result.job_ids.length === 1 ? "" : "s"} updated.`,
+          context: { event_seq: result.event_seq, source: "listing_poll" },
+        });
+      }
+      continue;
+    }
+    drifted.push({ ...l, remote_quantity: q });
   }
+  if (followJobs.length) await requestPushesOrRun(followJobs);
 
   if (drifted.length / listings.length > MAX_DRIFT_RATIO && drifted.length > 2) {
     await raiseIncident({
@@ -101,7 +146,7 @@ export async function reconcileListingsForAccount(
       message: `${label}: ${drifted.length} of ${listings.length} listings disagree with Sync. Automatic correction is paused for this account until you review it.`,
     });
     log.error({ drifted: drifted.length, checked: listings.length }, "drift above threshold; not correcting");
-    return { checked: listings.length, drift: drifted.length, corrected: 0 };
+    return { checked: listings.length, drift: drifted.length, corrected: 0, followed };
   }
 
   const jobIds: string[] = [];
@@ -128,7 +173,7 @@ export async function reconcileListingsForAccount(
     });
   }
   await requestPushesOrRun(jobIds);
-  return { checked: listings.length, drift: drifted.length, corrected: jobIds.length };
+  return { checked: listings.length, drift: drifted.length, corrected: jobIds.length, followed };
 }
 
 const ORDER_POLL_CRON: Record<Channel, string> = {
@@ -143,7 +188,8 @@ const ORDER_POLL_CRON: Record<Channel, string> = {
   storefront: "*/10 * * * *",
 };
 const LISTING_POLL_CRON: Record<Channel, string> = {
-  ebay: "0 */6 * * *",
+  // eBay's ItemRevised notifications are not reliable enough to carry seller edits alone.
+  ebay: "*/10 * * * *",
   amazon: "0 */6 * * *",
   tiktok: "0 */6 * * *",
   depop: "0 */6 * * *",

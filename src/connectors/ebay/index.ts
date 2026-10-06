@@ -350,7 +350,23 @@ export class EbayConnector implements ChannelConnector {
   ): Promise<PushResult<ReadonlyMap<string, number>>> {
     const token = account.credentials.accessToken;
     const out = new Map<string, number>();
+    // Many trading listings: read them in bulk from the active list (100 per call) instead of one GetItem each.
+    const tradingIds = new Set(listings.filter((l) => modelOf(l) !== "inventory").map((l) => l.externalListingId));
+    const bulk = new Map<string, number>();
+    if (tradingIds.size > 3) {
+      for (let page = 1; page <= 50; page++) {
+        const res = await trading.listActive(this.cfg, token, page);
+        if (res.kind !== "ok") return res;
+        for (const item of res.value.items) bulk.set(item.externalListingId, item.quantity);
+        if (!res.value.hasMore) break;
+      }
+    }
     for (const listing of listings) {
+      const fromBulk = bulk.get(listing.externalListingId);
+      if (fromBulk !== undefined) {
+        out.set(listing.externalListingId, fromBulk);
+        continue;
+      }
       if (modelOf(listing) === "inventory") {
         const offerId = listing.externalIds.offerId;
         if (!offerId) continue;

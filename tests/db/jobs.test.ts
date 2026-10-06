@@ -285,13 +285,40 @@ describe("listing reconciliation", () => {
     fake.seedRemote("rec-1", 7);
 
     const r = await reconcileListingsForAccount(await accountRow(acct));
-    expect(r).toEqual({ checked: 1, drift: 1, corrected: 1 });
+    expect(r).toEqual({ checked: 1, drift: 1, corrected: 1, followed: 0 });
     const jobs =
       await sql`select kind, priority, desired, status from public.push_jobs where channel_listing_id = ${listing} and status <> 'superseded' order by created_at desc limit 1`;
     expect(jobs).toEqual([{ kind: "stock", priority: 0, desired: { quantity: 2 }, status: "succeeded" }]);
     expect(fake.pushed).toContainEqual({ op: "stock", externalListingId: "rec-1", value: 2 });
     const [l] = await sql`select remote_quantity from public.channel_listings where id = ${listing}`;
     expect(l?.remote_quantity).toBe(7);
+  });
+});
+
+describe("listing edits made on the channel", () => {
+  it("follows a quantity the seller changed on the channel instead of reverting it", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, "store-edit1");
+    const other = await connectedAccount(wsA, "store-edit2");
+    const listing = await listingOn(wsA, acct, f.skuId, "edit-1", "Mug");
+    const otherListing = await listingOn(wsA, other, f.skuId, "edit-2", "Mug");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 10, key: `base:${f.skuId}` });
+    await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id in (${listing}, ${otherListing})`;
+    await sql`update public.channel_listings set applied_ledger_seq = (select last_event_seq from public.sku_stock where sku_id = ${f.skuId}), desired_quantity = 10, pushed_quantity = 10 where id in (${listing}, ${otherListing})`;
+    fake.seedRemote("edit-1", 6);
+    fake.seedRemote("edit-2", 10);
+
+    const r = await reconcileListingsForAccount(await accountRow(acct));
+    expect(r).toEqual({ checked: 1, drift: 0, corrected: 0, followed: 1 });
+    const [stock] = await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`;
+    expect(stock?.on_hand).toBe(6);
+    expect(fake.pushed).not.toContainEqual(expect.objectContaining({ externalListingId: "edit-1" }));
+    expect(fake.pushed).toContainEqual({ op: "stock", externalListingId: "edit-2", value: 6 });
+    const [l] = await sql`select desired_quantity, pushed_quantity from public.channel_listings where id = ${listing}`;
+    expect(l).toEqual({ desired_quantity: 6, pushed_quantity: 6 });
+
+    const again = await reconcileListingsForAccount(await accountRow(acct));
+    expect(again).toEqual({ checked: 1, drift: 0, corrected: 0, followed: 0 });
   });
 });
 

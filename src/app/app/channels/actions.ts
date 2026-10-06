@@ -7,7 +7,7 @@ import { getChannelAccount } from "@/db/channel-accounts";
 import { manageImportedListings } from "@/db/listings";
 import { EVENTS, inngest } from "@/jobs/client";
 import { runImport } from "@/jobs/import";
-import { pollOrdersForAccount } from "@/jobs/reconcile";
+import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
@@ -86,10 +86,19 @@ export async function checkOrdersNow(formData: FormData): Promise<void> {
   const row = await getChannelAccount(parsed.data.accountId);
   if (!row || row.workspace_id !== workspace.id) redirect("/app/channels?error=Account+not+found");
   const r = await pollOrdersForAccount(row);
+  const l = row.sync_enabled ? await reconcileListingsForAccount(row) : null;
   revalidatePath("/app/channels");
-  const msg =
+  revalidatePath("/app/catalogue");
+  const orders =
     "skipped" in r
       ? `Order check skipped: ${r.skipped}.`
-      : `Checked ${r.events} order line${r.events === 1 ? "" : "s"} across ${r.pages} page${r.pages === 1 ? "" : "s"}.`;
+      : `Checked ${r.events} order line${r.events === 1 ? "" : "s"}.`;
+  const listings =
+    l === null
+      ? ""
+      : "skipped" in l
+        ? ` Listing check skipped: ${l.skipped}.`
+        : ` Checked ${l.checked} listing${l.checked === 1 ? "" : "s"}: ${l.followed} changed on the channel and followed, ${l.corrected} corrected.`;
+  const msg = orders + listings;
   redirect(`/app/channels?notice=${encodeURIComponent(msg)}`);
 }

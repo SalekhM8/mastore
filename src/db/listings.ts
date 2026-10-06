@@ -83,6 +83,18 @@ export async function listManagedListings(
     where cl.channel_account_id = ${channelAccountId} and cl.managed and cl.status in ('active','pending')`;
 }
 
+/**
+ * After following a quantity change made on the channel itself: that listing already shows the new
+ * number, so record it as pushed and desired at the ledger event that recorded it.
+ */
+export async function recordChannelEditFollowed(listingId: string, quantity: number, eventSeq: number): Promise<void> {
+  await db()`
+    update public.channel_listings
+    set desired_quantity = ${quantity}, pushed_quantity = ${quantity}, remote_quantity = ${quantity},
+        remote_checked_at = now(), applied_ledger_seq = greatest(applied_ledger_seq, ${eventSeq})
+    where id = ${listingId}`;
+}
+
 export async function skuLastEventSeq(skuId: string): Promise<number> {
   const rows = await db()<
     { last_event_seq: string }[]
