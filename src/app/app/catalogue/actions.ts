@@ -102,6 +102,8 @@ export async function createProduct(formData: FormData): Promise<void> {
 const PublishForm = z.object({ productId: z.string().uuid(), accountId: z.string().uuid() });
 
 /** Publish a product to one connected channel account. Queues a listing_create push; runs inline if the runner is away. */
+const PHOTO_REQUIRED = new Set(["ebay", "etsy", "tiktok", "depop"]);
+
 export async function publishToChannel(formData: FormData): Promise<void> {
   const { workspace } = await requireWorkspace();
   const parsed = PublishForm.safeParse({ productId: formData.get("productId"), accountId: formData.get("accountId") });
@@ -113,6 +115,12 @@ export async function publishToChannel(formData: FormData): Promise<void> {
   if (product.on_hand <= 0)
     redirect(`${back}?error=${encodeURIComponent("Nothing in stock to list. Add stock first.")}`);
 
+  // These marketplaces refuse a listing without a photo; say so here instead of after a round trip.
+  if (product.photo_urls.length === 0 && PHOTO_REQUIRED.has(account.channel)) {
+    redirect(
+      `${back}?error=${encodeURIComponent(`${CHANNEL_LABEL[account.channel]} needs at least one photo. Add a photo in Edit details, then publish.`)}`,
+    );
+  }
   const asin = typeof product.attributes.asin === "string" ? product.attributes.asin.trim() : "";
   const draft: ListingDraft = {
     sku: product.sku,

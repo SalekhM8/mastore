@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
@@ -153,6 +154,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
         <p className="mt-4 whitespace-pre-wrap text-sm text-ink-muted">{product.description}</p>
       </Card>
 
+      <RefreshWhilePending active={listings.some((x) => x.status === "pending")} />
       <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Channels</h2>
       <Card strong className="p-0">
         <ul className="divide-y divide-concrete/50 text-sm">
