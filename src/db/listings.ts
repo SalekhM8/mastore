@@ -89,6 +89,25 @@ export async function skuLastEventSeq(skuId: string): Promise<number> {
   return Number(rows[0]?.last_event_seq ?? 0);
 }
 
+/**
+ * Imported listings arrive unmanaged so nothing is pushed before the seller opts in. Turning sync on
+ * for an account is that opt-in: every live listing on it that is matched to a SKU comes under
+ * management, with its desired quantity taken from the ledger. Returns how many were taken over.
+ */
+export async function manageImportedListings(workspaceId: string, channelAccountId: string): Promise<number> {
+  const rows = await db()<{ id: string }[]>`
+    update public.channel_listings cl
+    set managed = true,
+        desired_quantity = coalesce((select ss.on_hand from public.sku_stock ss where ss.sku_id = cl.sku_id), cl.desired_quantity)
+    where cl.workspace_id = ${workspaceId}
+      and cl.channel_account_id = ${channelAccountId}
+      and not cl.managed
+      and cl.sku_id is not null
+      and cl.status = 'active'
+    returning cl.id`;
+  return rows.length;
+}
+
 /** Listings a product change must reach: managed and live, with the account channel. */
 export async function liveListingsForSku(skuId: string): Promise<(ChannelListingRow & { channel: string })[]> {
   return db()<(ChannelListingRow & { channel: string })[]>`

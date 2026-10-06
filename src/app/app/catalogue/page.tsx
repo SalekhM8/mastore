@@ -8,6 +8,17 @@ function pounds(minor: number | null | undefined): string {
   return `£${(minor / 100).toFixed(2)}`;
 }
 
+const CHANNEL_NAME: Record<string, string> = {
+  ebay: "eBay",
+  amazon: "Amazon",
+  etsy: "Etsy",
+  tiktok: "TikTok Shop",
+  depop: "Depop",
+  onbuy: "OnBuy",
+  vinted: "Vinted",
+  storefront: "Storefront",
+};
+
 export default async function CataloguePage(props: PageProps<"/app/catalogue">) {
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
@@ -17,7 +28,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
   const { data: products } = await supabase
     .from("products")
     .select(
-      "id, title, item_type, base_price_minor, cost_minor, status, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, channel_accounts(channel)))",
+      "id, title, item_type, base_price_minor, cost_minor, status, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, channel_accounts(channel, deleted_at)))",
     )
     .eq("workspace_id", workspace.id)
     .is("deleted_at", null)
@@ -59,13 +70,15 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
                   id: string;
                   status: string;
                   managed: boolean;
-                  channel_accounts: { channel: string } | null;
+                  channel_accounts: { channel: string; deleted_at: string | null } | null;
                 }>;
               }>;
               const first = skus[0];
               const stockRaw = first?.sku_stock;
               const onHand = Array.isArray(stockRaw) ? (stockRaw[0]?.on_hand ?? 0) : (stockRaw?.on_hand ?? 0);
-              const listings = skus.flatMap((s) => s.channel_listings ?? []);
+              const listings = skus
+                .flatMap((s) => s.channel_listings ?? [])
+                .filter((l) => l.channel_accounts && l.channel_accounts.deleted_at === null);
               return (
                 <tr key={p.id} className="hover:bg-white/60">
                   <Td className="max-w-md truncate font-medium">
@@ -95,7 +108,10 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
                               : "neutral"
                           }
                         >
-                          <span className="capitalize">{l.channel_accounts?.channel}</span>&nbsp;· {l.status}
+                          <span className="whitespace-nowrap">
+                            {CHANNEL_NAME[l.channel_accounts?.channel ?? ""] ?? l.channel_accounts?.channel} ·{" "}
+                            {l.managed ? l.status : "not synced"}
+                          </span>
                         </Badge>
                       ))}
                     </div>

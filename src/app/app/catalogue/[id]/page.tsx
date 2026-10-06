@@ -30,7 +30,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
     supabase
       .from("products")
       .select(
-        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, channel_accounts(channel, display_name))), product_photos(storage_path, position)",
+        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
       )
       .eq("workspace_id", workspace.id)
       .eq("id", id)
@@ -66,13 +66,15 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       pushed_quantity: number | null;
       last_error: unknown;
       channel_account_id: string;
-      channel_accounts: { channel: string; display_name: string } | null;
+      channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
     }>;
   }>;
   const sku = skus[0];
   const stockRaw = sku?.sku_stock;
   const onHand = Array.isArray(stockRaw) ? (stockRaw[0]?.on_hand ?? 0) : (stockRaw?.on_hand ?? 0);
-  const listings = sku?.channel_listings ?? [];
+  const listings = (sku?.channel_listings ?? []).filter(
+    (l) => l.channel_accounts && l.channel_accounts.deleted_at === null,
+  );
   const listedOn = new Set(listings.map((l) => l.channel_account_id));
   const photos = ((product.product_photos ?? []) as Array<{ storage_path: string; position: number }>).sort(
     (a, b) => a.position - b.position,
