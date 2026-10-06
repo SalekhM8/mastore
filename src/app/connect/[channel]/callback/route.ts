@@ -1,11 +1,18 @@
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { upsertConnectedAccount } from "@/db/channel-accounts";
+import type { EbayConnector } from "@/connectors/ebay";
+import {
+  loadAccountContext,
+  mergeAccountSettings,
+  saveCredentials,
+  upsertConnectedAccount,
+} from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
 import { CHANNELS } from "@/domain/channels/types";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
+import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
 import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
@@ -27,6 +34,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const log = withContext({ workspaceId: workspace.id, channel: channel.data });
   const sp = request.nextUrl.searchParams;
   const label = CHANNEL_LABEL[channel.data];
+
+  // eBay's Auth'n'Auth sign-in (instant updates) returns here without an OAuth code.
+  const ebaySession = request.cookies.get(EBAY_SESSION_COOKIE)?.value;
+  if (channel.data === "ebay" && !sp.get("code") && ebaySession) {
+    return finishEbayInstantUpdates(decodeURIComponent(ebaySession), workspace.id, log);
+  }
 
   if (sp.get("error")) {
     log.warn({ error: sp.get("error") }, "seller declined or channel returned an error");
@@ -89,9 +102,69 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     log.warn({ err: e }, "could not emit account.connected");
   }
 
-  const headers = new Headers({
-    Location: `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}.`)}`,
-  });
+  // eBay: go straight on to approving instant updates, which eBay needs a second, long-lived token for.
+  const next =
+    channel.data === "ebay" && env().EBAY_DEV_ID
+      ? `/connect/instant?account=${accountId}`
+      : `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}.`)}`;
+  const headers = new Headers({ Location: next });
   headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return new Response(null, { status: 302, headers });
+}
+
+async function finishEbayInstantUpdates(
+  cookie: string,
+  workspaceId: string,
+  log: ReturnType<typeof withContext>,
+): Promise<Response> {
+  const dot = cookie.indexOf(".");
+  const accountId = cookie.slice(0, dot);
+  const sessionId = cookie.slice(dot + 1);
+  const clear = `${EBAY_SESSION_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  const done = (message: string, ok: boolean) => {
+    const h = new Headers({ Location: `/app/channels?${ok ? "notice" : "error"}=${encodeURIComponent(message)}` });
+    h.append("Set-Cookie", clear);
+    return new Response(null, { status: 302, headers: h });
+  };
+  const loaded = dot > 0 ? await loadAccountContext(accountId) : null;
+  if (!loaded || loaded.row.workspace_id !== workspaceId || loaded.row.channel !== "ebay") {
+    return done("That eBay approval did not match a connected account. Start again from Channels.", false);
+  }
+  const connector = getConnector("ebay") as EbayConnector | null;
+  if (!connector) return done("eBay is not configured.", false);
+  const finished = await connector.finishNotificationConsent(sessionId);
+  if (finished.kind !== "ok") {
+    log.warn({ result: finished.kind }, "eBay instant-updates token fetch failed");
+    return done("eBay did not confirm the approval for instant updates. Try again from Channels.", false);
+  }
+  if (finished.value.userId.toLowerCase() !== loaded.row.external_account_id.toLowerCase()) {
+    return done(
+      `You approved eBay account ${finished.value.userId}, but this Mastore account is connected to ${loaded.row.external_account_id}. Sign in to eBay as ${loaded.row.external_account_id} and try again.`,
+      false,
+    );
+  }
+  const bundle = {
+    ...loaded.context.credentials,
+    extra: {
+      ...(loaded.context.credentials.extra ?? {}),
+      authNAuthToken: finished.value.token,
+      ...(finished.value.expiresAt ? { authNAuthExpiresAt: finished.value.expiresAt } : {}),
+    },
+  };
+  await saveCredentials({ workspaceId, channelAccountId: loaded.row.id, bundle });
+  const sub = await connector.subscribeSellerEvents({ ...loaded.context, credentials: bundle });
+  await mergeAccountSettings(loaded.row.id, {
+    instant_updates: sub.kind === "ok",
+    ...(finished.value.expiresAt ? { instant_updates_expire_at: finished.value.expiresAt } : {}),
+  });
+  if (sub.kind !== "ok") {
+    log.warn({ result: sub.kind }, "eBay notification registration with Auth'n'Auth token failed");
+    return done("eBay approved, but registering instant updates failed. Try again from Channels.", false);
+  }
+  await logActivity({
+    workspaceId,
+    channelAccountId: loaded.row.id,
+    message: "eBay instant updates are on. Sales and listing edits on eBay now reach Mastore within seconds.",
+  });
+  return done(`eBay connected as ${loaded.row.display_name}, with instant updates on.`, true);
 }

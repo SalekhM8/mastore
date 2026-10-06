@@ -138,3 +138,9 @@ export async function listAccountsForPull(channel: Channel): Promise<ChannelAcco
     where channel = ${channel} and deleted_at is null and sync_enabled and status in ('healthy','degraded')
     order by last_health_check_at nulls first`;
 }
+
+/** Merge keys into an account's settings. */
+export async function mergeAccountSettings(id: string, settings: Record<string, unknown>): Promise<void> {
+  const sql = db();
+  await sql`update public.channel_accounts set account_settings = account_settings || ${json(sql, settings)} where id = ${id}`;
+}

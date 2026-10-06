@@ -121,6 +121,18 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                   </Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
+                    {a.channel === "ebay" ? (
+                      (a.account_settings as { instant_updates?: boolean } | null)?.instant_updates ? (
+                        <div className="mt-1 text-xs text-ink-muted">Instant updates on</div>
+                      ) : (
+                        <a
+                          href={`/connect/instant?account=${a.id}`}
+                          className="mt-1 block text-xs text-mineral underline"
+                        >
+                          Turn on instant updates
+                        </a>
+                      )
+                    ) : null}
                   </Td>
                   <Td>
                     <div className="flex items-center gap-3">

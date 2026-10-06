@@ -321,12 +321,32 @@ export class EbayConnector implements ChannelConnector {
         code: "ebay.no_endpoint",
         messageForSeller: "Notifications are not configured.",
       });
+    // An Auth'n'Auth token, when the seller has granted one, is what eBay will actually deliver against.
+    const legacy = account.credentials.extra?.authNAuthToken;
     return trading.setNotificationPreferences(
       this.cfg,
-      account.credentials.accessToken,
+      legacy ? { authNAuthToken: legacy } : account.credentials.accessToken,
       this.cfg.webhookEndpointUrl,
       this.cfg.alertEmail,
     );
+  }
+
+  /** Instant updates, step 1: a sign-in session and the eBay page where the seller approves it. */
+  async startNotificationConsent(): Promise<PushResult<{ sessionId: string; url: URL }>> {
+    const s = await trading.getSessionId(this.cfg);
+    if (s.kind !== "ok") return s;
+    return { kind: "ok", value: { sessionId: s.value, url: trading.legacySignInUrl(this.cfg, s.value) } };
+  }
+
+  /** Instant updates, step 2: the token for that session and the eBay user it belongs to. */
+  async finishNotificationConsent(
+    sessionId: string,
+  ): Promise<PushResult<{ token: string; expiresAt: string | null; userId: string }>> {
+    const t = await trading.fetchToken(this.cfg, sessionId);
+    if (t.kind !== "ok") return t;
+    const u = await trading.getUserId(this.cfg, t.value.token);
+    if (u.kind !== "ok") return u;
+    return { kind: "ok", value: { ...t.value, userId: u.value } };
   }
 
   async parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]> {

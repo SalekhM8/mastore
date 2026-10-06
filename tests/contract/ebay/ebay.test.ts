@@ -682,6 +682,55 @@ describe("eBay Platform Notifications", () => {
     expect(calls[0].body).toContain("<EventType>ItemClosed</EventType>");
   });
 
+  it("with an Auth'n'Auth token, registers notifications with it in RequesterCredentials and no IAF header", async () => {
+    const { c, calls } = connector(
+      {
+        "POST /ws/api.dll": () =>
+          xml(
+            '<?xml version="1.0"?><SetNotificationPreferencesResponse><Ack>Success</Ack></SetNotificationPreferencesResponse>',
+          ),
+      },
+      { webhookEndpointUrl: "https://mastorehq.com/api/webhooks/ebay", devId: keys.devId },
+    );
+    const res = await c.subscribeSellerEvents({
+      ...account,
+      credentials: { ...account.credentials, extra: { authNAuthToken: "AgAAAA**legacy" } },
+    });
+    expect(res.kind).toBe("ok");
+    expect(calls[0].headers["x-ebay-api-iaf-token"]).toBeUndefined();
+    expect(calls[0].headers["x-ebay-api-dev-name"]).toBe(keys.devId);
+    expect(calls[0].body).toContain(
+      "<RequesterCredentials><eBayAuthToken>AgAAAA**legacy</eBayAuthToken></RequesterCredentials>",
+    );
+  });
+
+  it("instant-updates consent: session id, sign-in URL, then token and user id", async () => {
+    const replies: Record<string, string> = {
+      GetSessionID: "<GetSessionIDResponse><Ack>Success</Ack><SessionID>sess+1/=</SessionID></GetSessionIDResponse>",
+      FetchToken:
+        "<FetchTokenResponse><Ack>Success</Ack><eBayAuthToken>AgAAAA**tok</eBayAuthToken><HardExpirationTime>2028-04-01T00:00:00.000Z</HardExpirationTime></FetchTokenResponse>",
+      GetUser: "<GetUserResponse><Ack>Success</Ack><User><UserID>sal-802676</UserID></User></GetUserResponse>",
+    };
+    const { c, calls } = connector(
+      { "POST /ws/api.dll": (r) => xml(replies[r.headers["x-ebay-api-call-name"] ?? ""] ?? "") },
+      { devId: keys.devId, ruName: "Salekh_Ventures-RU" },
+    );
+    const started = await c.startNotificationConsent();
+    expect(started.kind).toBe("ok");
+    if (started.kind !== "ok") return;
+    expect(started.value.sessionId).toBe("sess+1/=");
+    expect(started.value.url.toString()).toContain("SignIn&runame=Salekh_Ventures-RU&SessID=sess%2B1%2F%3D");
+    expect(calls[0].headers["x-ebay-api-app-name"]).toBeDefined();
+    const done = await c.finishNotificationConsent("sess+1/=");
+    expect(done).toEqual({
+      kind: "ok",
+      value: { token: "AgAAAA**tok", expiresAt: "2028-04-01T00:00:00.000Z", userId: "sal-802676" },
+    });
+    expect(calls[2].body).toContain(
+      "<RequesterCredentials><eBayAuthToken>AgAAAA**tok</eBayAuthToken></RequesterCredentials>",
+    );
+  });
+
   it("verifies the MD5 signature and routes by the seller in RecipientUserID", async () => {
     const { c } = connector({}, { devId: keys.devId, clientId: keys.appId, clientSecret: keys.certId });
     const v = await c.verifyWebhook({ headers: {}, rawBody: signed(), url: "" });

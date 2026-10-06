@@ -33,22 +33,37 @@ interface TradingReply {
   readonly xml: string;
 }
 
+/**
+ * How a Trading call authenticates: an OAuth user token in the IAF header (the default), an
+ * Auth'n'Auth token in RequesterCredentials, or the application keys alone (sign-in calls).
+ */
+type TradingAuth = string | { readonly authNAuthToken: string } | { readonly appKeys: true };
+
 async function call(
   cfg: EbayConfig,
-  token: string,
+  auth: TradingAuth,
   callName: string,
   inner: string,
 ): Promise<{ kind: "ok"; value: TradingReply } | Failure> {
+  const headers: Record<string, string> = {
+    "Content-Type": "text/xml",
+    "X-EBAY-API-CALL-NAME": callName,
+    "X-EBAY-API-SITEID": UK_SITE_ID,
+    "X-EBAY-API-COMPATIBILITY-LEVEL": TRADING_COMPAT_LEVEL,
+  };
+  let body = inner;
+  if (typeof auth === "string") headers["X-EBAY-API-IAF-TOKEN"] = auth;
+  else if ("authNAuthToken" in auth)
+    body = `<RequesterCredentials><eBayAuthToken>${escapeXml(auth.authNAuthToken)}</eBayAuthToken></RequesterCredentials>${inner}`;
+  if (typeof auth !== "string") {
+    headers["X-EBAY-API-APP-NAME"] = cfg.clientId;
+    headers["X-EBAY-API-CERT-NAME"] = cfg.clientSecret;
+    if (cfg.devId) headers["X-EBAY-API-DEV-NAME"] = cfg.devId;
+  }
   const res = await exchange(cfg, endpoints(cfg.env).trading, {
     method: "POST",
-    headers: {
-      "Content-Type": "text/xml",
-      "X-EBAY-API-CALL-NAME": callName,
-      "X-EBAY-API-SITEID": UK_SITE_ID,
-      "X-EBAY-API-COMPATIBILITY-LEVEL": TRADING_COMPAT_LEVEL,
-      "X-EBAY-API-IAF-TOKEN": token,
-    },
-    body: tradingEnvelope(callName, inner),
+    headers,
+    body: tradingEnvelope(callName, body),
   });
   if (res.kind !== "ok") return res;
   const x = res.value;
@@ -400,7 +415,7 @@ export async function getOrders(
  */
 export async function setNotificationPreferences(
   cfg: EbayConfig,
-  token: string,
+  token: TradingAuth,
   applicationUrl: string,
   alertEmail?: string,
 ): Promise<PushResult> {
@@ -497,4 +512,60 @@ export async function getItemSnapshot(
       status,
     },
   };
+}
+
+/**
+ * Auth'n'Auth sign-in, used only for Platform Notifications. eBay delivers notifications registered
+ * with an OAuth token only to whitelisted apps; a token from this flow needs no whitelisting and
+ * lasts about 18 months. Step 1: a session id bound to our RuName.
+ */
+export async function getSessionId(cfg: EbayConfig): Promise<PushResult<string>> {
+  if (!cfg.devId)
+    return { kind: "terminal", code: "ebay.no_dev_id", messageForSeller: "eBay instant updates are not configured." };
+  const res = await call(cfg, { appKeys: true }, "GetSessionID", `<RuName>${escapeXml(cfg.ruName)}</RuName>`);
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetSessionID");
+  if (failure) return failure;
+  const id = tagText(res.value.xml, "SessionID");
+  if (!id) return { kind: "terminal", code: "ebay.session.shape", messageForSeller: "eBay did not start the sign-in." };
+  return { kind: "ok", value: id };
+}
+
+/** Where the seller signs in to approve the Auth'n'Auth token for a session. */
+export function legacySignInUrl(cfg: EbayConfig, sessionId: string): URL {
+  const host = cfg.env === "sandbox" ? "https://signin.sandbox.ebay.co.uk" : "https://signin.ebay.co.uk";
+  const url = new URL(`${host}/ws/eBayISAPI.dll`);
+  url.search = `SignIn&runame=${encodeURIComponent(cfg.ruName)}&SessID=${encodeURIComponent(sessionId)}`;
+  return url;
+}
+
+/** Step 2, after the seller agreed: exchange the session for the token. */
+export async function fetchToken(
+  cfg: EbayConfig,
+  sessionId: string,
+): Promise<PushResult<{ token: string; expiresAt: string | null }>> {
+  const res = await call(cfg, { appKeys: true }, "FetchToken", `<SessionID>${escapeXml(sessionId)}</SessionID>`);
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "FetchToken");
+  if (failure) return failure;
+  const token = tagText(res.value.xml, "eBayAuthToken");
+  if (!token)
+    return { kind: "terminal", code: "ebay.fetch_token.shape", messageForSeller: "eBay did not return a token." };
+  return { kind: "ok", value: { token, expiresAt: tagText(res.value.xml, "HardExpirationTime") ?? null } };
+}
+
+/** The eBay user id an Auth'n'Auth token belongs to, to make sure it matches the connected account. */
+export async function getUserId(cfg: EbayConfig, authNAuthToken: string): Promise<PushResult<string>> {
+  const res = await call(cfg, { authNAuthToken }, "GetUser", "");
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetUser");
+  if (failure) return failure;
+  const user = tagText(tagBlocks(res.value.xml, "User")[0] ?? "", "UserID");
+  if (!user)
+    return {
+      kind: "terminal",
+      code: "ebay.get_user.shape",
+      messageForSeller: "eBay did not say which account this is.",
+    };
+  return { kind: "ok", value: user };
 }
