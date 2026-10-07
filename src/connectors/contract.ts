@@ -84,6 +84,8 @@ export interface ChannelConnector {
     account: AccountContext,
     listing: ListingRef,
   ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>>;
+  /** One live listing by its marketplace id, to import a listing the channel just announced. */
+  getRemoteListing?(account: AccountContext, externalListingId: string): Promise<PushResult<RemoteListing>>;
   /** Description, photos, brand and barcode of one listing, to complete a product imported from it. */
   getListingDetails?(
     account: AccountContext,

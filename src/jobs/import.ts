@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { createProductWithSku, findSkuByCode, setImportStatus, upsertImportedListing } from "@/db/catalogue";
 import type { ChannelAccountRow } from "@/db/channel-accounts";
+import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { skuLastEventSeq } from "@/db/listings";
+import { manageImportedListings, skuLastEventSeq } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { CHANNELS, type RemoteListing } from "@/domain/channels/types";
 import { inboundKey } from "@/domain/ledger/idempotency";
@@ -181,3 +182,104 @@ export const importListings = inngest.createFunction(
     return step.run("import", () => runImport(row as ChannelAccountRow));
   },
 );
+
+async function announceAdded(row: ChannelAccountRow, added: number): Promise<void> {
+  if (added <= 0) return;
+  if (row.sync_enabled) await manageImportedListings(row.workspace_id, row.id);
+  const label = CHANNEL_LABEL[row.channel];
+  await logActivity({
+    workspaceId: row.workspace_id,
+    channelAccountId: row.id,
+    message: `${label}: ${added} new listing${added === 1 ? "" : "s"} found on ${label} and added to your catalogue.${row.sync_enabled ? " Sync is on, so Mastore now manages " + (added === 1 ? "it." : "them.") : ""}`,
+  });
+}
+
+/** A channel announced one listing Mastore has not seen (eBay ItemListed): import just that one. */
+export async function importOneListing(
+  row: ChannelAccountRow,
+  externalListingId: string,
+): Promise<{ added: number } | { skipped: string }> {
+  const connector = getConnector(row.channel);
+  if (!connector?.getRemoteListing) return { skipped: "unsupported" };
+  const loaded = await loadFreshAccount(row.channel, row.id);
+  if (!loaded.ok) return { skipped: loaded.reason };
+  const r = await connector.getRemoteListing(loaded.context, externalListingId);
+  if (r.kind !== "ok") return { skipped: r.kind };
+  if (r.value.status !== "active") return { skipped: "not_active" };
+  const out = await importPage(row, [r.value]);
+  const added = out.created + out.linked;
+  await announceAdded(row, added);
+  return { added };
+}
+
+/**
+ * New-listing discovery for channels that do not announce new listings (Etsy has order webhooks
+ * only), and an hourly safety net for those that do. Imports only listings Mastore has not seen.
+ * Etsy pages are sorted newest-updated first, so one page every two minutes is enough.
+ */
+export async function discoverNewListings(
+  row: ChannelAccountRow,
+  maxPages: number,
+): Promise<{ added: number; seen: number } | { skipped: string }> {
+  const connector = getConnector(row.channel);
+  if (!connector) return { skipped: "no_connector" };
+  const loaded = await loadFreshAccount(row.channel, row.id);
+  if (!loaded.ok) return { skipped: loaded.reason };
+  const known = new Set(
+    (
+      await db()<{ external_listing_id: string }[]>`
+        select external_listing_id from public.channel_listings where channel_account_id = ${row.id}`
+    ).map((r) => r.external_listing_id),
+  );
+  let cursor: string | undefined;
+  let pages = 0;
+  let seen = 0;
+  let added = 0;
+  do {
+    const page = await connector.listRemoteListings(loaded.context, cursor);
+    if (page.kind !== "ok") return { skipped: page.kind };
+    pages++;
+    seen += page.value.items.length;
+    const fresh = page.value.items.filter((i) => !known.has(i.externalListingId));
+    if (fresh.length > 0) {
+      const r = await importPage(row, fresh);
+      added += r.created + r.linked;
+    }
+    cursor = page.value.nextCursor;
+  } while (cursor && pages < maxPages);
+  await announceAdded(row, added);
+  return { added, seen };
+}
+
+/** Etsy has no listing webhooks: newest page every 2 minutes. Elsewhere: a full hourly sweep as a net. */
+const DISCOVERY: Record<(typeof CHANNELS)[number], { cron: string; pages: number }> = {
+  etsy: { cron: "*/2 * * * *", pages: 1 },
+  ebay: { cron: "17 * * * *", pages: 50 },
+  amazon: { cron: "19 * * * *", pages: 50 },
+  tiktok: { cron: "21 * * * *", pages: 50 },
+  depop: { cron: "23 * * * *", pages: 50 },
+  onbuy: { cron: "25 * * * *", pages: 50 },
+  vinted: { cron: "27 * * * *", pages: 50 },
+  storefront: { cron: "29 * * * *", pages: 50 },
+};
+
+export function makeListingDiscovery(channel: (typeof CHANNELS)[number]) {
+  const { cron, pages } = DISCOVERY[channel];
+  return inngest.createFunction(
+    { id: `discover-listings-${channel}`, triggers: [{ cron }], retries: 0, concurrency: { limit: 1 } },
+    async ({ step }) => {
+      const accounts = await step.run(
+        "accounts",
+        () =>
+          db()<ChannelAccountRow[]>`
+          select * from public.channel_accounts
+          where channel = ${channel} and deleted_at is null and status in ('healthy','degraded')`,
+      );
+      const results: Record<string, unknown> = {};
+      for (const a of accounts) {
+        results[a.id] = await step.run(`discover-${a.id}`, () => discoverNewListings(a as ChannelAccountRow, pages));
+      }
+      return results;
+    },
+  );
+}

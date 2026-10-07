@@ -419,7 +419,14 @@ export async function setNotificationPreferences(
   applicationUrl: string,
   alertEmail?: string,
 ): Promise<PushResult> {
-  const events = ["FixedPriceTransaction", "AuctionCheckoutComplete", "ItemSold", "ItemClosed", "ItemRevised"];
+  const events = [
+    "FixedPriceTransaction",
+    "AuctionCheckoutComplete",
+    "ItemSold",
+    "ItemClosed",
+    "ItemRevised",
+    "ItemListed",
+  ];
   const prefs = events
     .map((e) => `<NotificationEnable><EventType>${e}</EventType><EventEnable>Enable</EventEnable></NotificationEnable>`)
     .join("");
@@ -680,6 +687,44 @@ export async function getItemDetails(cfg: EbayConfig, token: string, itemId: str
       photoUrls: pictures.filter((u) => /^https?:\/\//.test(u)),
       ...(brand && !/^(unbranded|does not apply)$/i.test(brand) ? { brand } : {}),
       ...(barcode ? { barcode } : {}),
+    },
+  };
+}
+
+/** One active listing as a RemoteListing, for importing a listing eBay just announced. */
+export async function getItemAsRemote(
+  cfg: EbayConfig,
+  token: string,
+  itemId: string,
+): Promise<PushResult<RemoteListing>> {
+  const res = await call(
+    cfg,
+    token,
+    "GetItem",
+    `<ItemID>${escapeXml(itemId)}</ItemID><OutputSelector>Item.ItemID</OutputSelector><OutputSelector>Item.Title</OutputSelector><OutputSelector>Item.SKU</OutputSelector><OutputSelector>Item.Quantity</OutputSelector><OutputSelector>Item.SellingStatus</OutputSelector><OutputSelector>Item.StartPrice</OutputSelector><OutputSelector>Item.PictureDetails</OutputSelector><OutputSelector>Item.ListingType</OutputSelector>`,
+  );
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetItem");
+  if (failure) return failure;
+  const item = tagBlocks(res.value.xml, "Item")[0] ?? "";
+  const selling = tagBlocks(item, "SellingStatus")[0] ?? "";
+  const status = tagText(selling, "ListingStatus") ?? "Active";
+  const quantity = Number(tagText(item, "Quantity") ?? "0") || 0;
+  const sold = Number(tagText(selling, "QuantitySold") ?? "0") || 0;
+  const sku = tagText(item, "SKU");
+  const price = tagText(selling, "CurrentPrice") ?? tagText(item, "StartPrice") ?? "0";
+  const photos = tagBlocks(tagBlocks(item, "PictureDetails")[0] ?? "", "PictureURL").map((u) => unescapeXml(u.trim()));
+  return {
+    kind: "ok",
+    value: {
+      externalListingId: itemId,
+      externalIds: { listingModel: "trading", ...(sku ? { sku } : {}) },
+      title: tagText(item, "Title") ?? "",
+      ...(sku ? { sku } : {}),
+      quantity: status === "Active" ? Math.max(0, quantity - sold) : 0,
+      price: { amountMinor: toMinor(price), currency: "GBP" },
+      status: status === "Active" ? "active" : "ended",
+      photoUrls: photos.filter((u) => /^https?:\/\//.test(u)),
     },
   };
 }

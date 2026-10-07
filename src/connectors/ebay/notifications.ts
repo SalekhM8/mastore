@@ -236,7 +236,9 @@ export function parsePlatformNotification(rawBody: string, topic: string): reado
   const occurredAt = tag(rawBody, "Timestamp") ?? new Date().toISOString();
   if (event === "ItemClosed")
     return [{ type: "listing_changed", externalListingId: itemId, status: "ended", occurredAt }];
-  if (event === "ItemRevised") return [{ type: "listing_changed", externalListingId: itemId, occurredAt }];
+  // ItemListed: a listing created on eBay itself. Mastore imports it if it has not seen it before.
+  if (event === "ItemRevised" || event === "ItemListed")
+    return [{ type: "listing_changed", externalListingId: itemId, occurredAt }];
   if (event !== "FixedPriceTransaction" && event !== "AuctionCheckoutComplete" && event !== "ItemSold") return [];
   const out: NormalisedInbound[] = [];
   for (const tx of blocks(rawBody, "Transaction")) {

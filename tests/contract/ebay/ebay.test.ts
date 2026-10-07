@@ -680,6 +680,7 @@ describe("eBay Platform Notifications", () => {
     expect(calls[0].body).toContain("<ApplicationURL>https://mastorehq.com/api/webhooks/ebay</ApplicationURL>");
     expect(calls[0].body).toContain("<EventType>FixedPriceTransaction</EventType>");
     expect(calls[0].body).toContain("<EventType>ItemClosed</EventType>");
+    expect(calls[0].body).toContain("<EventType>ItemListed</EventType>");
   });
 
   it("with an Auth'n'Auth token, registers notifications with it in RequesterCredentials and no IAF header", async () => {
@@ -845,6 +846,25 @@ describe("eBay listing edits", () => {
     const { c } = connector({ "POST /ws/api.dll": () => xml(reply) });
     const res = await c.getListingDetails(account, tradingListing);
     expect(res).toEqual({ kind: "ok", value: { photoUrls: [] } });
+  });
+
+  it("getRemoteListing turns GetItem into an importable listing", async () => {
+    const reply = `<GetItemResponse><Ack>Success</Ack><Item><ItemID>555</ItemID><Title>New mug</Title><SKU>MUG-1</SKU><Quantity>3</Quantity><SellingStatus><QuantitySold>1</QuantitySold><CurrentPrice currencyID="GBP">4.50</CurrentPrice><ListingStatus>Active</ListingStatus></SellingStatus><PictureDetails><PictureURL>https://i.ebayimg.com/m.jpg</PictureURL></PictureDetails></Item></GetItemResponse>`;
+    const { c } = connector({ "POST /ws/api.dll": () => xml(reply) });
+    const res = await c.getRemoteListing(account, "555");
+    expect(res).toEqual({
+      kind: "ok",
+      value: {
+        externalListingId: "555",
+        externalIds: { listingModel: "trading", sku: "MUG-1" },
+        title: "New mug",
+        sku: "MUG-1",
+        quantity: 2,
+        price: { amountMinor: 450, currency: "GBP" },
+        status: "active",
+        photoUrls: ["https://i.ebayimg.com/m.jpg"],
+      },
+    });
   });
 
   it("updateListing with nothing to change makes no call", async () => {

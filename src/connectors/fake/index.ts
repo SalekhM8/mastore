@@ -60,6 +60,22 @@ export class FakeConnector implements ChannelConnector {
   async healthCheck() {
     return { ok: true, checkedAt: new Date().toISOString() };
   }
+  async getRemoteListing(_a: AccountContext, id: string): Promise<PushResult<RemoteListing>> {
+    const quantity = this.remoteQty.get(id);
+    if (quantity === undefined) return { kind: "terminal", code: "fake.not_found", messageForSeller: "not found" };
+    return {
+      kind: "ok",
+      value: {
+        externalListingId: id,
+        externalIds: {},
+        title: `Remote ${id}`,
+        quantity,
+        price: { amountMinor: 1000, currency: "GBP" },
+        status: "active",
+        photoUrls: [],
+      },
+    };
+  }
   async listRemoteListings(): Promise<PushResult<Page<RemoteListing>>> {
     const items: RemoteListing[] = [...this.remoteQty.entries()].map(([id, quantity]) => ({
       externalListingId: id,

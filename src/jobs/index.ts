@@ -1,5 +1,5 @@
 import { CHANNELS } from "@/domain/channels/types";
-import { importListings } from "./import";
+import { importListings, makeListingDiscovery } from "./import";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
 import { webhookIngest } from "./webhook-ingest";
@@ -8,5 +8,11 @@ import { webhookIngest } from "./webhook-ingest";
 export const functions = [
   webhookIngest,
   importListings,
-  ...CHANNELS.flatMap((c) => [makePushFunction(c), makePushSweeper(c), makeOrderPoll(c), makeListingReconcile(c)]),
+  ...CHANNELS.flatMap((c) => [
+    makePushFunction(c),
+    makePushSweeper(c),
+    makeOrderPoll(c),
+    makeListingReconcile(c),
+    makeListingDiscovery(c),
+  ]),
 ];

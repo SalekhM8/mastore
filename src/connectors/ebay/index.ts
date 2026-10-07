@@ -340,6 +340,10 @@ export class EbayConnector implements ChannelConnector {
     );
   }
 
+  getRemoteListing(account: AccountContext, externalListingId: string): Promise<PushResult<RemoteListing>> {
+    return trading.getItemAsRemote(this.cfg, account.credentials.accessToken, externalListingId);
+  }
+
   async getListingDetails(account: AccountContext, listing: ListingRef) {
     if (modelOf(listing) !== "trading") {
       return {

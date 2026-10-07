@@ -15,6 +15,7 @@ import { planInbound } from "@/domain/ledger/inbound";
 import { withContext } from "@/lib/log";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
+import { importOneListing } from "./import";
 import { requestPushesOrRun } from "./push";
 
 /**
@@ -88,7 +89,10 @@ export async function processInbound(
         // this account so every other channel is updated and this one is not pushed back.
         const listing = await findListingByExternalId(account.id, plan.externalListingId);
         if (!listing) {
-          summary.ignored++;
+          // A listing Mastore has never seen, announced by the channel (eBay ItemListed): import it now.
+          const imported = await importOneListing(account, plan.externalListingId);
+          if ("added" in imported && imported.added > 0) summary.applied++;
+          else summary.ignored++;
           continue;
         }
         let quantity = plan.quantity;
