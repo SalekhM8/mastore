@@ -824,6 +824,29 @@ describe("eBay listing edits", () => {
     if (res.kind === "terminal") expect(res.code).toBe("ebay.best_offer_threshold");
   });
 
+  it("getListingDetails reads description, photos, brand and barcode from GetItem", async () => {
+    const reply = `<GetItemResponse><Ack>Success</Ack><Item><Description>&lt;p&gt;Two fine bone china mugs.&lt;/p&gt;</Description><PictureDetails><PictureURL>https://i.ebayimg.com/a.jpg</PictureURL><PictureURL>https://i.ebayimg.com/b.jpg</PictureURL></PictureDetails><ItemSpecifics><NameValueList><Name>Brand</Name><Value>V&amp;A</Value></NameValueList><NameValueList><Name>EAN</Name><Value>5012345678900</Value></NameValueList></ItemSpecifics></Item></GetItemResponse>`;
+    const { c, calls } = connector({ "POST /ws/api.dll": () => xml(reply) });
+    const res = await c.getListingDetails(account, tradingListing);
+    expect(res).toEqual({
+      kind: "ok",
+      value: {
+        description: "<p>Two fine bone china mugs.</p>",
+        photoUrls: ["https://i.ebayimg.com/a.jpg", "https://i.ebayimg.com/b.jpg"],
+        brand: "V&A",
+        barcode: "5012345678900",
+      },
+    });
+    expect(calls[0].body).toContain("<DetailLevel>ReturnAll</DetailLevel>");
+  });
+
+  it("getListingDetails ignores Unbranded and non-numeric barcodes", async () => {
+    const reply = `<GetItemResponse><Ack>Success</Ack><Item><ItemSpecifics><NameValueList><Name>Brand</Name><Value>Unbranded</Value></NameValueList><NameValueList><Name>EAN</Name><Value>Does not apply</Value></NameValueList></ItemSpecifics></Item></GetItemResponse>`;
+    const { c } = connector({ "POST /ws/api.dll": () => xml(reply) });
+    const res = await c.getListingDetails(account, tradingListing);
+    expect(res).toEqual({ kind: "ok", value: { photoUrls: [] } });
+  });
+
   it("updateListing with nothing to change makes no call", async () => {
     const { c, calls } = connector({});
     const res = await c.updateListing(account, tradingListing, {});

@@ -14,6 +14,7 @@ import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } fro
 import type { ListingDraft } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { enrichProductFromChannels } from "@/jobs/enrich";
 import { requestPushesOrRun } from "@/jobs/push";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -109,6 +110,8 @@ export async function publishToChannel(formData: FormData): Promise<void> {
   const parsed = PublishForm.safeParse({ productId: formData.get("productId"), accountId: formData.get("accountId") });
   if (!parsed.success) redirect("/app/catalogue?error=Bad+request");
   const back = `/app/catalogue/${parsed.data.productId}`;
+  // An imported product may still be missing photos or a description that its source listing has.
+  await enrichProductFromChannels(workspace.id, parsed.data.productId).catch(() => undefined);
   const product = await getProductForListing(workspace.id, parsed.data.productId);
   const account = await getChannelAccount(parsed.data.accountId);
   if (!product || !account || account.workspace_id !== workspace.id) redirect(`${back}?error=Not+found`);

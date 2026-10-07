@@ -13,7 +13,7 @@ export function escapeXml(value: string | number): string {
     .replace(/'/g, "&apos;");
 }
 
-function unescapeXml(value: string): string {
+export function unescapeXml(value: string): string {
   return value
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

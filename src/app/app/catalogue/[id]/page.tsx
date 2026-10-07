@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
+import { enrichProductFromChannels } from "@/jobs/enrich";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { publishToChannel, removeProduct, setStock } from "../actions";
@@ -55,6 +57,10 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       </p>
     );
   }
+  // Imported products: fill missing description, photos, brand and barcode from the channel, after
+  // the page is sent. The page re-renders on its own when the activity feed records the import.
+  const productId = product.id;
+  after(() => enrichProductFromChannels(workspace.id, productId).catch(() => undefined));
   const skus = (product.skus ?? []) as Array<{
     id: string;
     sku: string;

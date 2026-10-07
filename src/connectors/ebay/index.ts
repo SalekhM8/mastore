@@ -340,6 +340,17 @@ export class EbayConnector implements ChannelConnector {
     );
   }
 
+  async getListingDetails(account: AccountContext, listing: ListingRef) {
+    if (modelOf(listing) !== "trading") {
+      return {
+        kind: "terminal" as const,
+        code: "ebay.details.inventory_model",
+        messageForSeller: "Details for Inventory API listings are read from the inventory item.",
+      };
+    }
+    return trading.getItemDetails(this.cfg, account.credentials.accessToken, listing.externalListingId);
+  }
+
   /** A price cut blocked by Best Offer amounts: the seller asked for the price, so lower the amounts with it. */
   private async retryBelowBestOffer(
     first: PushResult,

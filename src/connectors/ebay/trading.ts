@@ -3,7 +3,7 @@ import type { NormalisedInbound, PushResult, RemoteListing } from "@/domain/chan
 import { type EbayConfig, endpoints, TRADING_COMPAT_LEVEL, UK_SITE_ID } from "./config";
 import { type Exchange, exchange, type Failure, retryAfterMs } from "./http";
 import { toMinor } from "./schemas";
-import { escapeXml, tagBlocks, tagText, tradingEnvelope } from "./xml";
+import { escapeXml, tagBlocks, tagText, tradingEnvelope, unescapeXml } from "./xml";
 
 /**
  * Trading API (XML) for listings created on the eBay website or through older tools. These
@@ -629,4 +629,57 @@ export async function revisePriceLoweringBestOffer(
   const revFailure = classify(revise.value, "ReviseFixedPriceItem");
   if (revFailure) return revFailure;
   return { kind: "ok", value: { declineMinor, acceptMinor } };
+}
+
+export interface ItemDetails {
+  readonly description?: string;
+  readonly photoUrls: readonly string[];
+  readonly brand?: string;
+  readonly barcode?: string;
+}
+
+/** Description, photos, brand and barcode of one listing, for filling in an imported product. */
+export async function getItemDetails(cfg: EbayConfig, token: string, itemId: string): Promise<PushResult<ItemDetails>> {
+  const res = await call(
+    cfg,
+    token,
+    "GetItem",
+    `<ItemID>${escapeXml(itemId)}</ItemID><DetailLevel>ReturnAll</DetailLevel><IncludeItemSpecifics>true</IncludeItemSpecifics><OutputSelector>Item.Description</OutputSelector><OutputSelector>Item.PictureDetails</OutputSelector><OutputSelector>Item.ItemSpecifics</OutputSelector><OutputSelector>Item.ProductListingDetails</OutputSelector>`,
+  );
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetItem");
+  if (failure) return failure;
+  const item = tagBlocks(res.value.xml, "Item")[0] ?? "";
+  const rawDescription = tagText(item, "Description");
+  const description = rawDescription?.replace(/^<!\[CDATA\[|\]\]>$/g, "").trim();
+  const pictures = tagBlocks(tagBlocks(item, "PictureDetails")[0] ?? "", "PictureURL").map((u) =>
+    unescapeXml(u.trim()),
+  );
+  const specifics = new Map<string, string>();
+  for (const nv of tagBlocks(tagBlocks(item, "ItemSpecifics")[0] ?? "", "NameValueList")) {
+    const name = tagText(nv, "Name");
+    const value = tagText(nv, "Value");
+    if (name && value) specifics.set(name.toLowerCase(), value);
+  }
+  const product = tagBlocks(item, "ProductListingDetails")[0] ?? "";
+  const barcode = [
+    tagText(product, "EAN"),
+    tagText(product, "UPC"),
+    tagText(product, "ISBN"),
+    specifics.get("ean"),
+    specifics.get("upc"),
+    specifics.get("isbn"),
+  ]
+    .map((v) => v?.replace(/\s/g, ""))
+    .find((v) => v && /^\d{8,14}$/.test(v));
+  const brand = specifics.get("brand");
+  return {
+    kind: "ok",
+    value: {
+      ...(description ? { description } : {}),
+      photoUrls: pictures.filter((u) => /^https?:\/\//.test(u)),
+      ...(brand && !/^(unbranded|does not apply)$/i.test(brand) ? { brand } : {}),
+      ...(barcode ? { barcode } : {}),
+    },
+  };
 }
