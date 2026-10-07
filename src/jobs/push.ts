@@ -167,7 +167,9 @@ export async function runPushJob(
         skuId: listing.sku_id,
         message:
           job.kind === "delist"
-            ? `${label}: ${title} ended after stock reached 0.`
+            ? (job.desired as { reason?: string }).reason === "removed"
+              ? `${label}: ${title} ended because you removed it from Mastore.`
+              : `${label}: ${title} ended after stock reached 0.`
             : job.kind === "listing_create"
               ? `${label}: ${title} listed with quantity ${quantity}.`
               : job.kind === "listing_update"

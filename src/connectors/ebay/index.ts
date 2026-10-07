@@ -198,9 +198,12 @@ export class EbayConnector implements ChannelConnector {
     return target ? inventory.updateQuantity(this.cfg, token, target, quantity) : Promise.resolve(MISSING_OFFER);
   }
 
-  pushPrice(account: AccountContext, listing: ListingRef, priceMinor: number): Promise<PushResult> {
+  async pushPrice(account: AccountContext, listing: ListingRef, priceMinor: number): Promise<PushResult> {
     const token = account.credentials.accessToken;
-    if (modelOf(listing) === "trading") return trading.revisePrice(this.cfg, token, tradingTarget(listing), priceMinor);
+    if (modelOf(listing) === "trading") {
+      const r = await trading.revisePrice(this.cfg, token, tradingTarget(listing), priceMinor);
+      return this.retryBelowBestOffer(r, token, listing, priceMinor);
+    }
     const target = inventoryTarget(listing);
     return target ? inventory.updatePrice(this.cfg, token, target, priceMinor) : Promise.resolve(MISSING_OFFER);
   }
@@ -247,7 +250,13 @@ export class EbayConnector implements ChannelConnector {
     const c = parsed.data;
     const token = account.credentials.accessToken;
     if (modelOf(listing) === "trading") {
-      return trading.reviseFixedPriceItem(this.cfg, token, listing.externalListingId, c);
+      const r = await trading.reviseFixedPriceItem(this.cfg, token, listing.externalListingId, c);
+      if (c.priceMinor === undefined || r.kind !== "terminal" || r.code !== "ebay.best_offer_threshold") return r;
+      // Price conflicted with Best Offer: lower the thresholds with the price, then send the other fields.
+      const priced = await this.retryBelowBestOffer(r, token, listing, c.priceMinor);
+      if (priced.kind !== "ok") return priced;
+      const { priceMinor: _price, ...rest } = c;
+      return trading.reviseFixedPriceItem(this.cfg, token, listing.externalListingId, rest);
     }
     const target = inventoryTarget(listing);
     if (!target) return MISSING_OFFER;
@@ -329,6 +338,18 @@ export class EbayConnector implements ChannelConnector {
       this.cfg.webhookEndpointUrl,
       this.cfg.alertEmail,
     );
+  }
+
+  /** A price cut blocked by Best Offer amounts: the seller asked for the price, so lower the amounts with it. */
+  private async retryBelowBestOffer(
+    first: PushResult,
+    token: string,
+    listing: ListingRef,
+    priceMinor: number,
+  ): Promise<PushResult> {
+    if (first.kind !== "terminal" || first.code !== "ebay.best_offer_threshold") return first;
+    const r = await trading.revisePriceLoweringBestOffer(this.cfg, token, listing.externalListingId, priceMinor);
+    return r.kind === "ok" ? { kind: "ok", value: undefined } : r;
   }
 
   /** Instant updates, step 1: a sign-in session and the eBay page where the seller approves it. */

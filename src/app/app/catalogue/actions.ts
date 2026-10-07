@@ -333,6 +333,7 @@ export async function removeProduct(formData: FormData): Promise<void> {
         ledgerSeq: Number(product.last_event_seq),
         priority: 0,
         kind: "delist",
+        reason: "removed",
       }),
     );
   }

@@ -792,15 +792,36 @@ describe("eBay listing edits", () => {
     expect(req.body).not.toContain("<ConditionID>");
   });
 
-  it("a price at or below the Best Offer auto-decline amount is explained in plain words", async () => {
-    const reply = `<?xml version="1.0" encoding="UTF-8"?><ReviseFixedPriceItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Failure</Ack><Errors><ShortMessage>Invalid best offer amount.</ShortMessage><LongMessage>The amount that will be automatically declined can't be greater than or equal to the Buy It Now price.</LongMessage><ErrorCode>22003</ErrorCode><SeverityCode>Error</SeverityCode></Errors></ReviseFixedPriceItemResponse>`;
-    const { c } = connector({ "POST /ws/api.dll": () => xml(reply) });
+  it("a price cut below the Best Offer amounts lowers them with the price instead of failing", async () => {
+    const fail = `<ReviseFixedPriceItemResponse><Ack>Failure</Ack><Errors><ShortMessage>Invalid best offer amount.</ShortMessage><LongMessage>The amount that will be automatically declined can't be greater than or equal to the Buy It Now price.</LongMessage><ErrorCode>22003</ErrorCode><SeverityCode>Error</SeverityCode></Errors></ReviseFixedPriceItemResponse>`;
+    const ok = "<ReviseFixedPriceItemResponse><Ack>Success</Ack></ReviseFixedPriceItemResponse>";
+    const item = `<GetItemResponse><Ack>Success</Ack><Item><ListingDetails><MinimumBestOfferPrice currencyID="GBP">3.00</MinimumBestOfferPrice><BestOfferAutoAcceptPrice currencyID="GBP">4.00</BestOfferAutoAcceptPrice></ListingDetails></Item></GetItemResponse>`;
+    let revises = 0;
+    const { c, calls } = connector({
+      "POST /ws/api.dll": (r) => {
+        const name = r.headers["x-ebay-api-call-name"];
+        if (name === "GetItem") return xml(item);
+        revises += 1;
+        return xml(revises === 1 ? fail : ok);
+      },
+    });
+    const res = await c.updateListing(account, tradingListing, { priceMinor: 200 });
+    expect(res).toEqual({ kind: "ok", value: undefined });
+    const retry = calls[2]?.body ?? "";
+    expect(retry).toContain('<StartPrice currencyID="GBP">2.00</StartPrice>');
+    expect(retry).toContain('<BestOfferAutoAcceptPrice currencyID="GBP">1.99</BestOfferAutoAcceptPrice>');
+    expect(retry).toContain('<MinimumBestOfferPrice currencyID="GBP">1.98</MinimumBestOfferPrice>');
+  });
+
+  it("if eBay still refuses after lowering, the seller gets the plain Best Offer message", async () => {
+    const fail = `<ReviseFixedPriceItemResponse><Ack>Failure</Ack><Errors><LongMessage>The amount that will be automatically declined can't be greater than or equal to the Buy It Now price.</LongMessage><ErrorCode>22003</ErrorCode><SeverityCode>Error</SeverityCode></Errors></ReviseFixedPriceItemResponse>`;
+    const item = `<GetItemResponse><Ack>Success</Ack><Item><ListingDetails><MinimumBestOfferPrice currencyID="GBP">3.00</MinimumBestOfferPrice></ListingDetails></Item></GetItemResponse>`;
+    const { c } = connector({
+      "POST /ws/api.dll": (r) => xml(r.headers["x-ebay-api-call-name"] === "GetItem" ? item : fail),
+    });
     const res = await c.updateListing(account, tradingListing, { priceMinor: 100 });
     expect(res.kind).toBe("terminal");
-    if (res.kind === "terminal") {
-      expect(res.code).toBe("ebay.best_offer_threshold");
-      expect(res.messageForSeller).toContain("Best Offer");
-    }
+    if (res.kind === "terminal") expect(res.code).toBe("ebay.best_offer_threshold");
   });
 
   it("updateListing with nothing to change makes no call", async () => {

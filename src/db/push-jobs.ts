@@ -95,12 +95,14 @@ export async function enqueueStockJob(input: {
   ledgerSeq: number;
   priority: number;
   kind?: "stock" | "delist";
+  /** Why a delist was asked for, so the activity feed says the right thing. */
+  reason?: "removed";
 }): Promise<string> {
   const sql = db();
   const rows = await sql<{ id: string }[]>`
     insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired, ledger_seq, priority)
     values (${input.workspaceId}, ${input.channelAccountId}, ${input.channelListingId}, ${input.kind ?? "stock"},
-            ${json(sql, { quantity: input.quantity })}, ${input.ledgerSeq}, ${input.priority})
+            ${json(sql, { quantity: input.quantity, ...(input.reason ? { reason: input.reason } : {}) })}, ${input.ledgerSeq}, ${input.priority})
     on conflict (channel_listing_id, kind) where status = 'queued'
     do update set desired = excluded.desired, ledger_seq = excluded.ledger_seq,
                   priority = least(public.push_jobs.priority, excluded.priority), next_attempt_at = now()

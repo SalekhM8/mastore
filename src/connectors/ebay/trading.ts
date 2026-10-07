@@ -569,3 +569,64 @@ export async function getUserId(cfg: EbayConfig, authNAuthToken: string): Promis
     };
   return { kind: "ok", value: user };
 }
+
+/**
+ * The seller cut the price below a Best Offer threshold. Read the listing's automatic accept and
+ * decline amounts, pull them just under the new price (keeping decline below accept), and send the
+ * price and the new thresholds together. Thresholds that would fall under 1p are switched off.
+ */
+export async function revisePriceLoweringBestOffer(
+  cfg: EbayConfig,
+  token: string,
+  itemId: string,
+  priceMinor: number,
+): Promise<PushResult<{ declineMinor: number | null; acceptMinor: number | null }>> {
+  const res = await call(
+    cfg,
+    token,
+    "GetItem",
+    `<ItemID>${escapeXml(itemId)}</ItemID><OutputSelector>Item.ListingDetails</OutputSelector>`,
+  );
+  if (res.kind !== "ok") return res;
+  const failure = classify(res.value, "GetItem");
+  if (failure) return failure;
+  const details = tagBlocks(res.value.xml, "ListingDetails")[0] ?? "";
+  const decline = tagText(details, "MinimumBestOfferPrice");
+  const accept = tagText(details, "BestOfferAutoAcceptPrice");
+  const ceiling = priceMinor - 1;
+  let acceptMinor = accept !== undefined ? Math.min(toMinor(accept), ceiling) : null;
+  let declineMinor = decline !== undefined ? Math.min(toMinor(decline), ceiling) : null;
+  if (acceptMinor !== null && declineMinor !== null && declineMinor >= acceptMinor) declineMinor = acceptMinor - 1;
+  if (acceptMinor !== null && acceptMinor < 1) acceptMinor = null;
+  if (declineMinor !== null && declineMinor < 1) declineMinor = null;
+  const listingDetails = [
+    accept !== undefined
+      ? acceptMinor !== null
+        ? `<BestOfferAutoAcceptPrice currencyID="GBP">${money(acceptMinor)}</BestOfferAutoAcceptPrice>`
+        : ""
+      : "",
+    decline !== undefined
+      ? declineMinor !== null
+        ? `<MinimumBestOfferPrice currencyID="GBP">${money(declineMinor)}</MinimumBestOfferPrice>`
+        : ""
+      : "",
+  ].join("");
+  const deleted = [
+    accept !== undefined && acceptMinor === null
+      ? "<DeletedField>Item.ListingDetails.BestOfferAutoAcceptPrice</DeletedField>"
+      : "",
+    decline !== undefined && declineMinor === null
+      ? "<DeletedField>Item.ListingDetails.MinimumBestOfferPrice</DeletedField>"
+      : "",
+  ].join("");
+  const revise = await call(
+    cfg,
+    token,
+    "ReviseFixedPriceItem",
+    `<Item><ItemID>${escapeXml(itemId)}</ItemID><StartPrice currencyID="GBP">${money(priceMinor)}</StartPrice>${listingDetails ? `<ListingDetails>${listingDetails}</ListingDetails>` : ""}</Item>${deleted}`,
+  );
+  if (revise.kind !== "ok") return revise;
+  const revFailure = classify(revise.value, "ReviseFixedPriceItem");
+  if (revFailure) return revFailure;
+  return { kind: "ok", value: { declineMinor, acceptMinor } };
+}

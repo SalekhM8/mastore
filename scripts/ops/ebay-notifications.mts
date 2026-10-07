@@ -38,8 +38,20 @@ const strip = (x: string) => x.replace(/<\?xml[^>]*>/, "").replace(/\s+/g, " ");
 console.log("env:", e.EBAY_ENV, "| app url configured:", `${e.APP_URL}/api/webhooks/ebay`);
 console.log("APP level:", strip(await trading("GetNotificationPreferences", "<PreferenceLevel>Application</PreferenceLevel>")).slice(0, 1200));
 console.log("USER level:", strip(await trading("GetNotificationPreferences", "<PreferenceLevel>User</PreferenceLevel>")).slice(0, 1500));
+const item = process.argv.find((a) => /^\d{12}$/.test(a));
+if (item) {
+  const start = new Date(Date.now() - 24 * 3600_000).toISOString();
+  console.log(
+    "USAGE for item:",
+    strip(await trading("GetNotificationsUsage", `<ItemID>${item}</ItemID><StartTime>${start}</StartTime>`)).slice(0, 4000),
+  );
+}
 if (process.argv.includes("--fix")) {
-  const r = await connector.subscribeSellerEvents?.({ ...loaded.context, credentials: fresh.value });
+  // --oauth: register with the OAuth token even when an Auth'n'Auth token is stored (whitelisting check).
+  const creds = process.argv.includes("--oauth")
+    ? { ...fresh.value, extra: Object.fromEntries(Object.entries(fresh.value.extra ?? {}).filter(([k]) => k !== "authNAuthToken")) }
+    : fresh.value;
+  const r = await connector.subscribeSellerEvents?.({ ...loaded.context, credentials: creds });
   console.log("re-subscribe:", JSON.stringify(r));
 }
 process.exit(0);
