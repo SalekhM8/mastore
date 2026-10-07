@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
@@ -41,8 +42,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
       ?.barcode ?? "";
   const photos = ((product.product_photos ?? []) as Array<{ storage_path: string; position: number }>)
     .sort((a, b) => a.position - b.position)
-    .map((p) => p.storage_path)
-    .join("\n");
+    .map((p) => p.storage_path);
   const field = (fid: string, label: string, control: ReactNode, hint?: string, span = false) => (
     <div className={`flex flex-col gap-1 ${span ? "sm:col-span-2" : ""}`}>
       <label className={labelClass} htmlFor={fid}>
@@ -213,8 +213,8 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
           )}
           {field(
             "photos",
-            "Photo URLs, one per line",
-            <textarea id="photos" name="photos" rows={3} defaultValue={photos} className={inputClass} />,
+            "Photos",
+            <PhotoPicker workspaceId={workspace.id} folder={product.id} initial={photos} />,
             undefined,
             true,
           )}

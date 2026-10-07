@@ -146,6 +146,10 @@ The link between a SKU and its representation on one channel account. This is th
 
 Drift is `desired_quantity <> remote_quantity` after a reconcile. That row turns amber on the sync page.
 
+Photos (added 7 Oct 2026): sellers upload from their device through the browser straight to the public Storage bucket `product-photos`, at `<workspace_id>/<product_id or new-uuid>/<uuid>.jpg`, resized to 2000px JPEG client-side. Storage RLS (`private.can_write_workspace_path`) allows writes only into the caller's workspace folder. `product_photos.storage_path` holds the public URL, which marketplaces fetch. Imported products get their photos, description, brand and barcode from the source listing on first view or publish (`src/jobs/enrich.ts`), filling empty fields only.
+
+Live pages (added 7 Oct 2026): `sku_stock`, `channel_listings` and `activity_log` are in the `supabase_realtime` publication; the app layout subscribes per workspace and re-renders on change, with a 30-second `/api/live` probe as fallback.
+
 ### `channel_category_mappings` and `channel_taxonomies`
 `channel_taxonomies` caches each marketplace's category tree and aspects: `(channel, marketplace, version, fetched_at, payload jsonb)`, global. `channel_category_mappings` is per workspace: `(workspace_id, channel, category_path, external_category_id, aspect_defaults jsonb)`. A product's `category_path` resolves to a channel category through it. Populated from the taxonomy at first publish and remembered.
 

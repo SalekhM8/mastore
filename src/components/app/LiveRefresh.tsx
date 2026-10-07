@@ -2,38 +2,61 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { supabaseBrowser } from "@/lib/supabase/browser";
 
 /**
- * Keeps every app page current without reloading: asks /api/live every few seconds while the tab
- * is visible, and re-renders the page when something changed (a sale, an edit on a marketplace,
- * a push finishing).
+ * Keeps every app page current without reloading. Subscribes to Supabase Realtime for this
+ * workspace's stock, listings and activity, and re-renders the page the moment a row changes.
+ * RLS applies to the subscription, so a seller only hears about their own workspace.
+ *
+ * Fallback: if the live connection drops (laptop asleep, network change), the slow /api/live probe
+ * catches anything missed, and returning to the tab always refreshes.
  */
-export function LiveRefresh({ intervalMs = 3000 }: { intervalMs?: number }) {
+export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
   const router = useRouter();
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const last = useRef<string | null>(null);
+
   useEffect(() => {
-    let stopped = false;
-    async function tick() {
+    if (!workspaceId) return;
+    const refresh = () => {
+      if (pending.current) clearTimeout(pending.current);
+      // Several rows change together on a sale (stock, listings, activity): one refresh for all.
+      pending.current = setTimeout(() => router.refresh(), 150);
+    };
+    const supabase = supabaseBrowser();
+    const filter = `workspace_id=eq.${workspaceId}`;
+    const channel = supabase
+      .channel(`ws-${workspaceId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "sku_stock", filter }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "channel_listings", filter }, refresh)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity_log", filter }, refresh)
+      .subscribe();
+
+    async function probe() {
       if (document.visibilityState !== "visible") return;
       try {
         const res = await fetch("/api/live", { cache: "no-store" });
         if (!res.ok) return;
         const { marker } = (await res.json()) as { marker: string };
-        if (last.current !== null && marker !== last.current && !stopped) router.refresh();
+        if (last.current !== null && marker !== last.current) refresh();
         last.current = marker;
       } catch {
-        // offline or signed out; try again next tick
+        // offline; next tick
       }
     }
-    tick();
-    const t = setInterval(tick, intervalMs);
-    const onVisible = () => tick();
+    probe();
+    const slow = setInterval(probe, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") probe();
+    };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      stopped = true;
-      clearInterval(t);
+      clearInterval(slow);
       document.removeEventListener("visibilitychange", onVisible);
+      if (pending.current) clearTimeout(pending.current);
+      supabase.removeChannel(channel);
     };
-  }, [intervalMs, router]);
+  }, [workspaceId, router]);
   return null;
 }

@@ -1,7 +1,11 @@
+import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { requireWorkspace } from "@/lib/workspace";
 import { createProduct } from "../actions";
 
 export default async function NewProductPage(props: PageProps<"/app/catalogue/new">) {
+  const { workspace } = await requireWorkspace();
+  const draftFolder = `new-${crypto.randomUUID()}`;
   const sp = await props.searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;
   const field = (id: string, label: string, control: React.ReactNode, hint?: string, span = false) => (
@@ -188,13 +192,7 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
               placeholder="Left blank, one is generated"
             />,
           )}
-          {field(
-            "photos",
-            "Photo URLs, one per line (optional for now)",
-            <textarea id="photos" name="photos" rows={3} className={inputClass} placeholder="https://..." />,
-            undefined,
-            true,
-          )}
+          {field("photos", "Photos", <PhotoPicker workspaceId={workspace.id} folder={draftFolder} />, undefined, true)}
           <div className="sm:col-span-2">
             <Button type="submit">Save product</Button>
           </div>
