@@ -10,6 +10,7 @@ import {
   toListingRef,
 } from "@/db/listings";
 import { logActivity, raiseIncident } from "@/db/ops";
+import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { planInbound } from "@/domain/ledger/inbound";
 import { withContext } from "@/lib/log";
@@ -189,6 +190,29 @@ export async function processInbound(
               context: { external_order_id: plan.externalOrderId },
             });
           }
+          continue;
+        }
+        if (plan.kind === "return") {
+          // A return after dispatch waits for the seller: the item may be damaged.
+          const fresh = await createReturnRequest({
+            workspaceId: account.workspace_id,
+            channelAccountId: account.id,
+            skuId,
+            externalOrderId: plan.externalOrderId,
+            externalLineId: plan.externalLineId,
+            quantity: plan.quantityDelta,
+            occurredAt: plan.occurredAt,
+          });
+          if (fresh) {
+            summary.applied++;
+            await logActivity({
+              workspaceId: account.workspace_id,
+              channelAccountId: account.id,
+              skuId,
+              level: "warn",
+              message: `${label}: ${plan.quantityDelta} item${plan.quantityDelta === 1 ? "" : "s"} returned on order ${plan.externalOrderId}. Check it and choose whether to put it back on sale (Returns).`,
+            });
+          } else summary.duplicates++;
           continue;
         }
         const result = await applyLedgerEvent({

@@ -1146,6 +1146,79 @@ export type Database = {
           },
         ];
       };
+      return_requests: {
+        Row: {
+          channel_account_id: string;
+          created_at: string;
+          decided_at: string | null;
+          decided_by: string | null;
+          external_line_id: string;
+          external_order_id: string;
+          id: string;
+          ledger_event_seq: number | null;
+          occurred_at: string;
+          quantity: number;
+          reason: string | null;
+          sku_id: string | null;
+          status: string;
+          workspace_id: string;
+        };
+        Insert: {
+          channel_account_id: string;
+          created_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          external_line_id: string;
+          external_order_id: string;
+          id?: string;
+          ledger_event_seq?: number | null;
+          occurred_at: string;
+          quantity: number;
+          reason?: string | null;
+          sku_id?: string | null;
+          status?: string;
+          workspace_id: string;
+        };
+        Update: {
+          channel_account_id?: string;
+          created_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          external_line_id?: string;
+          external_order_id?: string;
+          id?: string;
+          ledger_event_seq?: number | null;
+          occurred_at?: string;
+          quantity?: number;
+          reason?: string | null;
+          sku_id?: string | null;
+          status?: string;
+          workspace_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "return_requests_channel_account_id_fkey";
+            columns: ["channel_account_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_requests_sku_id_fkey";
+            columns: ["sku_id"];
+            isOneToOne: false;
+            referencedRelation: "skus";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_requests_workspace_id_fkey";
+            columns: ["workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       sale_costings: {
         Row: {
           computed_at: string;
