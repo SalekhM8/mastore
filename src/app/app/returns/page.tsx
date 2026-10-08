@@ -34,8 +34,8 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
   const done = rows.filter((r) => r.status !== "pending");
   const line = (r: Row) => (
     <div className="flex flex-col">
-      <span className="font-medium text-naval">{r.skus?.products?.title ?? r.skus?.sku ?? "Unknown item"}</span>
-      <span className="text-xs text-ink-muted">
+      <span className="font-medium text-ink">{r.skus?.products?.title ?? r.skus?.sku ?? "Unknown item"}</span>
+      <span className="t-small text-ink-2">
         {r.channel_accounts ? CHANNEL_LABEL[r.channel_accounts.channel] : ""} · order {r.external_order_id} · ×
         {r.quantity} · {new Date(r.occurred_at).toLocaleString("en-GB")}
         {r.reason ? ` · ${r.reason}` : ""}
@@ -53,8 +53,8 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
       {pending.length === 0 ? (
         <Empty>No returns waiting for you.</Empty>
       ) : (
-        <Card strong className="p-0">
-          <ul className="divide-y divide-concrete/50">
+        <Card className="p-0">
+          <ul className="divide-y divide-line">
             {pending.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
                 {line(r)}
@@ -63,7 +63,7 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
                   <Button type="submit" name="decision" value="restock" size="sm">
                     Put back on sale
                   </Button>
-                  <Button type="submit" name="decision" value="keep" tone="ghost" size="sm">
+                  <Button type="submit" name="decision" value="keep" tone="tertiary" size="sm">
                     Don't restock
                   </Button>
                 </form>
@@ -74,13 +74,13 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
       )}
       {done.length ? (
         <>
-          <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Decided</h2>
+          <h2 className="t-h4 mt-10 mb-3 text-ink">Decided</h2>
           <Card className="p-0">
-            <ul className="divide-y divide-concrete/50">
+            <ul className="divide-y divide-line">
               {done.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-3 text-sm">
                   {line(r)}
-                  <span className="text-xs text-ink-muted">
+                  <span className="t-small text-ink-2">
                     {r.status === "restocked" ? "Put back on sale" : "Not restocked"}
                   </span>
                 </li>

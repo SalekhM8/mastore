@@ -9,7 +9,7 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
     ? await supabase.from("workspaces").select("id").order("created_at").limit(1)
     : { data: null };
   return (
-    <div className="flex min-h-screen flex-col bg-bone md:flex-row">
+    <div className="flex min-h-screen flex-col bg-page md:flex-row">
       <LiveRefresh workspaceId={ws?.[0]?.id ?? null} />
       <Sidebar email={user?.email ?? null} />
       <main className="min-w-0 flex-1">

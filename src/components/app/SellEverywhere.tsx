@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { Badge } from "@/components/ui";
+import { IconArrowRight } from "@/components/ui/icons";
 
 export interface PlanView {
   accountId: string;
@@ -28,29 +30,21 @@ export interface PlanView {
   priceRule: string;
 }
 
-const input =
-  "w-full rounded-lg border border-concrete bg-white px-2.5 py-1.5 text-sm text-naval outline-none focus:border-structural";
+const input = "field";
 
 function StatusPill({ p }: { p: PlanView }) {
   const l = p.listing;
   if (l?.status === "active" && !l.externalId.startsWith("pending:"))
-    return (
-      <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs font-semibold text-ok">Live #{l.externalId}</span>
-    );
-  if (l?.status === "pending")
-    return (
-      <span className="rounded-full bg-structural/25 px-2 py-0.5 text-xs font-semibold text-naval">Publishing…</span>
-    );
-  if (l?.status === "error")
-    return <span className="rounded-full bg-bad/15 px-2 py-0.5 text-xs font-semibold text-bad">Failed</span>;
-  if (p.unavailable)
-    return <span className="rounded-full bg-concrete px-2 py-0.5 text-xs text-ink-muted">Coming next</span>;
-  if (p.ready) return <span className="rounded-full bg-ok/15 px-2 py-0.5 text-xs font-semibold text-ok">✓ Ready</span>;
+    return <Badge tone="ok">Live #{l.externalId}</Badge>;
+  if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
+  if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;
+  if (p.unavailable) return <Badge tone="muted">Coming next</Badge>;
+  if (p.ready) return <Badge tone="ok">Ready</Badge>;
   const n = p.missing.length + p.problems.length;
   return (
-    <span className="rounded-full bg-structural/25 px-2 py-0.5 text-xs font-semibold text-naval">
+    <Badge tone="warn">
       Needs {n} thing{n === 1 ? "" : "s"}
-    </span>
+    </Badge>
   );
 }
 
@@ -84,16 +78,20 @@ function CategoryChooser({ p, onPicked }: { p: PlanView; onPicked: () => void })
     <div className="flex flex-col gap-1">
       <input type="hidden" name={`cat:${p.accountId}`} value={chosen ? `${chosen.id}|${chosen.name}` : ""} />
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-xs font-semibold uppercase tracking-wider text-ink-muted">{p.categoryLabel}</span>
-        <span className={shown ? "text-naval" : "text-bad"}>{shown?.name ?? "Not chosen"}</span>
+        <span className="t-small font-semibold text-ink-2">{p.categoryLabel}</span>
+        <span className={shown ? "text-ink" : "text-bad-ink"}>{shown?.name ?? "Not chosen"}</span>
         {p.canSearch ? (
-          <button type="button" className="text-xs text-mineral underline" onClick={() => setEditing((e) => !e)}>
+          <button
+            type="button"
+            className="t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
+            onClick={() => setEditing((e) => !e)}
+          >
             {editing ? "Close" : "Change"}
           </button>
         ) : null}
       </div>
       {editing ? (
-        <div className="rounded-xl border border-concrete bg-white p-2">
+        <div className="rounded-[12px] border border-line bg-surface p-2">
           <input
             className={input}
             placeholder={
@@ -108,7 +106,7 @@ function CategoryChooser({ p, onPicked }: { p: PlanView; onPicked: () => void })
               <li key={r.id}>
                 <button
                   type="button"
-                  className="w-full rounded-lg px-2 py-1.5 text-left hover:bg-bone"
+                  className="w-full rounded-[8px] px-3 py-2 text-left transition-colors hover:bg-orange-100 hover:text-orange-600"
                   onClick={() => {
                     setChosen(r);
                     setEditing(false);
@@ -120,7 +118,7 @@ function CategoryChooser({ p, onPicked }: { p: PlanView; onPicked: () => void })
                 </button>
               </li>
             ))}
-            {results.length === 0 ? <li className="px-2 py-1.5 text-ink-muted">No matches yet.</li> : null}
+            {results.length === 0 ? <li className="px-2 py-1.5 text-ink-2">No matches yet.</li> : null}
           </ul>
         </div>
       ) : null}
@@ -136,8 +134,8 @@ function Field({ p, r }: { p: PlanView; r: PlanView["requirements"][number] }) {
   const opts = r.values ?? [];
   const id = `f-${p.accountId}-${r.name}`.replace(/[^a-zA-Z0-9-]/g, "_");
   return (
-    <div className="flex flex-col gap-1 text-xs">
-      <label htmlFor={id} className={`font-semibold ${missing ? "text-bad" : "text-ink-muted"}`}>
+    <div className="flex flex-col gap-1 t-small">
+      <label htmlFor={id} className={`font-semibold ${missing ? "text-bad-ink" : "text-ink-2"}`}>
         {label}
         {r.required ? " *" : ""}
       </label>
@@ -188,29 +186,28 @@ function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
           value={p.accountId}
           defaultChecked={selectable && p.ready}
           disabled={!selectable}
-          className="h-4 w-4 accent-structural"
           aria-label={`Publish to ${p.label}`}
         />
         <div className="min-w-32">
-          <div className="font-semibold text-naval">{p.label}</div>
-          <div className="text-xs text-ink-muted">{p.accountName}</div>
+          <div className="font-semibold text-ink">{p.label}</div>
+          <div className="t-small text-ink-2">{p.accountName}</div>
         </div>
         <StatusPill p={p} />
-        <span className="text-xs text-ink-muted">
+        <span className="t-small text-ink-2">
           £{(p.priceMinor / 100).toFixed(2)}
           {p.priceRule !== "Same as your product price" ? ` (${p.priceRule})` : ""}
         </span>
         {p.listing?.status === "error" && p.listing.error ? (
-          <span className="text-xs text-bad">{p.listing.error}</span>
+          <span className="t-small text-bad-ink">{p.listing.error}</span>
         ) : null}
       </div>
       {p.unavailable ? (
-        <p className="pl-7 text-xs text-ink-muted">{p.unavailable}</p>
+        <p className="pl-7 t-small text-ink-2">{p.unavailable}</p>
       ) : live ? null : (
         <div className="flex flex-col gap-3 pl-7">
           <CategoryChooser p={p} onPicked={onPicked} />
           {p.problems.length ? (
-            <ul className="text-xs text-bad">
+            <ul className="t-small text-bad-ink">
               {p.problems.map((x) => (
                 <li key={x}>• {x}</li>
               ))}
@@ -224,7 +221,7 @@ function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
             </div>
           ) : null}
           {filled.length ? (
-            <div className="text-xs text-ink-muted">
+            <div className="t-small text-ink-2">
               {showAll ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {p.requirements
@@ -245,7 +242,11 @@ function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
                     })
                     .join(" · ")}
                   {filled.length > 6 ? ` · +${filled.length - 6} more` : ""}{" "}
-                  <button type="button" className="text-mineral underline" onClick={() => setShowAll(true)}>
+                  <button
+                    type="button"
+                    className="font-semibold text-orange-600 underline-offset-4 hover:underline"
+                    onClick={() => setShowAll(true)}
+                  >
                     Edit
                   </button>
                 </>
@@ -279,9 +280,9 @@ export function SellEverywhere({
   };
   if (plans.length === 0) {
     return (
-      <p className="px-5 py-4 text-sm text-ink-muted">
+      <p className="px-5 py-4 text-sm text-ink-2">
         No channels connected yet.{" "}
-        <a href="/app/channels" className="text-mineral underline">
+        <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
           Connect one
         </a>
         .
@@ -292,18 +293,19 @@ export function SellEverywhere({
     <form ref={form} action={action}>
       <input type="hidden" name="productId" value={productId} />
       <input ref={intent} type="hidden" name="intent" value="publish" />
-      <ul className="divide-y divide-concrete/50">
+      <ul className="divide-y divide-line">
         {plans.map((p) => (
           <Row key={p.accountId} p={p} onPicked={saveAndReplan} />
         ))}
       </ul>
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t border-concrete/50 px-5 py-4">
+      {/* Publish dock: floating glass, so it stays in reach while the list scrolls under it. */}
+      <div className="glass sticky bottom-3 z-10 m-3 flex flex-wrap items-center justify-end gap-3 rounded-[16px] px-4 py-3">
         <button
           type="submit"
           onClick={() => {
             if (intent.current) intent.current.value = "save";
           }}
-          className="rounded-xl border border-concrete bg-white px-4 py-2 text-sm font-semibold text-naval hover:bg-bone"
+          className="btn btn-tertiary"
         >
           Save
         </button>
@@ -312,9 +314,9 @@ export function SellEverywhere({
           onClick={() => {
             if (intent.current) intent.current.value = "publish";
           }}
-          className="rounded-xl bg-structural px-5 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
+          className="btn btn-primary"
         >
-          Publish to selected
+          Publish to selected <IconArrowRight size={18} />
         </button>
       </div>
     </form>

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Card, Notice, PageHeader } from "@/components/ui";
+import { Button, ButtonLink, Notice, PageHeader, Table, Td, Th } from "@/components/ui";
+import { IconArrowRight } from "@/components/ui/icons";
 import { type ChannelPlan, planProduct } from "@/jobs/listing-plan";
 import { requireWorkspace } from "@/lib/workspace";
 import { publishMany } from "../publish-actions";
@@ -21,14 +22,14 @@ async function planAll(workspaceId: string, ids: string[]) {
 function cell(p: ChannelPlan): { text: string; tone: string; publishable: boolean } {
   const l = p.listing;
   if (l?.status === "active" && !l.externalId.startsWith("pending:"))
-    return { text: "Live", tone: "text-ok", publishable: false };
-  if (l?.status === "pending") return { text: "Publishing…", tone: "text-naval", publishable: false };
-  if (p.unavailable) return { text: "Coming next", tone: "text-ink-muted", publishable: false };
-  if (p.ready) return { text: "✓ Ready", tone: "text-ok", publishable: true };
+    return { text: "Live", tone: "text-ok-ink", publishable: false };
+  if (l?.status === "pending") return { text: "Publishing…", tone: "text-ink", publishable: false };
+  if (p.unavailable) return { text: "Coming next", tone: "text-ink-2", publishable: false };
+  if (p.ready) return { text: "Ready", tone: "text-ok-ink", publishable: true };
   const why = [...p.problems, ...p.missing.map((m) => m.label ?? m.name)];
   return {
     text: `Needs: ${why.slice(0, 2).join(", ")}${why.length > 2 ? "…" : ""}`,
-    tone: "text-bad",
+    tone: "font-medium text-warn-ink",
     publishable: false,
   };
 }
@@ -42,10 +43,10 @@ export default async function BulkPublishPage(props: PageProps<"/app/catalogue/p
   if (ids.length === 0) {
     return (
       <div>
-        <PageHeader eyebrow="Catalogue" title="Publish many" description="Tick products in the catalogue first." />
-        <Link href="/app/catalogue" className="text-mineral underline">
-          Back to catalogue
-        </Link>
+        <PageHeader eyebrow="Products" title="Publish many" description="Tick products on the Products page first." />
+        <ButtonLink href="/app/catalogue" tone="tertiary">
+          Back to products
+        </ButtonLink>
       </div>
     );
   }
@@ -55,7 +56,7 @@ export default async function BulkPublishPage(props: PageProps<"/app/catalogue/p
   return (
     <div>
       <PageHeader
-        eyebrow="Catalogue"
+        eyebrow="Products"
         title="Publish many"
         description="Every product against every connected shop. Ready ones publish in one click; anything that needs a detail links to that product."
       />
@@ -64,62 +65,56 @@ export default async function BulkPublishPage(props: PageProps<"/app/catalogue/p
         {ids.map((id) => (
           <input key={id} type="hidden" name="ids" value={id} />
         ))}
-        <Card strong className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-concrete/60 text-left text-xs uppercase tracking-wider text-ink-muted">
-                <th className="px-4 py-3">Product</th>
-                {channels.map((c) => (
-                  <th key={c.accountId} className="px-4 py-3">
-                    {c.label}
-                    <div className="font-normal normal-case tracking-normal">{c.name}</div>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="border-b border-concrete/40">
-                  <td className="max-w-xs truncate px-4 py-3 font-medium">
-                    <Link href={`/app/catalogue/${r.id}`} className="text-naval hover:underline">
-                      {r.title}
-                    </Link>
-                  </td>
-                  {r.plans.map((p) => {
-                    const c = cell(p);
-                    return (
-                      <td key={p.accountId} className="px-4 py-3">
-                        <div className="flex items-start gap-2">
-                          {c.publishable ? (
-                            <input
-                              type="checkbox"
-                              name="pairs"
-                              value={`${r.id}:${p.accountId}`}
-                              defaultChecked
-                              className="mt-0.5 h-4 w-4 accent-structural"
-                              aria-label={`Publish ${r.title} to ${p.label}`}
-                            />
-                          ) : null}
-                          <span className={`text-xs ${c.tone}`}>
-                            {c.publishable ? c.text : <Link href={`/app/catalogue/${r.id}`}>{c.text}</Link>}
-                          </span>
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
+        <Table>
+          <thead>
+            <tr>
+              <Th>Product</Th>
+              {channels.map((c) => (
+                <Th key={c.accountId}>
+                  {c.label}
+                  <div className="t-small font-normal text-ink-3">{c.name}</div>
+                </Th>
               ))}
-            </tbody>
-          </table>
-        </Card>
-        <div className="mt-4 flex justify-end">
-          <button
-            type="submit"
-            disabled={readyCount === 0}
-            className="rounded-xl bg-structural px-5 py-2 text-sm font-semibold text-naval hover:bg-structural-600 disabled:opacity-50"
-          >
-            Publish {readyCount} ready listing{readyCount === 1 ? "" : "s"}
-          </button>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <Td className="max-w-xs truncate font-medium">
+                  <Link href={`/app/catalogue/${r.id}`} className="text-ink hover:text-orange-600">
+                    {r.title}
+                  </Link>
+                </Td>
+                {r.plans.map((p) => {
+                  const c = cell(p);
+                  return (
+                    <Td key={p.accountId}>
+                      <div className="flex items-start gap-2">
+                        {c.publishable ? (
+                          <input
+                            type="checkbox"
+                            name="pairs"
+                            value={`${r.id}:${p.accountId}`}
+                            defaultChecked
+                            className="mt-0.5"
+                            aria-label={`Publish ${r.title} to ${p.label}`}
+                          />
+                        ) : null}
+                        <span className={`t-small ${c.tone}`}>
+                          {c.publishable ? c.text : <Link href={`/app/catalogue/${r.id}`}>{c.text}</Link>}
+                        </span>
+                      </div>
+                    </Td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+        <div className="glass sticky bottom-3 z-10 mt-4 flex items-center justify-end gap-3 rounded-[16px] px-4 py-3">
+          <Button type="submit" disabled={readyCount === 0}>
+            Publish {readyCount} ready listing{readyCount === 1 ? "" : "s"} <IconArrowRight size={18} />
+          </Button>
         </div>
       </form>
     </div>

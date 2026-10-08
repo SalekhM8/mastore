@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AuthShell, authLabel, authLink } from "@/components/auth/AuthShell";
+import { AuthSent, AuthShell, authLabel, authLink, authNote } from "@/components/auth/AuthShell";
 import { Button, inputClass } from "@/components/ui";
 import { requestPasswordReset } from "./actions";
 
@@ -10,21 +10,19 @@ export default async function ForgotPage(props: PageProps<"/forgot">) {
   return (
     <AuthShell title="Reset your password" error={error}>
       {sent ? (
-        <p className="mt-6 rounded-xl border border-structural/40 bg-structural/15 px-4 py-3 text-sm text-structural-200">
-          If that address has an account, a reset link is on its way. It is valid for one hour.
-        </p>
+        <AuthSent>If that address has an account, a reset link is on its way. It is valid for one hour.</AuthSent>
       ) : (
-        <form action={requestPasswordReset} className="mt-6 flex flex-col gap-3">
-          <label className={authLabel} htmlFor="email">
+        <form action={requestPasswordReset} className="mt-8 flex flex-col gap-2">
+          <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="email">
             Email
           </label>
           <input id="email" name="email" type="email" required autoComplete="email" className={inputClass} />
-          <Button type="submit" className="mt-1">
+          <Button type="submit" className="mt-3 w-full">
             Email me a reset link
           </Button>
         </form>
       )}
-      <p className="mt-6 text-sm text-bone/70">
+      <p className={authNote}>
         <Link href="/login" className={authLink}>
           Back to sign in
         </Link>

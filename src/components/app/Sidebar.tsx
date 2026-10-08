@@ -4,17 +4,29 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Logo, Mark } from "@/components/brand/Logo";
+import {
+  IconBox,
+  IconCard,
+  IconChevron,
+  IconExit,
+  IconHome,
+  IconLink,
+  IconMenu,
+  IconReturn,
+  IconSync,
+} from "@/components/ui/icons";
 
 /**
- * Stripe-style sidebar. Wide by default, collapses to an icon rail, remembers the choice.
- * On phones it slides in over the page.
+ * The style guide's left sidebar: line icons, 15px labels, the active item on a light-orange fill with an
+ * orange bar on its left edge. Collapses to an icon rail and remembers the choice. On phones a glass top
+ * bar floats over the page and the menu slides in.
  */
 
 const NAV = [
-  { href: "/app", label: "Overview", icon: IconGrid },
-  { href: "/app/catalogue", label: "Catalogue", icon: IconBox },
-  { href: "/app/channels", label: "Channels", icon: IconPlug },
-  { href: "/app/sync", label: "Sync", icon: IconArrows },
+  { href: "/app", label: "Dashboard", icon: IconHome },
+  { href: "/app/catalogue", label: "Products", icon: IconBox },
+  { href: "/app/channels", label: "Marketplaces", icon: IconLink },
+  { href: "/app/sync", label: "Sync activity", icon: IconSync },
   { href: "/app/returns", label: "Returns", icon: IconReturn },
   { href: "/app/billing", label: "Billing", icon: IconCard },
 ] as const;
@@ -42,50 +54,60 @@ export function Sidebar({ email }: { email: string | null }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: close the drawer on navigation
   useEffect(() => setMobileOpen(false), [pathname]);
 
-  const width = collapsed ? "w-[72px]" : "w-[248px]";
+  const width = collapsed ? "md:w-[80px]" : "md:w-[256px]";
   const active = (href: string) => (href === "/app" ? pathname === "/app" : pathname.startsWith(href));
+  const initial = (email ?? "?").slice(0, 1).toUpperCase();
 
   return (
     <>
-      {/* Mobile top bar */}
-      <div className="flex items-center justify-between border-b border-concrete bg-bone px-4 py-3 md:hidden">
-        <Logo size={22} />
+      {/* Phone: floating glass bar */}
+      <div className="glass sticky top-0 z-30 flex items-center justify-between border-x-0 border-t-0 px-4 py-3 md:hidden">
+        <Link href="/app" aria-label="Mastore dashboard">
+          <Logo size={22} />
+        </Link>
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
           aria-label="Open menu"
-          className="rounded-lg border border-concrete p-2"
+          className="btn btn-tertiary btn-sm px-2.5"
         >
-          <IconMenu />
+          <IconMenu size={20} />
         </button>
       </div>
       {mobileOpen ? (
         <button
           type="button"
           aria-label="Close menu"
-          className="fixed inset-0 z-30 bg-naval/50 md:hidden"
+          className="fixed inset-0 z-30 bg-ink/30 md:hidden"
           onClick={() => setMobileOpen(false)}
         />
       ) : null}
 
       <aside
-        className={`sidebar-transition fixed inset-y-0 left-0 z-40 flex flex-col bg-naval text-bone md:sticky md:top-0 md:h-screen ${width} ${mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"} ${collapsed ? "" : "w-[248px]"}`}
+        className={`sidebar-transition fixed inset-y-0 left-0 z-40 flex w-[256px] flex-col border-r border-line bg-page md:sticky md:top-0 md:h-screen md:translate-x-0 ${width} ${mobileOpen ? "translate-x-0 shadow-[var(--shadow-lift)]" : "-translate-x-full"}`}
       >
-        <div className={`flex h-16 items-center ${collapsed ? "justify-center" : "justify-between px-5"}`}>
-          {collapsed ? <Mark size={26} tone="optical" /> : <Logo size={22} tone="optical" />}
+        <div className={`flex h-[72px] items-center ${collapsed ? "md:justify-center" : ""} justify-between px-5`}>
+          <Link href="/app" aria-label="Mastore dashboard" className={collapsed ? "md:hidden" : ""}>
+            <Logo size={24} />
+          </Link>
+          {collapsed ? (
+            <Link href="/app" aria-label="Mastore dashboard" className="hidden md:block">
+              <Mark size={26} />
+            </Link>
+          ) : null}
           {!collapsed ? (
             <button
               type="button"
               onClick={toggle}
               aria-label="Collapse sidebar"
-              className="hidden rounded-md p-1 text-bone/60 hover:bg-white/10 hover:text-bone md:block"
+              className="hidden rounded-lg p-1.5 text-ink-3 transition-colors hover:bg-sunk hover:text-ink md:block"
             >
-              <IconChevron dir="left" />
+              <IconChevron dir="left" size={18} />
             </button>
           ) : null}
         </div>
 
-        <nav className="mt-2 flex-1 space-y-1 px-3">
+        <nav className="mt-2 flex-1 space-y-1 px-3" aria-label="Main">
           {NAV.map(({ href, label, icon: Icon }) => {
             const on = active(href);
             return (
@@ -93,184 +115,60 @@ export function Sidebar({ email }: { email: string | null }) {
                 key={href}
                 href={href}
                 title={label}
-                className={`relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${on ? "bg-white/10 text-optical" : "text-bone/70 hover:bg-white/5 hover:text-bone"} ${collapsed ? "justify-center" : ""}`}
+                aria-current={on ? "page" : undefined}
+                className={`relative flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium transition-colors duration-200 ${on ? "bg-orange-100 text-orange-600" : "text-ink hover:bg-sunk"} ${collapsed ? "md:justify-center md:px-0" : ""}`}
               >
-                {on ? <span className="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-structural" /> : null}
-                <Icon />
-                {!collapsed ? <span>{label}</span> : null}
+                {on ? (
+                  <span
+                    className="absolute top-2 bottom-2 -left-3 w-[3px] rounded-r-full bg-orange-600"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <Icon size={20} />
+                <span className={collapsed ? "md:sr-only" : ""}>{label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className={`border-t border-white/10 p-3 ${collapsed ? "flex flex-col items-center gap-2" : ""}`}>
+        <div className={`border-t border-line p-3 ${collapsed ? "md:flex md:flex-col md:items-center md:gap-2" : ""}`}>
           {collapsed ? (
             <button
               type="button"
               onClick={toggle}
               aria-label="Expand sidebar"
-              className="hidden rounded-md p-1 text-bone/60 hover:bg-white/10 hover:text-bone md:block"
+              className="hidden rounded-lg p-1.5 text-ink-3 hover:bg-sunk hover:text-ink md:block"
             >
-              <IconChevron dir="right" />
+              <IconChevron dir="right" size={18} />
             </button>
-          ) : (
-            <div className="truncate px-2 text-xs text-bone/60">{email}</div>
-          )}
-          <form action="/auth/signout" method="post" className={collapsed ? "" : "mt-2 px-2"}>
-            <button
-              type="submit"
-              title="Sign out"
-              className={`rounded-lg text-xs text-bone/70 hover:text-bone ${collapsed ? "p-1" : "underline-offset-4 hover:underline"}`}
+          ) : null}
+          <div
+            className={`flex items-center gap-3 px-1 ${collapsed ? "md:flex-col md:justify-center md:gap-2 md:px-0" : ""}`}
+          >
+            <span
+              className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-orange-600 text-[14px] font-semibold text-white"
+              aria-hidden="true"
             >
-              {collapsed ? <IconExit /> : "Sign out"}
-            </button>
-          </form>
+              {initial}
+            </span>
+            <div className={`min-w-0 flex-1 ${collapsed ? "md:hidden" : ""}`}>
+              <div className="truncate text-[13px] text-ink-2">{email}</div>
+              <form action="/auth/signout" method="post">
+                <button type="submit" className="text-[13px] font-medium text-orange-600 hover:underline">
+                  Sign out
+                </button>
+              </form>
+            </div>
+            {collapsed ? (
+              <form action="/auth/signout" method="post" className="hidden md:block">
+                <button type="submit" title="Sign out" className="rounded-lg p-1.5 text-ink-3 hover:text-ink">
+                  <IconExit size={18} />
+                </button>
+              </form>
+            ) : null}
+          </div>
         </div>
       </aside>
     </>
-  );
-}
-
-function IconGrid() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <rect x="3" y="3" width="8" height="8" rx="2" />
-      <rect x="13" y="3" width="8" height="8" rx="2" />
-      <rect x="3" y="13" width="8" height="8" rx="2" />
-      <rect x="13" y="13" width="8" height="8" rx="2" />
-    </svg>
-  );
-}
-function IconBox() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M3 8l9-5 9 5v8l-9 5-9-5z" />
-      <path d="M3 8l9 5 9-5M12 13v8" />
-    </svg>
-  );
-}
-function IconPlug() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3" />
-    </svg>
-  );
-}
-function IconReturn() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M9 14 4 9l5-5" />
-      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-    </svg>
-  );
-}
-
-function IconCard() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <rect x="3" y="6" width="18" height="12" rx="2" />
-      <path d="M3 10h18M7 14h4" />
-    </svg>
-  );
-}
-
-function IconArrows() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M4 8h13l-3-3M20 16H7l3 3" />
-    </svg>
-  );
-}
-function IconMenu() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </svg>
-  );
-}
-function IconExit() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      <path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" />
-    </svg>
-  );
-}
-function IconChevron({ dir }: { dir: "left" | "right" }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      aria-hidden="true"
-    >
-      {dir === "left" ? <path d="M15 6l-6 6 6 6" /> : <path d="M9 6l6 6-6 6" />}
-    </svg>
   );
 }

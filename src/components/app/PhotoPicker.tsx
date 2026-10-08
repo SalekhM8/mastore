@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { IconCloudUpload } from "@/components/ui/icons";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 
 const BUCKET = "product-photos";
@@ -49,6 +50,7 @@ export function PhotoPicker({
   const [urls, setUrls] = useState<string[]>(initial);
   const [busy, setBusy] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   async function add(files: FileList | null) {
@@ -96,7 +98,7 @@ export function PhotoPicker({
       {urls.length > 0 ? (
         <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4">
           {urls.map((u, i) => (
-            <li key={u} className="relative overflow-hidden rounded-xl border border-concrete bg-white">
+            <li key={u} className="relative overflow-hidden rounded-[12px] border border-line bg-surface">
               {/* biome-ignore lint/performance/noImgElement: storage URLs, sizes vary */}
               <img
                 src={u}
@@ -104,32 +106,22 @@ export function PhotoPicker({
                 className="aspect-square w-full object-cover"
               />
               {i === 0 ? (
-                <span className="absolute left-1 top-1 rounded bg-naval px-1.5 py-0.5 text-[10px] font-semibold text-optical">
+                <span className="absolute top-2 left-2 rounded-[6px] bg-orange-600 px-2 py-0.5 text-[12px] font-semibold text-white">
                   Main
                 </span>
               ) : null}
-              <div className="flex justify-between gap-1 p-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => move(i, -1)}
-                  className="px-1 text-ink-muted"
-                  aria-label="Move left"
-                >
+              <div className="flex justify-between gap-1 border-t border-line p-1.5 t-small">
+                <button type="button" onClick={() => move(i, -1)} className="px-1 text-ink-2" aria-label="Move left">
                   ←
                 </button>
                 <button
                   type="button"
                   onClick={() => setUrls((x) => x.filter((_, k) => k !== i))}
-                  className="px-1 text-bad"
+                  className="px-1 text-bad-ink"
                 >
                   Remove
                 </button>
-                <button
-                  type="button"
-                  onClick={() => move(i, 1)}
-                  className="px-1 text-ink-muted"
-                  aria-label="Move right"
-                >
+                <button type="button" onClick={() => move(i, 1)} className="px-1 text-ink-2" aria-label="Move right">
                   →
                 </button>
               </div>
@@ -137,7 +129,19 @@ export function PhotoPicker({
           ))}
         </ul>
       ) : null}
-      <label className="inline-flex w-fit cursor-pointer items-center gap-2 rounded-xl border border-concrete bg-white px-4 py-2 text-sm font-semibold text-naval hover:bg-bone">
+      <label
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(false);
+          add(e.dataTransfer.files);
+        }}
+        className={`flex cursor-pointer flex-col items-center rounded-[16px] border-[1.5px] border-dashed px-6 py-8 text-center transition-colors duration-200 ${over ? "border-orange-600 bg-orange-100" : "border-line-strong bg-page hover:border-orange-400"}`}
+      >
         <input
           ref={input}
           type="file"
@@ -146,12 +150,17 @@ export function PhotoPicker({
           className="sr-only"
           onChange={(e) => add(e.target.files)}
         />
-        {busy > 0 ? `Uploading ${busy}…` : urls.length ? "Add more photos" : "Add photos"}
+        <IconCloudUpload size={36} className="text-orange-600" />
+        <span className="mt-3 font-medium text-ink">
+          {busy > 0 ? `Uploading ${busy}…` : urls.length ? "Drag more photos here" : "Drag and drop photos here"}
+        </span>
+        <span className="t-small text-ink-3">or click to browse</span>
+        <span className="btn btn-primary btn-sm pointer-events-none mt-4">Upload files</span>
       </label>
-      <span className="text-xs text-ink-muted">
+      <span className="t-small text-ink-3">
         From your phone or computer. The first photo is the main one. eBay, Etsy, TikTok and Depop need at least one.
       </span>
-      {error ? <span className="text-xs text-bad">{error}</span> : null}
+      {error ? <span className="t-small text-bad-ink">{error}</span> : null}
     </div>
   );
 }

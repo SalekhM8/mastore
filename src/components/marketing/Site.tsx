@@ -1,31 +1,37 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/Logo";
+import { ButtonLink } from "@/components/ui";
 
 const NAV = [
   { href: "/pricing", label: "Pricing" },
   { href: "/contact", label: "Contact" },
 ] as const;
 
+/** The board's top navigation bar, as floating glass: content scrolls underneath it. */
 export function SiteHeader() {
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-naval/85 backdrop-blur-md">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-3">
-        <Link href="/" aria-label="Mastore HQ home">
-          <Logo size={22} tone="optical" />
+    <header className="sticky top-3 z-30 px-3 sm:top-4 sm:px-6">
+      <div className="glass mx-auto flex h-16 w-full max-w-6xl items-center justify-between rounded-[20px] pr-3 pl-5">
+        <Link href="/" aria-label="Mastore home">
+          <Logo size={24} />
         </Link>
-        <nav className="flex items-center gap-6 text-sm text-bone/80">
+        <nav className="flex items-center gap-2 sm:gap-6">
           {NAV.map((n) => (
-            <Link key={n.href} href={n.href} className="hover:text-optical">
+            <Link
+              key={n.href}
+              href={n.href}
+              className="hidden text-[15px] font-medium text-ink transition-colors hover:text-orange-600 sm:block"
+            >
               {n.label}
             </Link>
           ))}
-          <Link
-            href="/login"
-            className="rounded-xl bg-structural px-4 py-2 font-semibold text-naval hover:bg-structural-600"
-          >
+          <ButtonLink href="/login" tone="tertiary" size="sm">
             Sign in
-          </Link>
+          </ButtonLink>
+          <ButtonLink href="/signup" size="sm" className="hidden sm:inline-flex">
+            Start free
+          </ButtonLink>
         </nav>
       </div>
     </header>
@@ -34,28 +40,26 @@ export function SiteHeader() {
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-white/10 bg-naval text-bone/70">
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-xs">
-        <div className="flex items-center gap-3">
-          <Logo size={18} tone="optical" />
-          <span>
+    <footer className="mt-20 border-t border-line">
+      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start justify-between gap-6 px-6 py-10">
+        <div className="max-w-md">
+          <Logo size={22} />
+          <p className="mt-3 t-small text-ink-3">
             Salekh Ventures Ltd, company 16500570, registered in England and Wales at 66 Gladstone Road, Sparkbrook,
             Birmingham B11 1LW.
-          </span>
+          </p>
         </div>
-        <nav className="flex flex-wrap gap-5">
-          <Link href="/pricing" className="hover:text-optical">
-            Pricing
-          </Link>
-          <Link href="/privacy" className="hover:text-optical">
-            Privacy
-          </Link>
-          <Link href="/terms" className="hover:text-optical">
-            Terms
-          </Link>
-          <Link href="/contact" className="hover:text-optical">
-            Contact
-          </Link>
+        <nav className="flex flex-wrap gap-6 t-small font-medium text-ink-2">
+          {[
+            ["/pricing", "Pricing"],
+            ["/privacy", "Privacy"],
+            ["/terms", "Terms"],
+            ["/contact", "Contact"],
+          ].map(([href, label]) => (
+            <Link key={href} href={href} className="hover:text-orange-600">
+              {label}
+            </Link>
+          ))}
         </nav>
       </div>
     </footer>
@@ -64,7 +68,7 @@ export function SiteFooter() {
 
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-bone">
+    <div className="flex min-h-screen flex-col bg-page">
       <SiteHeader />
       <div className="flex-1">{children}</div>
       <SiteFooter />
@@ -86,11 +90,11 @@ export function Prose({
 }) {
   return (
     <SiteShell>
-      <article className="mx-auto w-full max-w-3xl px-6 py-14">
-        <div className="eyebrow text-mineral">{eyebrow}</div>
-        <h1 className="font-display mt-2 text-5xl text-naval sm:text-6xl">{title}</h1>
-        {updated ? <p className="mt-3 text-sm text-ink-muted">Last updated {updated}</p> : null}
-        <div className="prose-mastore mt-8 space-y-4 text-[15px] leading-7 text-naval/90 [&_h2]:font-display [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:text-naval [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6 [&_a]:text-mineral [&_a]:underline">
+      <article className="mx-auto w-full max-w-3xl px-6 pt-16 pb-8">
+        <div className="t-small font-medium text-orange-600">{eyebrow}</div>
+        <h1 className="t-h2 mt-2 text-ink">{title}</h1>
+        {updated ? <p className="mt-3 t-small text-ink-3">Last updated {updated}</p> : null}
+        <div className="mt-10 space-y-4 text-[16px] leading-7 text-ink-2 [&_a]:font-medium [&_a]:text-orange-600 [&_a]:underline [&_a]:underline-offset-4 [&_h2]:t-h4 [&_h2]:mt-10 [&_h2]:text-ink [&_strong]:text-ink [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6">
           {children}
         </div>
       </article>

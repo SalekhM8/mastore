@@ -82,24 +82,24 @@ export default async function SyncPage() {
                         : j.kind;
               return (
                 <tr key={j.id}>
-                  <Td className="tnum text-ink-muted">{new Date(j.created_at).toLocaleString("en-GB")}</Td>
+                  <Td className="tnum text-ink-2">{new Date(j.created_at).toLocaleString("en-GB")}</Td>
                   <Td className="capitalize">{acct?.channel}</Td>
                   <Td className="max-w-xs truncate">{listing?.title_snapshot ?? listing?.external_listing_id}</Td>
                   <Td>{change}</Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
                     {j.status === "failed" ? (
-                      <span className="ml-2 text-xs text-ink-muted">attempt {j.attempts} of 6</span>
+                      <span className="ml-2 t-small text-ink-2">attempt {j.attempts} of 6</span>
                     ) : null}
                     {j.status === "dead" && j.last_error ? (
-                      <div className="mt-1 text-xs text-bad">{describeError(j.last_error)}</div>
+                      <div className="mt-1 t-small text-bad-ink">{describeError(j.last_error)}</div>
                     ) : null}
                   </Td>
                   <Td>
                     {j.status === "dead" ? (
                       <form action={retryJob}>
                         <input type="hidden" name="jobId" value={j.id} />
-                        <Button type="submit" tone="ghost" size="sm">
+                        <Button type="submit" tone="tertiary" size="sm">
                           Retry
                         </Button>
                       </form>
@@ -114,26 +114,26 @@ export default async function SyncPage() {
         <Empty>No updates yet.</Empty>
       )}
 
-      <h2 id="incidents" className="font-display mt-10 mb-3 text-2xl text-naval">
+      <h2 id="incidents" className="t-h4 mt-10 mb-3 text-ink">
         Incidents
       </h2>
       {incidents.data?.length ? (
-        <Card strong className="p-0">
-          <ul className="divide-y divide-concrete/50 text-sm">
+        <Card className="p-0">
+          <ul className="divide-y divide-line text-sm">
             {incidents.data.map((i) => {
               const acct = i.channel_accounts as { channel: string; display_name: string } | null;
               return (
                 <li key={i.id} className="flex flex-wrap items-center gap-4 px-5 py-3">
-                  <span className="tnum w-36 shrink-0 text-ink-muted">
+                  <span className="tnum w-36 shrink-0 text-ink-2">
                     {new Date(i.created_at).toLocaleString("en-GB")}
                   </span>
                   <Badge tone={i.severity === 1 ? "bad" : "warn"}>{i.kind.replaceAll("_", " ")}</Badge>
                   <span className="capitalize">{acct?.channel}</span>
-                  <span className="flex-1 text-ink-muted">{i.status}</span>
+                  <span className="flex-1 text-ink-2">{i.status}</span>
                   {i.status === "open" ? (
                     <form action={acknowledgeIncident}>
                       <input type="hidden" name="incidentId" value={i.id} />
-                      <Button type="submit" tone="ghost" size="sm">
+                      <Button type="submit" tone="tertiary" size="sm">
                         Acknowledge
                       </Button>
                     </form>

@@ -23,7 +23,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
     .maybeSingle();
   if (!product) {
     return (
-      <p className="text-sm text-ink-muted">
+      <p className="text-sm text-ink-2">
         Product not found.{" "}
         <Link href="/app/catalogue" className="underline">
           Back to catalogue
@@ -50,23 +50,23 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
         {label}
       </label>
       {control}
-      {hint ? <span className="text-xs text-ink-muted">{hint}</span> : null}
+      {hint ? <span className="t-small text-ink-2">{hint}</span> : null}
     </div>
   );
   return (
     <div className="mx-auto max-w-2xl">
-      <Link href={`/app/catalogue/${product.id}`} className="text-sm text-ink-muted hover:underline">
+      <Link href={`/app/catalogue/${product.id}`} className="text-sm text-ink-2 hover:underline">
         ← Back to product
       </Link>
       <div className="mt-2">
         <PageHeader
-          eyebrow="Catalogue"
+          eyebrow="Products"
           title="Edit product"
           description="Saving sends the changed details to every live listing."
         />
       </div>
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Card strong>
+      <Card>
         <form action={updateProduct} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <input type="hidden" name="productId" value={product.id} />
           {field(

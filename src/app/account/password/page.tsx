@@ -12,9 +12,9 @@ export default async function PasswordPage(props: PageProps<"/account/password">
   const error = typeof sp.error === "string" ? sp.error : null;
   return (
     <AuthShell title="Set a password" error={error}>
-      <p className="mt-3 text-sm text-bone/70">For {user.email}. You can sign in with it from now on.</p>
-      <form action={setPassword} className="mt-6 flex flex-col gap-3">
-        <label className={authLabel} htmlFor="password">
+      <p className="mt-2 text-ink-2">For {user.email}. You can sign in with it from now on.</p>
+      <form action={setPassword} className="mt-8 flex flex-col gap-2">
+        <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="password">
           New password
         </label>
         <input
@@ -26,7 +26,7 @@ export default async function PasswordPage(props: PageProps<"/account/password">
           autoComplete="new-password"
           className={inputClass}
         />
-        <label className={authLabel} htmlFor="confirm">
+        <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="confirm">
           Repeat it
         </label>
         <input
@@ -38,7 +38,7 @@ export default async function PasswordPage(props: PageProps<"/account/password">
           autoComplete="new-password"
           className={inputClass}
         />
-        <Button type="submit" className="mt-1">
+        <Button type="submit" className="mt-3 w-full">
           Save password
         </Button>
       </form>

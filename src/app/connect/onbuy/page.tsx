@@ -13,7 +13,7 @@ export default async function ConnectOnBuyPage(props: PageProps<"/connect/onbuy"
         {label}
       </label>
       <input id={id} name={id} type={type} required autoComplete="off" spellCheck={false} className={inputClass} />
-      <span className="text-xs text-ink-muted">{hint}</span>
+      <span className="t-small text-ink-2">{hint}</span>
     </div>
   );
   return (
@@ -24,13 +24,13 @@ export default async function ConnectOnBuyPage(props: PageProps<"/connect/onbuy"
         description="OnBuy gives each seller API keys instead of a sign-in. Find them in Seller Control Panel → Settings → API."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Card strong>
+      <Card>
         <form action={connectOnBuy} className="flex flex-col gap-4">
           {field("sellerId", "Seller ID", "The number shown at the top of the API settings page.")}
           {field("consumerKey", "Consumer key", "Copied from the API settings page.")}
           {field("secretKey", "Secret key", "Stored encrypted. Mastore never shows it again.", "password")}
           <div className="flex items-center justify-between gap-3 pt-2">
-            <a href="/app/channels" className="text-sm text-ink-muted hover:text-naval">
+            <a href="/app/channels" className="text-sm text-ink-2 hover:text-ink">
               Cancel
             </a>
             <Button type="submit">Connect OnBuy</Button>

@@ -1,4 +1,15 @@
-import { Badge, Button, Empty, Notice, PageHeader, Table, Td, Th } from "@/components/ui";
+import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
+import { IconArrowRight, IconLink } from "@/components/ui/icons";
+
+const CONNECT = [
+  { channel: "ebay", href: "/connect/ebay/start" },
+  { channel: "amazon", href: "/connect/amazon/start" },
+  { channel: "tiktok", href: "/connect/tiktok/start" },
+  { channel: "etsy", href: "/connect/etsy/start" },
+  { channel: "depop", href: "/connect/depop/start" },
+  { channel: "onbuy", href: "/connect/onbuy" },
+] as const;
+
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
@@ -46,55 +57,16 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
     <div>
       <PageHeader
         eyebrow="Connections"
-        title="Channels"
-        description="Every marketplace account Mastore speaks to. Sync is off until you turn it on."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <a
-              href="/connect/ebay/start"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect eBay
-            </a>
-            <a
-              href="/connect/amazon/start"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect Amazon
-            </a>
-            <a
-              href="/connect/etsy/start"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect Etsy
-            </a>
-            <a
-              href="/connect/tiktok/start"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect TikTok Shop
-            </a>
-            <a
-              href="/connect/depop/start"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect Depop
-            </a>
-            <a
-              href="/connect/onbuy"
-              className="inline-flex items-center rounded-xl bg-structural px-4 py-2 text-sm font-semibold text-naval hover:bg-structural-600"
-            >
-              Connect OnBuy
-            </a>
-          </div>
-        }
+        title="Marketplaces"
+        description="Every marketplace account Mastore speaks to. Nothing is pushed to a marketplace until you turn its sync on."
       />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 
       {(accounts?.length ?? 0) === 0 ? (
-        <Empty>
-          No channels connected. Start with eBay: it imports your listings and nothing is pushed until you turn sync on.
+        <Empty title="No marketplaces connected" icon={<IconLink size={40} />}>
+          Start with the marketplace you sell on most. Mastore imports your listings, and nothing is pushed until you
+          turn sync on.
         </Empty>
       ) : (
         <Table>
@@ -115,10 +87,15 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
               const st = STATUS[a.status] ?? { label: a.status, tone: "neutral" as const };
               return (
                 <tr key={a.id}>
-                  <Td className="font-medium capitalize text-naval">{a.channel}</Td>
                   <Td>
-                    {a.display_name} <span className="text-ink-muted">({a.marketplace})</span>
-                    <a href={`/app/channels/${a.id}/settings`} className="mt-1 block text-xs text-mineral underline">
+                    <ChannelChip channel={a.channel} label />
+                  </Td>
+                  <Td>
+                    {a.display_name} <span className="text-ink-2">({a.marketplace})</span>
+                    <a
+                      href={`/app/channels/${a.id}/settings`}
+                      className="mt-1 block t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
+                    >
                       Shop settings
                     </a>
                   </Td>
@@ -127,10 +104,10 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                   </Td>
                   <Td>
                     <div className="flex items-center gap-3">
-                      <span className="text-ink-muted">{describeImport(imp)}</span>
+                      <span className="text-ink-2">{describeImport(imp)}</span>
                       <form action={importListingsAction}>
                         <input type="hidden" name="accountId" value={a.id} />
-                        <Button type="submit" tone="ghost" size="sm">
+                        <Button type="submit" tone="tertiary" size="sm">
                           {imp?.state ? "Import again" : "Import listings"}
                         </Button>
                       </form>
@@ -143,29 +120,29 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                       <button
                         type="submit"
                         aria-pressed={a.sync_enabled}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${a.sync_enabled ? "bg-structural" : "bg-concrete"}`}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-200 ${a.sync_enabled ? "bg-orange-600" : "bg-line-strong"}`}
                         title={a.sync_enabled ? "Sync on" : "Sync off"}
                       >
                         <span
-                          className={`inline-block h-5 w-5 rounded-full bg-white shadow transition-transform ${a.sync_enabled ? "translate-x-5" : "translate-x-0.5"}`}
+                          className={`inline-block h-6 w-6 rounded-full bg-white shadow-[0_1px_3px_rgba(26,26,26,.25)] transition-transform duration-200 ${a.sync_enabled ? "translate-x-[22px]" : "translate-x-0.5"}`}
                         />
                       </button>
                     </form>
                   </Td>
-                  <Td className="text-ink-muted">
+                  <Td className="text-ink-2">
                     <div className="flex items-center gap-2">
                       <span className="tnum">
                         {a.last_inbound_at ? new Date(a.last_inbound_at).toLocaleString("en-GB") : "never"}
                       </span>
                       <form action={checkOrdersNow}>
                         <input type="hidden" name="accountId" value={a.id} />
-                        <Button type="submit" tone="ghost" size="sm">
+                        <Button type="submit" tone="tertiary" size="sm">
                           Check now
                         </Button>
                       </form>
                     </div>
                   </Td>
-                  <Td className="tnum text-ink-muted">
+                  <Td className="tnum text-ink-2">
                     {a.last_outbound_at ? new Date(a.last_outbound_at).toLocaleString("en-GB") : "never"}
                   </Td>
                 </tr>
@@ -174,6 +151,20 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
           </tbody>
         </Table>
       )}
+
+      <div className="mt-10">
+        <SectionTitle>Add a marketplace</SectionTitle>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {CONNECT.map((c) => (
+          <a key={c.channel} href={c.href} className="card lift flex items-center justify-between gap-3 p-4">
+            <ChannelChip channel={c.channel} label />
+            <span className="inline-flex items-center gap-1 t-small font-semibold text-orange-600">
+              Connect <IconArrowRight size={16} />
+            </span>
+          </a>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,61 +1,60 @@
 @import "tailwindcss";
 
 /*
- * Mastore HQ design tokens. Source: brand board v3 (docs/brand-board-v3.png).
- * Naval / Mineral / Structural Yellow / Bone / Concrete / Optical White.
- * Display face: Couture Narrow when the licensed files are in /public/fonts, otherwise
- * Big Shoulders Display, which shares its tall condensed shape. Body: Inter.
+ * Mastore design tokens. Every value is traced in docs/design/mastore-design-system.md:
+ * colours from the style guide (docs/design/source/style-guide.png), material and motion from
+ * docs/design/research-glass-apple-sony.md. Do not add colours that are not listed there.
  */
 
-@font-face {
-  font-family: "Couture Narrow";
-  src: url("/fonts/CoutureNarrow-Bold.woff2") format("woff2"), url("/fonts/CoutureNarrow-Bold.woff") format("woff");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Couture Narrow";
-  src: url("/fonts/CoutureNarrow-Regular.woff2") format("woff2"), url("/fonts/CoutureNarrow-Regular.woff") format("woff");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
 @theme {
-  --color-naval: #06233d;
-  --color-naval-900: #041a2e;
-  --color-naval-800: #06233d;
-  --color-naval-700: #0d2f4d;
-  --color-mineral: #234a66;
-  --color-mineral-600: #2b5a85;
-  --color-mineral-500: #3a6f9f;
-  --color-mineral-200: #b9cbdb;
-  --color-structural: #ffb72b;
-  --color-structural-600: #e6a11c;
-  --color-structural-200: #ffe3a6;
-  --color-bone: #f4f1e9;
-  --color-bone-200: #ebe7dd;
-  --color-concrete: #d9d8d2;
-  --color-concrete-600: #a9a7a0;
-  --color-optical: #ffffff;
-  --color-ink: #06233d;
-  --color-ink-muted: #4d6478;
-  --color-ok: #1f7a4d;
-  --color-warn: #9a5b00;
-  --color-bad: #b3261e;
+  --color-orange-100: #fee3d0;
+  --color-orange-200: #fdd1bb;
+  --color-orange-300: #fdb69a;
+  --color-orange-400: #fd9a79;
+  --color-orange-500: #fe734e;
+  --color-orange-600: #ff5b32;
 
-  --font-display: "Couture Narrow", var(--font-big-shoulders), "Arial Narrow", Impact, sans-serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --color-cream: #fff2cf;
+  --color-page: #fcf1de;
+  --color-surface: #fef6e9;
+  --color-sunk: #faf3e7;
+  --color-line: #e8e1d3;
+  --color-line-strong: #d9d1c4;
+
+  --color-ink: #1a1a1a;
+  --color-ink-2: #4b4642;
+  --color-ink-3: #88847a;
+  --color-ink-4: #bab3a4;
+
+  --color-ok: #0a802c;
+  --color-ok-ink: #0f5128;
+  --color-ok-tint: #edf3e0;
+  --color-warn: #f05c10;
+  --color-warn-ink: #fc360c;
+  --color-warn-tint: #faebd5;
+  --color-bad: #fd0e0b;
+  --color-bad-ink: #f50a07;
+  --color-bad-tint: #fee1d4;
+  --color-muted-dot: #9e958d;
+
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --radius-glass: 20px;
-  --shadow-glass: 0 1px 2px rgba(6, 35, 61, 0.06), 0 12px 40px -16px rgba(6, 35, 61, 0.25);
-  --shadow-float: 0 20px 60px -20px rgba(6, 35, 61, 0.45);
+  --radius-card: 20px;
+  --radius-frame: 16px;
+  --radius-control: 14px;
+  --radius-field: 12px;
+  --radius-tag: 10px;
+
+  --shadow-card: 0 1px 2px rgba(26, 26, 26, 0.04), 0 8px 24px -12px rgba(26, 26, 26, 0.1);
+  --shadow-lift: 0 2px 4px rgba(26, 26, 26, 0.05), 0 16px 32px -14px rgba(26, 26, 26, 0.18);
+
+  --ease-standard: cubic-bezier(0.4, 0, 0.6, 1);
 }
 
 :root {
   color-scheme: light;
+  --dur: 200ms;
 }
 
 html,
@@ -64,81 +63,351 @@ body {
 }
 
 body {
-  background: var(--color-bone);
+  background: var(--color-page);
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
-/* Display type: tall, tight, always upper case. */
-.font-display {
-  font-family: var(--font-display);
-  letter-spacing: -0.01em;
-  text-transform: uppercase;
-  line-height: 0.92;
+::selection {
+  background: var(--color-orange-200);
+  color: var(--color-ink);
 }
 
-.eyebrow {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-/* Glass surfaces. Light glass on Bone, dark glass on Naval. */
-/* Light glass sits on the flat Bone background, so there is nothing behind it to blur. The
-   backdrop filter was costing a full-layer repaint per card on every scroll, which is what made
-   the app feel sluggish in Safari. The translucency is kept; the filter is not. */
-.glass {
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.75);
-  box-shadow: var(--shadow-glass);
-  border-radius: var(--radius-glass);
-}
-.glass-strong {
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: var(--shadow-glass);
-  border-radius: var(--radius-glass);
-}
-.glass-dark {
-  background: linear-gradient(160deg, rgba(35, 74, 102, 0.55), rgba(6, 35, 61, 0.35));
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-radius: var(--radius-glass);
-}
-
-/* Naval backdrop with the board's vertical hairlines and a mineral glow. */
-.naval-scene {
-  background-color: var(--color-naval);
-  background-image:
-    radial-gradient(900px 500px at 80% -10%, rgba(58, 111, 159, 0.55), transparent 60%),
-    radial-gradient(700px 400px at 10% 110%, rgba(43, 90, 133, 0.45), transparent 60%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.045) 0 1px, transparent 1px 26px);
-}
-
-/* Focus ring in Structural Yellow for keyboard users. */
+/* Focus: Apple's 2px ring, in the brand orange. */
 :focus-visible {
-  outline: 2px solid var(--color-structural);
+  outline: 2px solid var(--color-orange-600);
   outline-offset: 2px;
+  border-radius: 6px;
 }
 
-/* Sidebar slide. */
-.sidebar-transition {
-  transition:
-    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-transition {
-    transition: none;
+/* Component classes sit in the components layer so Tailwind utilities on the same element win. */
+@layer components {
+  /* ---------- Type scale (style guide: H1 64/72 … Small 14/20, Medium headings) ---------- */
+  .t-h1 {
+    font-size: 64px;
+    line-height: 72px;
+    font-weight: 500;
+    letter-spacing: -0.025em;
   }
-}
+  .t-h2 {
+    font-size: 48px;
+    line-height: 56px;
+    font-weight: 500;
+    letter-spacing: -0.022em;
+  }
+  .t-h3 {
+    font-size: 32px;
+    line-height: 40px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .t-h4 {
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  .t-small {
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: -0.006em;
+  }
+  @media (max-width: 640px) {
+    .t-h1 {
+      font-size: 44px;
+      line-height: 50px;
+    }
+    .t-h2 {
+      font-size: 36px;
+      line-height: 42px;
+    }
+    .t-h3 {
+      font-size: 28px;
+      line-height: 34px;
+    }
+  }
+  /* Emphasis words: bold italic orange, as "everything" and "store" on the board. */
+  .em {
+    font-style: italic;
+    font-weight: 700;
+    color: var(--color-orange-600);
+  }
 
-/* Tabular numbers in tables. */
-.tnum {
-  font-variant-numeric: tabular-nums;
+  /* ---------- Buttons ---------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: var(--radius-control);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition:
+      transform var(--dur) var(--ease-standard),
+      box-shadow var(--dur) var(--ease-standard),
+      background-color var(--dur) var(--ease-standard),
+      border-color var(--dur) var(--ease-standard),
+      color var(--dur) var(--ease-standard);
+  }
+  .btn-sm {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 12px;
+    font-size: 14px;
+  }
+  .btn:hover {
+    transform: scale(1.02);
+  }
+  .btn:active {
+    transform: scale(0.98);
+  }
+
+  /* Primary: a tinted glass control, glossy like the ribbon mark. */
+  .btn-primary {
+    color: #fff;
+    background: linear-gradient(180deg, var(--color-orange-500) 0%, var(--color-orange-600) 60%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      inset 0 -1px 0 rgba(26, 26, 26, 0.06),
+      0 6px 16px -8px rgba(255, 91, 50, 0.65);
+  }
+  .btn-primary:hover {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.4),
+      inset 0 -1px 0 rgba(26, 26, 26, 0.06),
+      0 12px 26px -10px rgba(255, 91, 50, 0.75);
+  }
+  .btn-primary:active {
+    background: var(--color-orange-600);
+    box-shadow:
+      inset 0 1px 2px rgba(26, 26, 26, 0.12),
+      0 2px 6px -3px rgba(255, 91, 50, 0.6);
+  }
+
+  .btn-secondary {
+    color: var(--color-orange-600);
+    background: var(--color-surface);
+    border-color: var(--color-orange-300);
+  }
+  .btn-secondary:hover {
+    border-color: var(--color-orange-600);
+    box-shadow: 0 8px 18px -12px rgba(255, 91, 50, 0.6);
+  }
+  .btn-secondary:active {
+    background: var(--color-orange-100);
+  }
+
+  .btn-tertiary {
+    color: var(--color-ink);
+    background: var(--color-surface);
+    border-color: var(--color-line);
+  }
+  .btn-tertiary:hover {
+    border-color: var(--color-line-strong);
+    box-shadow: var(--shadow-card);
+  }
+  .btn-tertiary:active {
+    background: var(--color-sunk);
+  }
+
+  .btn-danger {
+    color: var(--color-bad-ink);
+    background: var(--color-bad-tint);
+    border-color: transparent;
+  }
+  .btn-danger:hover {
+    border-color: var(--color-bad);
+  }
+
+  /* On the orange banner: the cream "Get started" pill. */
+  .btn-cream {
+    color: var(--color-orange-600);
+    background: var(--color-cream);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 20px -10px rgba(26, 26, 26, 0.35);
+  }
+
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    color: var(--color-ink-4);
+    background: var(--color-line);
+    border-color: transparent;
+    box-shadow: none;
+    transform: none;
+    cursor: not-allowed;
+  }
+
+  /* ---------- Fields ---------- */
+  .field {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: var(--radius-field);
+    border: 1px solid var(--color-line);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 15px;
+    line-height: 22px;
+    transition:
+      border-color var(--dur) var(--ease-standard),
+      box-shadow var(--dur) var(--ease-standard);
+  }
+  .field::placeholder {
+    color: var(--color-ink-3);
+  }
+  .field:hover {
+    border-color: var(--color-line-strong);
+  }
+  .field:focus,
+  .field:focus-visible {
+    outline: none;
+    border-color: var(--color-orange-600);
+    box-shadow: 0 0 0 3px var(--color-orange-100);
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--color-bad);
+    box-shadow: 0 0 0 3px var(--color-bad-tint);
+  }
+  .field:disabled {
+    background: var(--color-sunk);
+    color: var(--color-ink-4);
+    border-color: var(--color-line);
+    cursor: not-allowed;
+  }
+  select.field {
+    appearance: none;
+    padding-right: 40px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23FF5B32' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 14px center;
+  }
+  textarea.field {
+    min-height: 120px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-orange-600);
+    width: 18px;
+    height: 18px;
+  }
+
+  /* ---------- Surfaces ---------- */
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Glass: the floating layer only (top bars, docks, drawer). Text never depends on the blur. */
+  .glass {
+    background: rgba(254, 246, 233, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.7),
+      0 8px 32px -12px rgba(26, 26, 26, 0.18);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    .glass {
+      background: var(--color-surface);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* The orange banner from the board. Add .cta-curve on wide banners for its cream hairline curve. */
+  .cta-banner {
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+    background: var(--color-orange-600);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 20px 40px -24px rgba(255, 91, 50, 0.8);
+  }
+  .cta-curve::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M58 0 C66 30 80 34 90 42 S99 62 100 76' fill='none' stroke='%23FFF2CF' stroke-opacity='.75' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+      no-repeat center / 100% 100%;
+  }
+
+  /* ---------- Tags ---------- */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: var(--radius-tag);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .tag-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: currentColor;
+    flex: none;
+  }
+
+  /* ---------- Tables ---------- */
+  .frame {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-frame);
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  /* Sony's lift for clickable cards. */
+  .lift {
+    transition:
+      transform var(--dur) var(--ease-standard),
+      box-shadow var(--dur) var(--ease-standard);
+  }
+  .lift:hover {
+    transform: translateY(-2px) scale(1.01);
+    box-shadow: var(--shadow-lift);
+  }
+
+  /* Sidebar slide. */
+  .sidebar-transition {
+    transition:
+      width 300ms var(--ease-standard),
+      transform 300ms var(--ease-standard);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .btn,
+    .lift,
+    .field,
+    .sidebar-transition {
+      transition: none;
+    }
+    .btn:hover,
+    .btn:active,
+    .lift:hover {
+      transform: none;
+    }
+  }
+
+  /* Tabular numbers in tables and stats. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
 }

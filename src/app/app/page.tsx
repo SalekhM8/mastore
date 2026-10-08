@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { Card, Empty, PageHeader, Stat } from "@/components/ui";
+import { ButtonLink, Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -40,43 +40,53 @@ export default async function OverviewPage() {
 
   return (
     <div>
-      <PageHeader eyebrow="Headquarters" title={workspace.name} />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <Stat label="Channels" value={accounts.count ?? 0} href="/app/channels" />
-        <Stat label="Managed listings" value={listings.count ?? 0} href="/app/catalogue" />
-        <Stat label="Updates in flight" value={queued.count ?? 0} href="/app/sync" />
+      <PageHeader eyebrow="Dashboard" title={workspace.name} />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
+        <Stat label="Active listings" value={listings.count ?? 0} href="/app/catalogue" icon={<IconTag size={24} />} />
+        <Stat label="Updates in flight" value={queued.count ?? 0} href="/app/sync" icon={<IconSync size={24} />} />
         <Stat
           label="Needs attention"
           value={dead.count ?? 0}
           href="/app/sync"
+          icon={<IconAlert size={24} />}
           tone={(dead.count ?? 0) > 0 ? "bad" : "default"}
         />
         <Stat
           label="Open incidents"
           value={openIncidents.count ?? 0}
           href="/app/sync#incidents"
+          icon={<IconBell size={24} />}
           tone={(openIncidents.count ?? 0) > 0 ? "warn" : "default"}
         />
       </div>
 
-      <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Activity</h2>
+      <div className="mt-10">
+        <SectionTitle>Activity</SectionTitle>
+      </div>
       {(activity.data?.length ?? 0) === 0 ? (
-        <Empty>
-          Nothing yet.{" "}
-          <Link href="/app/channels" className="text-mineral underline">
-            Connect a channel
-          </Link>{" "}
-          to start.
+        <Empty
+          title="No activity yet"
+          icon={<IconSync size={40} />}
+          action={
+            <ButtonLink href="/app/channels" size="sm">
+              Connect a marketplace
+            </ButtonLink>
+          }
+        >
+          Sales, stock changes and every update Mastore sends will show up here as they happen.
         </Empty>
       ) : (
-        <Card strong className="p-0">
-          <ul className="divide-y divide-concrete/50 text-sm">
+        <Card className="p-0">
+          <ul className="divide-y divide-line text-[15px]">
             {activity.data?.map((a) => (
-              <li key={a.id} className="flex gap-4 px-5 py-3">
-                <span className="tnum w-36 shrink-0 text-ink-muted">
+              <li key={a.id} className="flex flex-col gap-1 px-5 py-3.5 sm:flex-row sm:gap-4">
+                <span className="tnum w-40 shrink-0 t-small text-ink-3 sm:pt-px">
                   {new Date(a.created_at).toLocaleString("en-GB")}
                 </span>
-                <span className={a.level === "error" ? "text-bad" : a.level === "warn" ? "text-warn" : "text-naval"}>
+                <span
+                  className={a.level === "error" ? "text-bad-ink" : a.level === "warn" ? "text-warn-ink" : "text-ink"}
+                >
                   {a.message}
                 </span>
               </li>

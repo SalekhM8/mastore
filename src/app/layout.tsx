@@ -1,16 +1,18 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
-import { bigShoulders, inter } from "@/lib/fonts";
+import { jakarta } from "@/lib/fonts";
 
 export const metadata: Metadata = {
-  title: { default: "Mastore HQ", template: "%s · Mastore HQ" },
+  title: { default: "Mastore", template: "%s · Mastore" },
   description:
-    "The commerce headquarters for multi-channel sellers. Stock and margin problems, solved before they happen.",
+    "List once. Sell everywhere. One catalogue and one stock count for eBay, Amazon, TikTok Shop, Etsy and Depop.",
 };
+
+export const viewport: Viewport = { themeColor: "#FCF1DE" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${bigShoulders.variable} h-full`}>
+    <html lang="en" className={`${jakarta.variable} h-full`}>
       <body className="flex min-h-full flex-col">{children}</body>
     </html>
   );

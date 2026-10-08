@@ -54,7 +54,7 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
         {text}
       </label>
       {control}
-      {hint ? <span className="text-xs text-ink-muted">{hint}</span> : null}
+      {hint ? <span className="t-small text-ink-2">{hint}</span> : null}
     </div>
   );
   const returns =
@@ -74,7 +74,7 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
         <Notice>{`${label} is connected. Two minutes here and every product is ready to publish.`}</Notice>
       ) : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Card strong>
+      <Card>
         <form action={saveShopDefaults} className="flex flex-col gap-5">
           <input type="hidden" name="accountId" value={row.id} />
           <input type="hidden" name="next" value={next} />
@@ -150,7 +150,7 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
             </>
           ) : row.channel === "etsy" ? (
             <>
-              <p className="text-sm text-ink-muted">
+              <p className="text-sm text-ink-2">
                 Etsy asks these on every listing. Answer for most of what you sell; you can change them on a single
                 product.
               </p>
@@ -203,12 +203,12 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
                   ))}
                 </select>,
               )}
-              <p className="text-xs text-ink-muted">
+              <p className="t-small text-ink-2">
                 Postage and returns come from your Etsy shop's own delivery profile and return policy.
               </p>
             </>
           ) : (
-            <p className="text-sm text-ink-muted">
+            <p className="text-sm text-ink-2">
               Nothing to set for {label}. Mastore uses your {label} account settings.
             </p>
           )}

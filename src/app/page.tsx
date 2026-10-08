@@ -1,122 +1,124 @@
-import Link from "next/link";
+import { Mark } from "@/components/brand/Logo";
 import { SiteShell } from "@/components/marketing/Site";
+import { Badge, ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
+import { IconArrowRight, IconBox, IconChart, IconSync, IconTag } from "@/components/ui/icons";
 
-const CHANNELS = ["eBay", "Amazon", "Depop", "TikTok Shop", "Etsy", "Vinted Pro", "OnBuy", "Your storefront"];
+const CHANNELS = ["ebay", "amazon", "tiktok", "etsy", "depop"] as const;
 
 const PILLARS = [
   {
-    title: "One catalogue",
-    body: "List an item once. Publish it to every marketplace you sell on, with the right fields for each.",
+    icon: IconBox,
+    title: "Describe it once",
+    body: "One product form. Mastore works out each marketplace's category and required details from what you already typed.",
   },
   {
-    title: "Stock that never lies",
+    icon: IconSync,
+    title: "Never oversell",
     body: "A sale anywhere takes the item off everywhere else within seconds. No double-selling, no refunds, no apologies.",
   },
   {
-    title: "Margin you can see",
-    body: "Every fee schedule built in. Know what each item makes on each channel before you list it.",
+    icon: IconTag,
+    title: "Control every channel",
+    body: "Stock, price, photos, edits, returns and removals, all from Mastore and all in real time.",
   },
   {
+    icon: IconChart,
     title: "Nothing silent",
-    body: "Every update Mastore sends is on one page with a plain-English status. If a marketplace says no, you see why.",
+    body: "Every update Mastore sends has a plain-English status. If a marketplace says no, you see why and how to fix it.",
   },
 ];
+
+const STEPS = [
+  ["Connect", "Sign in to each marketplace once. Mastore imports what you already sell."],
+  ["Set shop defaults", "Postage, returns and dispatch time, asked once per shop, never per product."],
+  ["Publish", "Tick the channels, press Publish. From then on a sale anywhere updates the rest."],
+] as const;
 
 export default function Home() {
   return (
     <SiteShell>
-      {/* Hero */}
-      <section className="naval-scene relative overflow-hidden">
-        <div className="absolute inset-y-0 right-0 hidden w-24 bg-structural lg:block" aria-hidden="true" />
-        <div className="mx-auto w-full max-w-6xl px-6 py-20 sm:py-28">
-          <div className="glass-dark max-w-2xl p-8 sm:p-10">
-            <div className="eyebrow text-structural">The commerce headquarters</div>
-            <h1 className="font-display mt-4 text-6xl text-optical sm:text-7xl lg:text-8xl">
-              See the whole
-              <br />
-              market. Move first.
-            </h1>
-            <p className="mt-5 max-w-lg text-base text-bone/85 sm:text-lg">
-              One view across every channel, listing and sale. Stock and margin problems, solved before they happen.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Link
-                href="/login"
-                className="rounded-xl bg-structural px-5 py-3 text-sm font-semibold text-naval hover:bg-structural-600"
-              >
-                Enter headquarters →
-              </Link>
-              <Link
-                href="/pricing"
-                className="rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-semibold text-optical hover:bg-white/20"
-              >
-                See pricing
-              </Link>
-            </div>
-          </div>
+      {/* Hero: the board's typography lock-up. */}
+      <section className="relative mx-auto w-full max-w-6xl px-6 pt-20 pb-16 sm:pt-28">
+        <div className="pointer-events-none absolute top-28 right-6 hidden lg:block" aria-hidden="true">
+          <Mark size={220} />
         </div>
-      </section>
-
-      {/* Channels strip */}
-      <section className="border-b border-concrete bg-bone">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-8 gap-y-2 px-6 py-6 text-sm text-ink-muted">
-          <span className="eyebrow text-mineral">Channels</span>
+        <Badge tone="orange">Built for UK sellers</Badge>
+        <h1 className="t-h1 mt-6 max-w-4xl text-orange-600">
+          Manage <span className="em">everything</span>
+          <br />
+          from one place.
+        </h1>
+        <p className="mt-6 max-w-xl text-[18px] leading-7 text-ink-2">
+          List, sync and grow across <strong className="font-semibold text-ink">eBay, Amazon, TikTok Shop, Etsy</strong>{" "}
+          and <strong className="font-semibold text-ink">Depop</strong>. One catalogue, one stock count, every
+          marketplace.
+        </p>
+        <div className="mt-10 flex flex-wrap gap-3">
+          <ButtonLink href="/signup">
+            Start free for 14 days <IconArrowRight size={18} />
+          </ButtonLink>
+          <ButtonLink href="/pricing" tone="secondary">
+            See pricing <IconArrowRight size={18} />
+          </ButtonLink>
+        </div>
+        <div className="mt-12 flex flex-wrap gap-2">
           {CHANNELS.map((c) => (
-            <span key={c} className="font-medium text-naval/80">
-              {c}
-            </span>
+            <ChannelChip key={c} channel={c} label />
           ))}
         </div>
       </section>
 
       {/* Pillars */}
-      <section className="mx-auto w-full max-w-6xl px-6 py-20">
-        <div className="eyebrow text-mineral">What it does</div>
-        <h2 className="font-display mt-2 max-w-3xl text-5xl text-naval sm:text-6xl">
-          Sell everywhere. Run it from one place.
+      <section className="mx-auto w-full max-w-6xl px-6 py-16">
+        <div className="t-small font-medium text-orange-600">What it does</div>
+        <h2 className="t-h2 mt-2 max-w-3xl text-ink">
+          Sell <span className="em">everywhere.</span> Run it from one place.
         </h2>
         <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {PILLARS.map((p) => (
-            <div key={p.title} className="glass p-6">
-              <h3 className="font-display text-3xl text-naval">{p.title}</h3>
-              <p className="mt-2 text-sm text-ink-muted">{p.body}</p>
+          {PILLARS.map(({ icon: Icon, title, body }) => (
+            <div key={title} className="card p-7">
+              <span className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-orange-100 text-orange-600">
+                <Icon size={22} />
+              </span>
+              <h3 className="t-h4 mt-5 text-ink">{title}</h3>
+              <p className="mt-2 text-ink-2">{body}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* How it works */}
-      <section className="naval-scene text-bone">
-        <div className="mx-auto w-full max-w-6xl px-6 py-20">
-          <div className="eyebrow text-structural">How it works</div>
-          <ol className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
-            {[
-              ["Connect", "Sign in to each marketplace once. Mastore imports what you already sell."],
-              ["Confirm", "Tell us which items are one-offs and which have stock. Add cost prices for margin."],
-              ["Sell", "From then on a sale on any channel updates the rest. You watch it happen on the sync page."],
-            ].map(([t, b], i) => (
-              <li key={t} className="glass-dark p-6">
-                <div className="font-display text-5xl text-structural">0{i + 1}</div>
-                <h3 className="font-display mt-2 text-3xl text-optical">{t}</h3>
-                <p className="mt-2 text-sm text-bone/80">{b}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
+      <section className="mx-auto w-full max-w-6xl px-6 py-16">
+        <div className="t-small font-medium text-orange-600">How it works</div>
+        <h2 className="t-h2 mt-2 text-ink">Three steps. Then it runs itself.</h2>
+        <ol className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {STEPS.map(([t, b], i) => (
+            <li key={t} className="card p-7">
+              <div className="tnum t-h3 text-orange-600">0{i + 1}</div>
+              <h3 className="t-h4 mt-3 text-ink">{t}</h3>
+              <p className="mt-2 text-ink-2">{b}</p>
+            </li>
+          ))}
+        </ol>
       </section>
 
-      {/* CTA */}
-      <section className="mx-auto w-full max-w-6xl px-6 py-20 text-center">
-        <h2 className="font-display text-5xl text-naval sm:text-6xl">£50 a month. Fourteen days free.</h2>
-        <p className="mx-auto mt-3 max-w-xl text-sm text-ink-muted">
-          Founding cohort of ten UK sellers. Every channel, every listing, one price.
-        </p>
-        <Link
-          href="/signup"
-          className="mt-8 inline-flex rounded-xl bg-naval px-6 py-3 text-sm font-semibold text-optical hover:bg-naval-700"
-        >
-          Start the trial
-        </Link>
+      <section className="mx-auto w-full max-w-6xl px-6 pt-8">
+        <CtaBanner
+          eyebrow="£50 a month · 14 days free"
+          title={
+            <>
+              List once.
+              <br />
+              Sell <span className="font-bold italic">everywhere.</span>
+            </>
+          }
+          body="Manage all your marketplaces from one place."
+          action={
+            <ButtonLink href="/signup" tone="cream">
+              Get started <IconArrowRight size={18} />
+            </ButtonLink>
+          }
+        />
       </section>
     </SiteShell>
   );

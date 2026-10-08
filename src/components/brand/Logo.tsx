@@ -1,41 +1,40 @@
+import Image from "next/image";
+
 /**
- * The Mastore HQ lockup from the brand board: an M mark with a Structural Yellow inner stroke,
- * the condensed wordmark, and the HQ badge. Scales with `size` (the mark's height in px).
+ * The ribbon M (docs/design/source/logo-original.png, cut out of its white background) and the
+ * "Mastore" wordmark from the style guide: "Ma" in a light weight, "store" in bold italic.
  */
-export function Mark({ size = 28, tone = "naval" }: { size?: number; tone?: "naval" | "optical" }) {
-  const fill = tone === "naval" ? "#06233d" : "#ffffff";
+export function Mark({ size = 28 }: { size?: number }) {
+  // The mark is 161 × 96; `size` is its height.
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" role="img" aria-label="Mastore mark">
-      <path d="M2 30V2h6l8 12 8-12h6v28h-6V12l-8 12-8-12v18z" fill={fill} />
-      <path d="M13.5 30V19h5v11z" fill="#ffb72b" />
-    </svg>
+    <Image
+      src="/brand/mark.png"
+      alt=""
+      width={Math.round((size * 161) / 96)}
+      height={size}
+      priority
+      className="select-none"
+      draggable={false}
+      style={{ width: "auto", height: size }}
+    />
   );
 }
 
-export function Logo({
-  size = 28,
-  tone = "naval",
-  badge = true,
-}: {
-  size?: number;
-  tone?: "naval" | "optical";
-  badge?: boolean;
-}) {
-  const text = tone === "naval" ? "text-naval" : "text-optical";
+export function Wordmark({ size = 24, tone = "orange" }: { size?: number; tone?: "orange" | "cream" }) {
+  const colour = tone === "orange" ? "text-orange-600" : "text-cream";
   return (
-    <span className="inline-flex items-center gap-2">
-      <Mark size={size} tone={tone} />
-      <span className={`font-display ${text}`} style={{ fontSize: size * 1.05, lineHeight: 1 }}>
-        Mastore
-      </span>
-      {badge ? (
-        <span
-          className="rounded-md bg-structural px-1.5 font-display text-naval"
-          style={{ fontSize: size * 0.62, lineHeight: 1.5, paddingTop: 1 }}
-        >
-          HQ
-        </span>
-      ) : null}
+    <span className={`${colour} leading-none`} style={{ fontSize: size, letterSpacing: "-0.02em" }}>
+      <span style={{ fontWeight: 300 }}>Ma</span>
+      <span style={{ fontWeight: 700, fontStyle: "italic" }}>store</span>
+    </span>
+  );
+}
+
+export function Logo({ size = 24, mark = true }: { size?: number; mark?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2" role="img" aria-label="Mastore">
+      {mark ? <Mark size={Math.round(size * 0.95)} /> : null}
+      <Wordmark size={size} />
     </span>
   );
 }

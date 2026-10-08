@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { SellEverywhere } from "@/components/app/SellEverywhere";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
+import { IconChevron } from "@/components/ui/icons";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -52,7 +53,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
 
   if (!product) {
     return (
-      <p className="text-sm text-ink-muted">
+      <p className="text-sm text-ink-2">
         Product not found.{" "}
         <Link href="/app/catalogue" className="underline">
           Back to catalogue
@@ -94,15 +95,18 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
 
   return (
     <div className="mx-auto max-w-4xl">
-      <Link href="/app/catalogue" className="text-sm text-ink-muted hover:underline">
-        ← Catalogue
+      <Link
+        href="/app/catalogue"
+        className="inline-flex items-center gap-1 t-small font-medium text-ink-2 transition-colors hover:text-orange-600"
+      >
+        <IconChevron dir="left" size={16} /> Products
       </Link>
       <div className="mt-2">
         <PageHeader
           eyebrow={sku?.sku ?? ""}
           title={product.title}
           actions={
-            <ButtonLink href={`/app/catalogue/${product.id}/edit`} tone="ghost">
+            <ButtonLink href={`/app/catalogue/${product.id}/edit`} tone="tertiary">
               Edit details
             </ButtonLink>
           }
@@ -111,7 +115,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <Stat label="In stock" value={onHand} tone={onHand <= 0 ? "bad" : "default"} />
         <Stat label="Price" value={pounds(product.base_price_minor)} />
         <Stat label="Cost" value={pounds(product.cost_minor)} />
@@ -119,10 +123,10 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       </div>
 
       <Card className="mt-6">
-        <form action={setStock} className="mb-5 flex flex-wrap items-end gap-3 border-b border-concrete/60 pb-5">
+        <form action={setStock} className="mb-5 flex flex-wrap items-end gap-3 border-b border-line pb-5">
           <input type="hidden" name="productId" value={product.id} />
           <div className="flex flex-col gap-1">
-            <label className="eyebrow text-ink-muted" htmlFor="quantity">
+            <label className="t-small font-medium text-ink-2" htmlFor="quantity">
               Set stock to
             </label>
             <input
@@ -132,15 +136,15 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
               min={0}
               step={1}
               defaultValue={onHand}
-              className="w-28 rounded-xl border border-concrete bg-white/80 px-3 py-2 text-sm text-naval tnum"
+              className="field tnum w-28"
             />
           </div>
           <Button type="submit" tone="secondary" size="sm">
             Update stock everywhere
           </Button>
-          <span className="text-xs text-ink-muted">Every live listing gets the new quantity within a minute.</span>
+          <span className="t-small text-ink-2">Every live listing gets the new quantity within a minute.</span>
         </form>
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
           {[
             ["Type", product.item_type],
             ["Condition", product.condition?.replaceAll("_", " ") ?? "not set"],
@@ -148,8 +152,8 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
             ["Added", new Date(product.created_at).toLocaleDateString("en-GB")],
           ].map(([k, v]) => (
             <div key={k}>
-              <dt className="eyebrow text-ink-muted">{k}</dt>
-              <dd className="mt-1 capitalize text-naval">{v}</dd>
+              <dt className="t-small text-ink-3">{k}</dt>
+              <dd className="mt-0.5 font-medium capitalize text-ink">{v}</dd>
             </div>
           ))}
         </dl>
@@ -157,20 +161,25 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           <div className="mt-4 flex flex-wrap gap-2">
             {photos.map((p) => (
               // biome-ignore lint/performance/noImgElement: external marketplace photo URLs
-              <img key={p.position} src={p.storage_path} alt="" className="h-20 w-20 rounded-xl object-cover" />
+              <img
+                key={p.position}
+                src={p.storage_path}
+                alt=""
+                className="h-24 w-24 rounded-[12px] border border-line object-cover"
+              />
             ))}
           </div>
         ) : null}
-        <p className="mt-4 whitespace-pre-wrap text-sm text-ink-muted">{product.description}</p>
+        <p className="mt-5 whitespace-pre-wrap text-[15px] leading-6 text-ink-2">{product.description}</p>
       </Card>
 
       <RefreshWhilePending active={listings.some((x) => x.status === "pending")} />
-      <h2 className="font-display mt-10 mb-1 text-2xl text-naval">Sell on</h2>
-      <p className="mb-3 text-sm text-ink-muted">
+      <h2 className="t-h4 mt-10 mb-1 text-ink">Sell on</h2>
+      <p className="mb-4 text-ink-2">
         Mastore picks each marketplace's category and fills its details from this product. Fix anything flagged, tick
         where to sell, publish once.
       </p>
-      <Card strong className="p-0">
+      <Card className="p-0">
         <SellEverywhere
           productId={product.id}
           action={publishEverywhere}
@@ -202,12 +211,12 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
         />
       </Card>
 
-      <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Remove</h2>
+      <h2 className="t-h4 mt-10 mb-3 text-ink">Remove</h2>
       <Card>
-        <form action={removeProduct} className="flex flex-wrap items-center gap-4 text-sm">
+        <form action={removeProduct} className="flex flex-wrap items-center gap-4 text-[15px]">
           <input type="hidden" name="productId" value={product.id} />
-          <label className="flex items-center gap-2 text-ink-muted">
-            <input type="checkbox" name="confirm" className="h-4 w-4 accent-structural" />
+          <label className="flex items-center gap-2 text-ink-2">
+            <input type="checkbox" name="confirm" />
             End this item on every channel and remove it from the catalogue
           </label>
           <Button type="submit" tone="danger" size="sm">

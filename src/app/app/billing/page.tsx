@@ -45,11 +45,11 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
               : "Your trial has ended. Add a card to keep using Mastore."}
         </Notice>
       ) : null}
-      <Card strong>
+      <Card>
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm text-ink-muted">Plan</div>
-            <div className="font-display text-2xl text-naval">Mastore HQ</div>
+            <div className="text-sm text-ink-2">Plan</div>
+            <div className="t-h4 text-ink">Mastore</div>
           </div>
           <Badge tone={billing.exempt ? "ok" : (TONE[billing.status] ?? "neutral")}>
             {billing.exempt ? "Founding" : billing.status.replace("_", " ")}
@@ -57,7 +57,7 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
         </div>
         <p className="mt-4 text-sm text-ink">{describe(billing, now)}</p>
         {!configured ? (
-          <p className="mt-4 text-xs text-ink-muted">Billing is not switched on in this environment.</p>
+          <p className="mt-4 t-small text-ink-2">Billing is not switched on in this environment.</p>
         ) : null}
         <div className="mt-6 flex flex-wrap gap-3">
           {showCheckout ? (
@@ -69,14 +69,14 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           ) : null}
           {showPortal ? (
             <form action={openPortal}>
-              <Button type="submit" tone="ghost">
+              <Button type="submit" tone="tertiary">
                 Manage card, invoices and cancellation
               </Button>
             </form>
           ) : null}
         </div>
       </Card>
-      <p className="mt-6 text-xs text-ink-muted">
+      <p className="mt-6 t-small text-ink-2">
         Payments are handled by Stripe. Mastore never sees your card number. VAT invoices are available in the portal.
       </p>
     </div>

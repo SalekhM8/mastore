@@ -1,14 +1,13 @@
-import { Big_Shoulders, Inter } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 
 /**
- * Inter is the product face. Big Shoulders stands in for Couture Narrow until the
- * licensed files are in /public/fonts; the CSS font stack prefers Couture when present.
+ * Plus Jakarta Sans: the closest open match to the style guide's face (wide geometric letters, two-storey a,
+ * geometric bold italic for emphasis). See docs/design/mastore-design-system.md.
  */
-export const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-
-export const bigShoulders = Big_Shoulders({
+export const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["600", "700", "800"],
-  variable: "--font-big-shoulders",
+  weight: "variable",
+  style: ["normal", "italic"],
+  variable: "--font-jakarta",
   display: "swap",
 });

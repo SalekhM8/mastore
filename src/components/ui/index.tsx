@@ -1,19 +1,17 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { IconArrowDown, IconArrowUp, IconBox } from "./icons";
 
-/** Shared primitives. Keep them dumb: layout and tone only, no data. */
+/**
+ * Shared primitives, one per component on the style guide. Keep them dumb: layout and tone only, no data.
+ * Specs and sources: docs/design/mastore-design-system.md. The classes live in src/app/globals.css.
+ */
 
-type Tone = "primary" | "secondary" | "ghost" | "danger";
+type Tone = "primary" | "secondary" | "tertiary" | "danger" | "cream";
 
-const buttonTone: Record<Tone, string> = {
-  primary: "bg-structural text-naval hover:bg-structural-600 shadow-[0_6px_20px_-8px_rgba(255,183,43,0.8)]",
-  secondary: "bg-naval text-optical hover:bg-naval-700",
-  ghost: "bg-white/60 text-naval border border-concrete hover:bg-white",
-  danger: "bg-bad text-optical hover:opacity-90",
-};
-
-const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold tracking-tight transition-colors disabled:opacity-50";
+function buttonClass(tone: Tone, size: "sm" | "md", className: string) {
+  return `btn btn-${tone} ${size === "sm" ? "btn-sm" : ""} ${className}`;
+}
 
 export function Button({
   tone = "primary",
@@ -21,8 +19,7 @@ export function Button({
   className = "",
   ...props
 }: ComponentProps<"button"> & { tone?: Tone; size?: "sm" | "md" }) {
-  const sz = size === "sm" ? "px-3 py-1.5 text-xs" : "";
-  return <button {...props} className={`${buttonBase} ${buttonTone[tone]} ${sz} ${className}`} />;
+  return <button {...props} className={buttonClass(tone, size, className)} />;
 }
 
 export function ButtonLink({
@@ -31,20 +28,11 @@ export function ButtonLink({
   className = "",
   ...props
 }: ComponentProps<typeof Link> & { tone?: Tone; size?: "sm" | "md" }) {
-  const sz = size === "sm" ? "px-3 py-1.5 text-xs" : "";
-  return <Link {...props} className={`${buttonBase} ${buttonTone[tone]} ${sz} ${className}`} />;
+  return <Link {...props} className={buttonClass(tone, size, className)} />;
 }
 
-export function Card({
-  children,
-  className = "",
-  strong = false,
-}: {
-  children: ReactNode;
-  className?: string;
-  strong?: boolean;
-}) {
-  return <div className={`${strong ? "glass-strong" : "glass"} p-5 ${className}`}>{children}</div>;
+export function Card({ children, className = "" }: { children: ReactNode; className?: string; strong?: boolean }) {
+  return <div className={`card p-6 ${className}`}>{children}</div>;
 }
 
 export function PageHeader({
@@ -53,19 +41,29 @@ export function PageHeader({
   actions,
   description,
 }: {
-  title: string;
+  title: ReactNode;
   eyebrow?: string;
   actions?: ReactNode;
-  description?: string;
+  description?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        {eyebrow ? <div className="eyebrow text-mineral">{eyebrow}</div> : null}
-        <h1 className="font-display mt-1 text-4xl text-naval sm:text-5xl">{title}</h1>
-        {description ? <p className="mt-2 max-w-2xl text-sm text-ink-muted">{description}</p> : null}
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        {eyebrow ? <div className="t-small font-medium text-orange-600">{eyebrow}</div> : null}
+        <h1 className="t-h3 mt-1 text-ink">{title}</h1>
+        {description ? <p className="mt-2 max-w-2xl text-ink-2">{description}</p> : null}
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+    </div>
+  );
+}
+
+/** Section heading inside a page (H4 on the board). */
+export function SectionTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <h2 className="t-h4 text-ink">{children}</h2>
+      {actions}
     </div>
   );
 }
@@ -74,81 +72,241 @@ export function Stat({
   label,
   value,
   href,
+  icon,
+  change,
   tone = "default",
 }: {
   label: string;
   value: string | number;
   href?: string;
+  icon?: ReactNode;
+  /** Percentage change, shown green up or red down as on the board. */
+  change?: number;
   tone?: "default" | "warn" | "bad";
 }) {
-  const v = tone === "bad" ? "text-bad" : tone === "warn" ? "text-warn" : "text-naval";
+  const v = tone === "bad" ? "text-bad-ink" : tone === "warn" ? "text-warn-ink" : "text-ink";
   const body = (
     <>
-      <div className="eyebrow text-ink-muted">{label}</div>
-      <div className={`font-display mt-2 text-4xl ${v}`}>{value}</div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="t-small text-ink-2">{label}</div>
+        {icon ? <span className="text-orange-600">{icon}</span> : null}
+      </div>
+      <div className={`tnum mt-1 text-[32px] leading-10 font-semibold tracking-[-0.02em] ${v}`}>{value}</div>
+      {change !== undefined ? (
+        <div
+          className={`t-small mt-1 inline-flex items-center gap-1 font-medium ${change >= 0 ? "text-ok" : "text-bad-ink"}`}
+        >
+          {change >= 0 ? <IconArrowUp size={14} /> : <IconArrowDown size={14} />}
+          {change >= 0 ? "+" : ""}
+          {change}%
+        </div>
+      ) : null}
     </>
   );
   return href ? (
-    <Link href={href} className="glass block p-4 transition-transform hover:-translate-y-0.5">
+    <Link href={href} className="card lift block p-5">
       {body}
     </Link>
   ) : (
-    <div className="glass p-4">{body}</div>
+    <div className="card p-5">{body}</div>
   );
 }
 
 export function Notice({ kind = "ok", children }: { kind?: "ok" | "error" | "info"; children: ReactNode }) {
   const tone =
     kind === "error"
-      ? "border-bad/30 bg-bad/10 text-bad"
+      ? "bg-bad-tint text-bad-ink"
       : kind === "info"
-        ? "border-mineral/30 bg-mineral/10 text-mineral"
-        : "border-ok/30 bg-ok/10 text-ok";
-  return <p className={`mb-4 rounded-xl border px-4 py-3 text-sm ${tone}`}>{children}</p>;
+        ? "bg-orange-100 text-ink"
+        : "bg-ok-tint text-ok-ink";
+  const dot = kind === "error" ? "bg-bad" : kind === "info" ? "bg-orange-600" : "bg-ok";
+  return (
+    <p
+      role={kind === "error" ? "alert" : "status"}
+      className={`mb-4 flex items-start gap-3 rounded-[var(--radius-field)] px-4 py-3 text-[15px] ${tone}`}
+    >
+      <span className={`mt-2 h-2 w-2 flex-none rounded-full ${dot}`} aria-hidden="true" />
+      <span>{children}</span>
+    </p>
+  );
 }
 
+export type BadgeTone = "neutral" | "ok" | "warn" | "bad" | "orange" | "muted" | "yellow";
+
+/** The board's status pills: tinted fill, coloured dot, matching text. */
 export function Badge({
   children,
   tone = "neutral",
+  dot = true,
 }: {
   children: ReactNode;
-  tone?: "neutral" | "ok" | "warn" | "bad" | "yellow";
+  tone?: BadgeTone;
+  dot?: boolean;
 }) {
   const t = {
-    neutral: "bg-concrete/60 text-ink-muted",
-    ok: "bg-ok/10 text-ok",
-    warn: "bg-warn/10 text-warn",
-    bad: "bg-bad/10 text-bad",
-    yellow: "bg-structural/25 text-naval",
+    neutral: ["bg-sunk text-ink-2", "bg-muted-dot"],
+    muted: ["bg-sunk text-ink-3", "bg-ink-4"],
+    ok: ["bg-ok-tint text-ok-ink", "bg-ok"],
+    warn: ["bg-warn-tint text-warn-ink", "bg-warn"],
+    bad: ["bg-bad-tint text-bad-ink", "bg-bad"],
+    orange: ["bg-orange-100 text-orange-600", "bg-orange-600"],
+    yellow: ["bg-orange-100 text-orange-600", "bg-orange-600"],
   }[tone];
-  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${t}`}>{children}</span>;
+  return (
+    <span className={`tag ${t[0]}`}>
+      {dot ? <span className={`tag-dot ${t[1]}`} aria-hidden="true" /> : null}
+      {children}
+    </span>
+  );
 }
 
-export const inputClass =
-  "w-full rounded-xl border border-concrete bg-white/80 px-3 py-2 text-sm text-naval placeholder:text-concrete-600 focus:border-mineral focus:bg-white";
+const CHANNEL_GLYPH: Record<string, ReactNode> = {
+  ebay: (
+    <span className="font-bold tracking-[-0.06em]">
+      <span className="text-[#E53238]">e</span>
+      <span className="text-[#0064D2]">b</span>
+      <span className="text-[#F5AF02]">a</span>
+      <span className="text-[#86B817]">y</span>
+    </span>
+  ),
+  amazon: <span className="font-bold text-ink">a</span>,
+  tiktok: <span className="font-bold text-ink">♪</span>,
+  etsy: <span className="font-serif font-bold text-[#F1641E]">E</span>,
+  depop: <span className="font-bold text-[#FF2300]">d</span>,
+  onbuy: <span className="font-bold text-ink">O</span>,
+};
+const CHANNEL_NAME: Record<string, string> = {
+  ebay: "eBay",
+  amazon: "Amazon",
+  tiktok: "TikTok Shop",
+  etsy: "Etsy",
+  depop: "Depop",
+  onbuy: "OnBuy",
+};
 
-export const labelClass = "text-sm font-medium text-naval";
+/** A marketplace chip: the icon-only square from the product table, or the labelled chip from Tags. */
+export function ChannelChip({ channel, label = false }: { channel: string; label?: boolean }) {
+  const glyph = CHANNEL_GLYPH[channel] ?? (
+    <span className="font-bold text-ink">{channel.slice(0, 1).toUpperCase()}</span>
+  );
+  const name = CHANNEL_NAME[channel] ?? channel;
+  return label ? (
+    <span className="tag border border-line bg-surface text-ink">
+      <span aria-hidden="true">{glyph}</span>
+      {name}
+    </span>
+  ) : (
+    <span
+      title={name}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] border border-line bg-sunk text-[13px]"
+    >
+      <span aria-hidden="true">{glyph}</span>
+      <span className="sr-only">{name}</span>
+    </span>
+  );
+}
+
+export function channelName(channel: string): string {
+  return CHANNEL_NAME[channel] ?? channel;
+}
+
+export const inputClass = "field";
+
+export const labelClass = "t-small font-medium text-ink";
+
+/** Field wrapper: label above, hint or error below, as on the board. */
+export function Field({
+  label,
+  htmlFor,
+  hint,
+  error,
+  children,
+}: {
+  label: ReactNode;
+  htmlFor?: string;
+  hint?: ReactNode;
+  error?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className={`${labelClass} ${error ? "text-bad-ink" : ""} block`}>
+        {label}
+      </label>
+      {children}
+      {error ? (
+        <p className="t-small text-bad-ink">{error}</p>
+      ) : hint ? (
+        <p className="t-small text-ink-3">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
 
 export function Table({ children }: { children: ReactNode }) {
   return (
-    <div className="glass-strong overflow-x-auto p-0">
-      <table className="w-full text-sm">{children}</table>
+    <div className="frame overflow-x-auto">
+      <table className="w-full text-[15px]">{children}</table>
     </div>
   );
 }
 
 export function Th({ children, className = "" }: { children?: ReactNode; className?: string }) {
   return (
-    <th className={`eyebrow border-b border-concrete/70 px-4 py-3 text-left text-ink-muted ${className}`}>
+    <th
+      className={`border-b border-line bg-sunk px-4 py-3 text-left text-[14px] font-medium whitespace-nowrap text-ink ${className}`}
+    >
       {children}
     </th>
   );
 }
 
 export function Td({ children, className = "" }: { children?: ReactNode; className?: string }) {
-  return <td className={`border-b border-concrete/40 px-4 py-3 align-middle ${className}`}>{children}</td>;
+  return <td className={`border-b border-line/70 px-4 py-3.5 align-middle ${className}`}>{children}</td>;
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="glass p-8 text-center text-sm text-ink-muted">{children}</div>;
+/** Empty state: line icon, title, one line of help, one action. */
+export function Empty({
+  children,
+  title,
+  action,
+  icon,
+}: {
+  children?: ReactNode;
+  title?: string;
+  action?: ReactNode;
+  icon?: ReactNode;
+}) {
+  return (
+    <div className="card flex flex-col items-center px-6 py-12 text-center">
+      <span className="text-ink-3">{icon ?? <IconBox size={40} />}</span>
+      {title ? <div className="mt-4 text-[17px] font-semibold text-ink">{title}</div> : null}
+      {children ? <div className="mt-2 max-w-md text-[15px] text-ink-3">{children}</div> : null}
+      {action ? <div className="mt-5">{action}</div> : null}
+    </div>
+  );
+}
+
+/** The orange "List once. Sell everywhere." banner. */
+export function CtaBanner({
+  eyebrow,
+  title,
+  body,
+  action,
+}: {
+  eyebrow?: string;
+  title: ReactNode;
+  body?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <section className="cta-banner cta-curve px-8 py-10 sm:px-12 sm:py-12">
+      <div className="relative z-10 max-w-2xl">
+        {eyebrow ? <div className="t-small font-medium text-cream">{eyebrow}</div> : null}
+        <h2 className="t-h2 mt-2 [&_.em]:text-white">{title}</h2>
+        {body ? <p className="mt-3 text-[17px] text-cream">{body}</p> : null}
+        {action ? <div className="mt-7">{action}</div> : null}
+      </div>
+    </section>
+  );
 }

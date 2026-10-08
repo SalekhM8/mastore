@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AuthShell, authLabel, authLink } from "@/components/auth/AuthShell";
+import { AuthSent, AuthShell, authLabel, authLink, authNote } from "@/components/auth/AuthShell";
 import { Button, inputClass } from "@/components/ui";
 import { PASSWORD_MIN } from "@/lib/auth-forms";
 import { signUp } from "./actions";
@@ -11,12 +11,10 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   return (
     <AuthShell title="Create your account" error={error}>
       {sent ? (
-        <p className="mt-6 rounded-xl border border-structural/40 bg-structural/15 px-4 py-3 text-sm text-structural-200">
-          We sent a confirmation link to {sent}. Click it to finish. It is valid for one hour.
-        </p>
+        <AuthSent>We sent a confirmation link to {sent}. Click it to finish. It is valid for one hour.</AuthSent>
       ) : (
-        <form action={signUp} className="mt-6 flex flex-col gap-3">
-          <label className={authLabel} htmlFor="email">
+        <form action={signUp} className="mt-8 flex flex-col gap-2">
+          <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="email">
             Work email
           </label>
           <input
@@ -28,7 +26,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
             className={inputClass}
             placeholder="you@shop.co.uk"
           />
-          <label className={authLabel} htmlFor="password">
+          <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="password">
             Password
           </label>
           <input
@@ -40,11 +38,11 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
             autoComplete="new-password"
             className={inputClass}
           />
-          <span className="text-xs text-bone/60">At least {PASSWORD_MIN} characters. A sentence works well.</span>
-          <Button type="submit" className="mt-1">
+          <span className="t-small text-ink-3">At least {PASSWORD_MIN} characters. A sentence works well.</span>
+          <Button type="submit" className="mt-3 w-full">
             Create account
           </Button>
-          <p className="mt-2 text-xs text-bone/60">
+          <p className="mt-2 t-small text-ink-3">
             By continuing you agree to the{" "}
             <Link href="/terms" className={authLink}>
               terms
@@ -57,7 +55,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
           </p>
         </form>
       )}
-      <p className="mt-6 text-sm text-bone/70">
+      <p className={authNote}>
         Already have an account?{" "}
         <Link href="/login" className={authLink}>
           Sign in

@@ -12,7 +12,7 @@ export default async function OnboardingPage(props: PageProps<"/app/onboarding">
         description="Usually your shop name. You can change it later."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Card strong>
+      <Card>
         <form action={createWorkspace} className="flex flex-col gap-3">
           <label className={labelClass} htmlFor="name">
             Workspace name

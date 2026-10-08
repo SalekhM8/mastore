@@ -14,18 +14,18 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
         {label}
       </label>
       {control}
-      {hint ? <span className="text-xs text-ink-muted">{hint}</span> : null}
+      {hint ? <span className="t-small text-ink-2">{hint}</span> : null}
     </div>
   );
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader
-        eyebrow="Catalogue"
+        eyebrow="Products"
         title="New product"
         description="Fill this in once. Publish it to any channel from the product page."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <Card strong>
+      <Card>
         <form action={createProduct} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {field(
             "title",
