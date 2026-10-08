@@ -195,6 +195,8 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
             problems: [...p.problems],
             listing: p.listing,
             ready: p.ready,
+            priceMinor: p.priceMinor,
+            priceRule: p.priceRule,
             ...(p.unavailable ? { unavailable: p.unavailable } : {}),
           }))}
         />

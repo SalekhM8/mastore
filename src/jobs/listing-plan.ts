@@ -3,6 +3,7 @@ import { getProductForListing, type ProductForListing } from "@/db/catalogue";
 import { db, json } from "@/db/client";
 import { type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
 import type { Channel, ListingDraft } from "@/domain/channels/types";
+import { describeRule, priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 
@@ -42,6 +43,9 @@ export interface ChannelPlan {
   readonly ready: boolean;
   /** This channel cannot be planned yet (connector or account problem). */
   readonly unavailable?: string;
+  /** The price this shop will show, after its price rule. */
+  readonly priceMinor: number;
+  readonly priceRule: string;
 }
 
 const PHOTO_REQUIRED = new Set<Channel>(["ebay", "etsy", "tiktok", "depop"]);
@@ -83,6 +87,7 @@ interface AccountRow {
   id: string;
   channel: Channel;
   display_name: string;
+  account_settings: Record<string, unknown>;
 }
 
 async function planOne(
@@ -91,7 +96,10 @@ async function planOne(
   saved: ChannelChoice,
   listing: ChannelPlan["listing"],
 ): Promise<ChannelPlan> {
+  const rule = ruleFrom(a.account_settings.defaults as Record<string, unknown> | undefined);
   const base = {
+    priceMinor: priceFor(Number(p.base_price_minor), rule),
+    priceRule: describeRule(rule),
     accountId: a.id,
     channel: a.channel,
     label: CHANNEL_LABEL[a.channel],
@@ -143,7 +151,7 @@ async function planOne(
 
   const problems: string[] = [];
   if (PHOTO_REQUIRED.has(a.channel) && p.photo_urls.length === 0) problems.push("Add at least one photo.");
-  if (a.channel === "ebay" && Number(p.base_price_minor) < 99) problems.push("eBay's minimum price is 99p.");
+  if (a.channel === "ebay" && base.priceMinor < 99) problems.push("eBay's minimum price is 99p.");
   if (p.on_hand <= 0) problems.push("Add stock first.");
   if (!category) problems.push(a.channel === "amazon" ? "Pick the matching Amazon product." : "Pick a category.");
 
@@ -168,7 +176,7 @@ export async function planProduct(
   if (!product) return null;
   const sql = db();
   const accounts = await sql<AccountRow[]>`
-    select id, channel, display_name from public.channel_accounts
+    select id, channel, display_name, account_settings from public.channel_accounts
     where workspace_id = ${workspaceId} and deleted_at is null and status in ('healthy','degraded')
     order by created_at`;
   const listings = await sql<
@@ -219,7 +227,7 @@ export function draftFor(p: ProductForListing, plan: ChannelPlan): ListingDraft 
     sku: p.sku,
     title: p.title,
     description: p.description || p.title,
-    priceMinor: Number(p.base_price_minor),
+    priceMinor: plan.priceMinor,
     quantity: p.on_hand,
     condition: (p.condition ?? "used_very_good") as ListingDraft["condition"],
     photoUrls: p.photo_urls,
@@ -236,7 +244,7 @@ export async function searchCategoriesFor(
   query: string,
 ): Promise<CategoryOption[]> {
   const [a] = await db()<AccountRow[]>`
-    select id, channel, display_name from public.channel_accounts
+    select id, channel, display_name, account_settings from public.channel_accounts
     where id = ${accountId} and workspace_id = ${workspaceId} and deleted_at is null`;
   if (!a) return [];
   const connector = getConnector(a.channel);

@@ -6,13 +6,14 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createPendingListing, createProductWithSku, getProductForListing } from "@/db/catalogue";
 import { getChannelAccount } from "@/db/channel-accounts";
-import { db, json } from "@/db/client";
+import { db, db as dbClient, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import { liveListingsForSku } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } from "@/db/push-jobs";
 import type { ListingDraft } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
+import { priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { requestPushesOrRun } from "@/jobs/push";
@@ -342,15 +343,24 @@ export async function updateProduct(formData: FormData): Promise<void> {
     redirect(`${back}?notice=${encodeURIComponent("Saved. Nothing that the marketplaces show was changed.")}`);
   }
   const live = await liveListingsForSku(product.sku_id);
+  // Each shop's price rule applies to a price change, so "Amazon +15%" stays true after edits.
+  const settings = new Map(
+    (
+      await dbClient()<{ id: string; account_settings: Record<string, unknown> }[]>`
+        select id, account_settings from public.channel_accounts where workspace_id = ${workspace.id}`
+    ).map((r) => [r.id, r.account_settings]),
+  );
   const jobIds: string[] = [];
   for (const l of live) {
     if (l.external_listing_id.startsWith("pending:")) continue;
+    const rule = ruleFrom(settings.get(l.channel_account_id)?.defaults as Record<string, unknown> | undefined);
+    const perShop = changes.priceMinor !== undefined ? { ...changes, priceMinor: priceFor(priceMinor, rule) } : changes;
     jobIds.push(
       await enqueueListingUpdateJob({
         workspaceId: workspace.id,
         channelAccountId: l.channel_account_id,
         channelListingId: l.id,
-        changes,
+        changes: perShop,
         quantity: product.on_hand,
         ledgerSeq: Number(product.last_event_seq),
       }),

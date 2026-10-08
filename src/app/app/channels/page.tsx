@@ -118,11 +118,9 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                   <Td className="font-medium capitalize text-naval">{a.channel}</Td>
                   <Td>
                     {a.display_name} <span className="text-ink-muted">({a.marketplace})</span>
-                    {a.channel === "ebay" || a.channel === "etsy" ? (
-                      <a href={`/app/channels/${a.id}/settings`} className="mt-1 block text-xs text-mineral underline">
-                        Shop settings
-                      </a>
-                    ) : null}
+                    <a href={`/app/channels/${a.id}/settings`} className="mt-1 block text-xs text-mineral underline">
+                      Shop settings
+                    </a>
                   </Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>

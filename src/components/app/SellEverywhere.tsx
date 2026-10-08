@@ -24,6 +24,8 @@ export interface PlanView {
   listing: { status: string; externalId: string; error?: string } | null;
   ready: boolean;
   unavailable?: string;
+  priceMinor: number;
+  priceRule: string;
 }
 
 const input =
@@ -194,6 +196,10 @@ function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
           <div className="text-xs text-ink-muted">{p.accountName}</div>
         </div>
         <StatusPill p={p} />
+        <span className="text-xs text-ink-muted">
+          £{(p.priceMinor / 100).toFixed(2)}
+          {p.priceRule !== "Same as your product price" ? ` (${p.priceRule})` : ""}
+        </span>
         {p.listing?.status === "error" && p.listing.error ? (
           <span className="text-xs text-bad">{p.listing.error}</span>
         ) : null}

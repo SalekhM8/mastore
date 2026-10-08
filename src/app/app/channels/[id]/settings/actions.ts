@@ -6,6 +6,12 @@ import { z } from "zod";
 import { getChannelAccount, mergeAccountSettings } from "@/db/channel-accounts";
 import { requireWorkspace } from "@/lib/workspace";
 
+const Price = z.object({
+  price_adjust_type: z.enum(["none", "percent", "fixed"]),
+  price_adjust_value: z.coerce.number().min(-90).max(500).default(0),
+  price_round: z.enum(["none", "99"]),
+});
+
 const Ebay = z.object({
   ebay_shippingService: z.string().regex(/^UK_[A-Za-z0-9_]+$/),
   ebay_shippingCost: z.coerce.number().min(0).max(1000),
@@ -27,6 +33,18 @@ export async function saveShopDefaults(formData: FormData): Promise<void> {
   if (!row || row.workspace_id !== workspace.id) redirect("/app/channels?error=Account+not+found");
   const back = `/app/channels/${id}/settings`;
   const raw = Object.fromEntries(formData.entries());
+  const price = Price.safeParse(raw);
+  if (!price.success) redirect(`${back}?error=${encodeURIComponent("Check the price rule.")}`);
+  const priceDefaults = {
+    price_adjust_type: price.data.price_adjust_type,
+    // Percent as entered; fixed amounts in pence.
+    price_adjust_value: String(
+      price.data.price_adjust_type === "fixed"
+        ? Math.round(price.data.price_adjust_value * 100)
+        : price.data.price_adjust_value,
+    ),
+    price_round: price.data.price_round,
+  };
   let defaults: Record<string, string>;
   if (row.channel === "ebay") {
     const f = Ebay.safeParse(raw);
@@ -45,9 +63,11 @@ export async function saveShopDefaults(formData: FormData): Promise<void> {
     if (!f.success) redirect(`${back}?error=${encodeURIComponent("Answer all three questions.")}`);
     defaults = f.data;
   } else {
-    redirect("/app/channels");
+    defaults = {};
   }
-  await mergeAccountSettings(id, { defaults: { ...((row.account_settings.defaults as object) ?? {}), ...defaults } });
+  await mergeAccountSettings(id, {
+    defaults: { ...((row.account_settings.defaults as object) ?? {}), ...defaults, ...priceDefaults },
+  });
   revalidatePath("/app/channels");
   const next = String(formData.get("next") ?? "");
   redirect(
