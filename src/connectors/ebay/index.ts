@@ -31,6 +31,7 @@ import {
   parsePlatformNotification,
   verifyPlatformNotification,
 } from "./notifications";
+import * as returnsApi from "./returns";
 import * as taxonomy from "./taxonomy";
 import * as trading from "./trading";
 
@@ -371,6 +372,10 @@ export class EbayConnector implements ChannelConnector {
       this.cfg.webhookEndpointUrl,
       this.cfg.alertEmail,
     );
+  }
+
+  pullReturns(account: AccountContext, sinceIso: string): Promise<PushResult<NormalisedInbound[]>> {
+    return returnsApi.pullReturns(this.cfg, account.credentials.accessToken, sinceIso);
   }
 
   async suggestCategories(_account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {

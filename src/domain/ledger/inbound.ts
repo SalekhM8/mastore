@@ -74,7 +74,7 @@ export function planInbound(input: {
         externalOrderId: inbound.externalOrderId,
         externalLineId: inbound.externalLineId,
         occurredAt: inbound.occurredAt,
-        metadata: {},
+        metadata: inbound.reason ? { reason: inbound.reason } : {},
       };
     }
     case "listing_changed":

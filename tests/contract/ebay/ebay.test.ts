@@ -891,6 +891,50 @@ describe("eBay listing edits", () => {
     });
   });
 
+  it("pullReturns turns open eBay returns into return events with the buyer's reason, skipping cancelled ones", async () => {
+    const body = JSON.stringify({
+      total: 2,
+      paginationOutput: { totalPages: 1 },
+      members: [
+        {
+          returnId: "5000123",
+          orderId: "08-15264-61537",
+          state: "ITEM_DELIVERED",
+          creationInfo: {
+            item: { itemId: "237110007945", transactionId: "1000", returnQuantity: 1 },
+            reason: "ARRIVED_DAMAGED",
+            creationDate: { value: "2026-10-08T10:00:00.000Z" },
+          },
+        },
+        {
+          returnId: "5000124",
+          state: "CLOSED",
+          status: "RETURN_CANCELLED",
+          creationInfo: { item: { itemId: "1", transactionId: "2" } },
+        },
+      ],
+    });
+    const { c, calls } = connector({
+      "GET /post-order/v2/return/search": () =>
+        new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const res = await c.pullReturns(account, "2026-09-01T00:00:00.000Z");
+    expect(res).toEqual({
+      kind: "ok",
+      value: [
+        {
+          type: "return",
+          externalOrderId: "08-15264-61537",
+          externalLineId: "237110007945-1000",
+          quantity: 1,
+          occurredAt: "2026-10-08T10:00:00.000Z",
+          reason: "arrived damaged",
+        },
+      ],
+    });
+    expect(calls[0]?.headers.authorization?.startsWith("IAF ")).toBe(true);
+  });
+
   it("updateListing with nothing to change makes no call", async () => {
     const { c, calls } = connector({});
     const res = await c.updateListing(account, tradingListing, {});

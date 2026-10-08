@@ -99,6 +99,8 @@ export type NormalisedInbound =
       readonly externalLineId: string;
       readonly quantity: number;
       readonly occurredAt: string;
+      /** Returns only: the buyer's stated reason, shown to the seller. */
+      readonly reason?: string;
     }
   | {
       readonly type: "listing_changed";

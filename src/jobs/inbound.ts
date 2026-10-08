@@ -39,6 +39,16 @@ async function currentOnHand(skuId: string): Promise<number> {
   return rows[0]?.on_hand ?? 0;
 }
 
+/** Fallback when a channel reports the order id differently in returns than in sales: match the line id. */
+async function skuForLineId(workspaceId: string, accountId: string, lineId: string): Promise<string | null> {
+  const rows = await db()<{ sku_id: string }[]>`
+    select sku_id from public.ledger_events
+    where workspace_id = ${workspaceId} and source_channel_account_id = ${accountId} and kind = 'sale'
+      and metadata->>'external_line_id' = ${lineId}
+    order by seq desc limit 1`;
+  return rows[0]?.sku_id ?? null;
+}
+
 async function skuForOrderLine(workspaceId: string, saleKey: string): Promise<string | null> {
   const rows = await db()<{ sku_id: string }[]>`
     select sku_id from public.ledger_events where workspace_id = ${workspaceId} and idempotency_key = ${saleKey} limit 1`;
@@ -165,7 +175,9 @@ export async function processInbound(
           skuId = listing?.sku_id ?? null;
         } else {
           const saleKey = plan.idempotencyKey.replace(/:(cancel|return)$/, ":sale");
-          skuId = await skuForOrderLine(account.workspace_id, saleKey);
+          skuId =
+            (await skuForOrderLine(account.workspace_id, saleKey)) ??
+            (await skuForLineId(account.workspace_id, account.id, plan.externalLineId));
         }
         if (!skuId) {
           summary.unmatched++;
@@ -202,6 +214,7 @@ export async function processInbound(
             externalLineId: plan.externalLineId,
             quantity: plan.quantityDelta,
             occurredAt: plan.occurredAt,
+            reason: typeof plan.metadata.reason === "string" ? plan.metadata.reason : null,
           });
           if (fresh) {
             summary.applied++;

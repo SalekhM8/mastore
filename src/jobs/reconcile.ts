@@ -58,6 +58,13 @@ export async function pollOrdersForAccount(
   if (summary.applied > 0) {
     log.warn({ applied: summary.applied }, "order poll found sales the webhook never delivered");
   }
+  // Returns are reported apart from orders on some channels (eBay). Look back 45 days: a return can be
+  // opened weeks after the sale, and return requests are idempotent.
+  if (connector.pullReturns) {
+    const since45 = new Date(Date.now() - 45 * 86400_000).toISOString();
+    const r = await connector.pullReturns(loaded.context, since45);
+    if (r.kind === "ok" && r.value.length) await processInbound(row, r.value, "poll");
+  }
   await db()`update public.channel_accounts set account_settings = account_settings || ${json(db(), { last_orders_poll_at: startedAt })} where id = ${row.id}`;
   return { pages, events: all.length };
 }

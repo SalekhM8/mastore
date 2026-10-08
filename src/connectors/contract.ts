@@ -114,6 +114,8 @@ export interface ChannelConnector {
   /** One order by its marketplace id, for notifications that name an order without its lines. */
   pullOrder?(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>>;
   pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>>;
+  /** Buyer returns opened since a time, for channels that report them apart from orders (eBay Post-Order). */
+  pullReturns?(account: AccountContext, sinceIso: string): Promise<PushResult<readonly NormalisedInbound[]>>;
   pullListingQuantities(
     account: AccountContext,
     listings: readonly ListingRef[],
