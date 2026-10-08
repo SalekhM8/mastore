@@ -99,3 +99,60 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
     `${back}?${blocked.length ? `error=${encodeURIComponent(`${notice} Not ready: ${blocked.join(". ")}`)}` : `notice=${encodeURIComponent(notice)}`}`,
   );
 }
+
+/** Bulk: publish every ticked product/shop pair that is ready. Pairs are "productId:accountId". */
+export async function publishMany(formData: FormData): Promise<void> {
+  const { workspace } = await requireWorkspace();
+  const pairs = formData
+    .getAll("pairs")
+    .map(String)
+    .map((v) => v.split(":"))
+    .filter(
+      (x): x is [string, string] =>
+        x.length === 2 && /^[0-9a-f-]{36}$/.test(x[0] ?? "") && /^[0-9a-f-]{36}$/.test(x[1] ?? ""),
+    );
+  const byProduct = new Map<string, Set<string>>();
+  for (const [pid, aid] of pairs) byProduct.set(pid, (byProduct.get(pid) ?? new Set()).add(aid));
+  const jobIds: string[] = [];
+  let count = 0;
+  for (const [productId, accounts] of byProduct) {
+    const planned = await planProduct(workspace.id, productId);
+    if (!planned) continue;
+    for (const plan of planned.plans) {
+      if (!accounts.has(plan.accountId) || !plan.ready) continue;
+      if (plan.listing && (plan.listing.status === "active" || plan.listing.status === "pending")) continue;
+      const draft = draftFor(planned.product, plan);
+      const listingId = await createPendingListing({
+        workspaceId: workspace.id,
+        channelAccountId: plan.accountId,
+        skuId: planned.product.sku_id,
+        priceMinor: draft.priceMinor,
+        quantity: draft.quantity,
+        titleSnapshot: planned.product.title,
+      });
+      jobIds.push(
+        await enqueueListingCreateJob({
+          workspaceId: workspace.id,
+          channelAccountId: plan.accountId,
+          channelListingId: listingId,
+          draft,
+          quantity: draft.quantity,
+          ledgerSeq: Number(planned.product.last_event_seq),
+        }),
+      );
+      count++;
+    }
+  }
+  if (jobIds.length) {
+    await logActivity({
+      workspaceId: workspace.id,
+      message: `Bulk publish: ${count} listing${count === 1 ? "" : "s"} sent.`,
+    });
+    await requestPushesOrRun(jobIds);
+  }
+  const ids = [...byProduct.keys()].map((id) => `ids=${id}`).join("&");
+  revalidatePath("/app/catalogue");
+  redirect(
+    `/app/catalogue/publish?${ids}&notice=${encodeURIComponent(`Publishing ${count} listing${count === 1 ? "" : "s"}. This page updates as they go live.`)}`,
+  );
+}
