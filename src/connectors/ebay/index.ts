@@ -237,6 +237,20 @@ export class EbayConnector implements ChannelConnector {
       if (k.startsWith("aspect:")) aspects[k.slice(7)] = v;
       else hints[k] = v;
     }
+    // Shop defaults (postage, returns, dispatch, postcode) set once per account; per-listing hints win.
+    const defaults = (account.settings.defaults ?? {}) as Record<string, unknown>;
+    for (const k of [
+      "shippingService",
+      "shippingCostMinor",
+      "dispatchDays",
+      "returnsAccepted",
+      "returnsWithin",
+      "returnsPaidBy",
+      "postalCode",
+    ]) {
+      const v = defaults[`ebay_${k}`];
+      if (typeof v === "string" && v && hints[k] === undefined) hints[k] = v;
+    }
     const hasBrandAspect = Object.keys(aspects).some((k) => k.toLowerCase() === "brand");
     const res = await trading.addFixedPriceItem(this.cfg, account.credentials.accessToken, {
       sku: d.sku,

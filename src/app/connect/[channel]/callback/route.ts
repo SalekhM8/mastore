@@ -103,9 +103,11 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   }
 
   // eBay: go straight on to approving instant updates, which eBay needs a second, long-lived token for.
+  // eBay delivers notifications for whitelisted OAuth apps (granted 6 Oct 2026), so no second consent.
+  // Shops with per-shop questions go straight to them, once.
   const next =
-    channel.data === "ebay" && env().EBAY_DEV_ID
-      ? `/connect/instant?account=${accountId}`
+    channel.data === "ebay" || channel.data === "etsy"
+      ? `/app/channels/${accountId}/settings?welcome=1`
       : `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}.`)}`;
   const headers = new Headers({ Location: next });
   headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);

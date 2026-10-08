@@ -276,6 +276,8 @@ const DEFAULTS = {
   shippingService: "UK_RoyalMailSecondClassStandard",
   shippingCostMinor: "0",
   returnsWithin: "Days_30",
+  returnsAccepted: "true",
+  returnsPaidBy: "Buyer",
 };
 
 export interface NewFixedPriceItem {
@@ -327,7 +329,7 @@ ${specifics ? `<ItemSpecifics>${specifics}</ItemSpecifics>` : ""}
 ${pictures ? `<PictureDetails>${pictures}</PictureDetails>` : ""}
 ${h.postalCode ? `<PostalCode>${escapeXml(h.postalCode)}</PostalCode>` : ""}
 <Quantity>${Math.max(1, Math.floor(item.quantity))}</Quantity>
-<ReturnPolicy><ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption><ReturnsWithinOption>${escapeXml(h.returnsWithin)}</ReturnsWithinOption><ShippingCostPaidByOption>Buyer</ShippingCostPaidByOption></ReturnPolicy>
+${h.returnsAccepted === "false" ? "<ReturnPolicy><ReturnsAcceptedOption>ReturnsNotAccepted</ReturnsAcceptedOption></ReturnPolicy>" : `<ReturnPolicy><ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption><ReturnsWithinOption>${escapeXml(h.returnsWithin)}</ReturnsWithinOption><ShippingCostPaidByOption>${h.returnsPaidBy === "Seller" ? "Seller" : "Buyer"}</ShippingCostPaidByOption></ReturnPolicy>`}
 <ShippingDetails><ShippingServiceOptions><ShippingService>${escapeXml(h.shippingService)}</ShippingService><ShippingServiceCost currencyID="GBP">${money(Number(h.shippingCostMinor) || 0)}</ShippingServiceCost><ShippingServicePriority>1</ShippingServicePriority></ShippingServiceOptions><ShippingType>Flat</ShippingType></ShippingDetails>
 <Site>UK</Site>
 <SKU>${escapeXml(item.sku)}</SKU>

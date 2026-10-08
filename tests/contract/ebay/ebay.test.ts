@@ -612,6 +612,28 @@ describe("eBay listing creation", () => {
     channelHints: { ebay: { categoryId: "15709", postalCode: "E15 1AA", "aspect:Size": "UK 9" } },
   };
 
+  it("uses the shop's saved postage, dispatch and returns settings", async () => {
+    const { c, calls } = connector({ "POST /ws/api.dll": () => xml(fixture("add_fixed_price_item_ok.xml")) });
+    const shop = {
+      ...account,
+      settings: {
+        defaults: {
+          ebay_shippingService: "UK_RoyalMailTracked",
+          ebay_shippingCostMinor: "295",
+          ebay_dispatchDays: "1",
+          ebay_returnsAccepted: "false",
+        },
+      },
+    };
+    const res = await c.createListing(shop, { ...draft, channelHints: { ebay: { categoryId: "15709" } } });
+    expect(res.kind).toBe("ok");
+    const body = calls[0]?.body ?? "";
+    expect(body).toContain("<ShippingService>UK_RoyalMailTracked</ShippingService>");
+    expect(body).toContain('<ShippingServiceCost currencyID="GBP">2.95</ShippingServiceCost>');
+    expect(body).toContain("<DispatchTimeMax>1</DispatchTimeMax>");
+    expect(body).toContain("<ReturnsAcceptedOption>ReturnsNotAccepted</ReturnsAcceptedOption>");
+  });
+
   it("AddFixedPriceItem sends a GTC fixed-price UK listing and returns the ItemID as a trading-model ref", async () => {
     const { c, calls } = connector({ "POST /ws/api.dll": () => xml(fixture("add_fixed_price_item_ok.xml")) });
     const res = await c.createListing(account, draft);
