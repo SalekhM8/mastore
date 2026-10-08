@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { EtsyFields } from "@/components/app/EtsyFields";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -152,18 +153,16 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             <input id="asin" name="asin" maxLength={10} defaultValue={asin} className={inputClass} />,
             "Only needed for Amazon when there is no barcode.",
           )}
-          {field(
-            "etsy_taxonomy_id",
-            "Etsy category id",
-            <input
-              id="etsy_taxonomy_id"
-              name="etsy_taxonomy_id"
-              inputMode="numeric"
-              defaultValue={etsyTaxonomy}
-              className={inputClass}
-            />,
-            "Etsy needs a category to list.",
-          )}
+          <div className="sm:col-span-2">
+            <EtsyFields
+              initial={{
+                taxonomyId: etsyTaxonomy,
+                whoMade: typeof attrs.etsy_who_made === "string" ? attrs.etsy_who_made : "",
+                isSupply: typeof attrs.etsy_is_supply === "string" ? attrs.etsy_is_supply : "",
+                whenMade: typeof attrs.etsy_when_made === "string" ? attrs.etsy_when_made : "",
+              }}
+            />
+          </div>
           {field(
             "tiktok_category_id",
             "TikTok Shop category id",

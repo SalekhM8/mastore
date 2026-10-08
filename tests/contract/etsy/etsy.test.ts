@@ -279,7 +279,7 @@ describe("Etsy listing creation and edits", () => {
     condition: "used_very_good",
     photoUrls: ["https://cdn.example.com/tee.jpg"],
     brand: "Mastore",
-    attributes: { etsy_taxonomy_id: "1207" },
+    attributes: { etsy_taxonomy_id: "1207", etsy_who_made: "someone_else" },
   };
 
   it("creates a draft with the shop's delivery profile and return policy, sets the SKU, uploads photos, activates", async () => {
@@ -341,6 +341,14 @@ describe("Etsy listing creation and edits", () => {
     expect(form.get("when_made")).toBe("2020_2026");
     expect(form.get("who_made")).toBe("i_did");
     expect(form.get("is_supply")).toBe("true");
+  });
+
+  it("refuses to guess who made the item", async () => {
+    const { c, calls } = connector({});
+    const res = await c.createListing(account, { ...draft, attributes: { etsy_taxonomy_id: "1207" } });
+    expect(res.kind).toBe("terminal");
+    if (res.kind === "terminal") expect(res.code).toBe("etsy.needs_who_made");
+    expect(calls.length).toBe(0);
   });
 
   it("refuses without a category, and explains a shop with no delivery profile", async () => {

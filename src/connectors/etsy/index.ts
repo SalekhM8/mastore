@@ -169,6 +169,13 @@ export class EtsyConnector implements ChannelConnector {
     }
     const d = parsed.data;
     const hints = { ...(d.attributes ?? {}), ...(d.channelHints?.etsy ?? {}) };
+    // An explicit Etsy hint, in any of its spellings, wins over the product's stored attribute.
+    const pick = (...keys: string[]): string | undefined => {
+      const etsy = d.channelHints?.etsy ?? {};
+      for (const k of keys) if (etsy[k]) return etsy[k];
+      for (const k of keys) if (d.attributes?.[k]) return d.attributes[k];
+      return undefined;
+    };
     const taxonomyId = Number(hints.etsyTaxonomyId ?? hints.etsy_taxonomy_id ?? hints.taxonomyId ?? "");
     if (!Number.isInteger(taxonomyId) || taxonomyId <= 0) {
       return {
@@ -178,18 +185,22 @@ export class EtsyConnector implements ChannelConnector {
           "Etsy needs a category for this product. Add the Etsy category id on the product, then publish again.",
       };
     }
-    const whenMadeRaw = hints.etsyWhenMade ?? hints.etsy_when_made ?? hints.whenMade;
+    const whenMadeRaw = pick("etsyWhenMade", "etsy_when_made", "whenMade");
     const whenMade = (WHEN_MADE as readonly string[]).includes(whenMadeRaw ?? "")
       ? (whenMadeRaw as listings.WhenMade)
       : d.condition === "new"
         ? "2020_2026"
         : "before_2007";
-    const whoMadeRaw = hints.etsyWhoMade ?? hints.etsy_who_made ?? hints.whoMade;
-    const whoMade: listings.WhoMade =
-      whoMadeRaw === "i_did" || whoMadeRaw === "collective" || whoMadeRaw === "someone_else"
-        ? whoMadeRaw
-        : "someone_else";
-    const isSupply = (hints.etsyIsSupply ?? hints.etsy_is_supply ?? "") === "true";
+    const whoMadeRaw = pick("etsyWhoMade", "etsy_who_made", "whoMade");
+    if (whoMadeRaw !== "i_did" && whoMadeRaw !== "collective" && whoMadeRaw !== "someone_else") {
+      return {
+        kind: "terminal",
+        code: "etsy.needs_who_made",
+        messageForSeller: "Etsy needs to know who made this item. Choose it under Etsy in Edit details.",
+      };
+    }
+    const whoMade: listings.WhoMade = whoMadeRaw;
+    const isSupply = pick("etsyIsSupply", "etsy_is_supply") === "true";
     const res = await listings.createListing(this.cfg, account.credentials.accessToken, account.externalAccountId, {
       sku: d.sku,
       title: d.title,

@@ -1,3 +1,4 @@
+import { EtsyFields } from "@/components/app/EtsyFields";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { requireWorkspace } from "@/lib/workspace";
@@ -122,18 +123,9 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             <input id="asin" name="asin" maxLength={10} className={inputClass} placeholder="B08N5WRWNW" />,
             "Only needed for Amazon when there is no barcode.",
           )}
-          {field(
-            "etsy_taxonomy_id",
-            "Etsy category id",
-            <input
-              id="etsy_taxonomy_id"
-              name="etsy_taxonomy_id"
-              inputMode="numeric"
-              className={inputClass}
-              placeholder="e.g. 1207"
-            />,
-            "Etsy needs a category to list. Find the id in Etsy's category list.",
-          )}
+          <div className="sm:col-span-2">
+            <EtsyFields />
+          </div>
           {field(
             "tiktok_category_id",
             "TikTok Shop category id",

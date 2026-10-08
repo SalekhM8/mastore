@@ -18,6 +18,28 @@ import { enrichProductFromChannels } from "@/jobs/enrich";
 import { requestPushesOrRun } from "@/jobs/push";
 import { requireWorkspace } from "@/lib/workspace";
 
+const ETSY_WHEN_MADE = [
+  "made_to_order",
+  "2020_2026",
+  "2010_2019",
+  "2007_2009",
+  "before_2007",
+  "2000_2006",
+  "1990s",
+  "1980s",
+  "1970s",
+  "1960s",
+  "1950s",
+  "1940s",
+  "1930s",
+  "1920s",
+  "1910s",
+  "1900s",
+  "1800s",
+  "1700s",
+  "before_1700",
+] as const;
+
 const ProductForm = z.object({
   title: z.string().trim().min(1).max(80),
   description: z.string().trim().min(1).max(20000),
@@ -39,6 +61,9 @@ const ProductForm = z.object({
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
+  etsy_who_made: z.enum(["", "i_did", "collective", "someone_else"]).optional(),
+  etsy_is_supply: z.enum(["", "true", "false"]).optional(),
+  etsy_when_made: z.enum(["", ...ETSY_WHEN_MADE]).optional(),
   tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
   depop_department: z.string().trim().max(40).optional(),
   depop_product_type: z.string().trim().max(60).optional(),
@@ -74,6 +99,9 @@ export async function createProduct(formData: FormData): Promise<void> {
     attributes: {
       ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
       ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
+      ...(f.etsy_who_made ? { etsy_who_made: f.etsy_who_made } : {}),
+      ...(f.etsy_is_supply ? { etsy_is_supply: f.etsy_is_supply } : {}),
+      ...(f.etsy_when_made ? { etsy_when_made: f.etsy_when_made } : {}),
       ...(f.tiktok_category_id ? { tiktok_category_id: f.tiktok_category_id } : {}),
       ...(f.depop_department ? { depop_department: f.depop_department } : {}),
       ...(f.depop_product_type ? { depop_product_type: f.depop_product_type } : {}),
@@ -124,6 +152,20 @@ export async function publishToChannel(formData: FormData): Promise<void> {
       `${back}?error=${encodeURIComponent(`${CHANNEL_LABEL[account.channel]} needs at least one photo. Add a photo in Edit details, then publish.`)}`,
     );
   }
+  if (account.channel === "etsy") {
+    const a = product.attributes;
+    const missing = [
+      !a.etsy_taxonomy_id ? "category" : null,
+      !a.etsy_who_made ? "who made it" : null,
+      !a.etsy_is_supply ? "whether it is a finished product or a supply" : null,
+      !a.etsy_when_made ? "when it was made" : null,
+    ].filter(Boolean);
+    if (missing.length) {
+      redirect(
+        `${back}?error=${encodeURIComponent(`Etsy needs: ${missing.join(", ")}. Add them under Etsy in Edit details, then publish.`)}`,
+      );
+    }
+  }
   const asin = typeof product.attributes.asin === "string" ? product.attributes.asin.trim() : "";
   const draft: ListingDraft = {
     sku: product.sku,
@@ -138,9 +180,12 @@ export async function publishToChannel(formData: FormData): Promise<void> {
     attributes: {
       ...(product.barcode ? { barcode: product.barcode } : {}),
       ...(asin ? { asin } : {}),
-      ...(typeof product.attributes.etsy_taxonomy_id === "string" && product.attributes.etsy_taxonomy_id
-        ? { etsy_taxonomy_id: product.attributes.etsy_taxonomy_id }
-        : {}),
+      ...Object.fromEntries(
+        ["etsy_taxonomy_id", "etsy_who_made", "etsy_is_supply", "etsy_when_made"].flatMap((k) => {
+          const v = product.attributes[k];
+          return typeof v === "string" && v ? [[k, v]] : [];
+        }),
+      ),
       ...(typeof product.attributes.tiktok_category_id === "string" && product.attributes.tiktok_category_id
         ? { tiktok_category_id: product.attributes.tiktok_category_id }
         : {}),
@@ -234,6 +279,9 @@ const EditForm = z.object({
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
   etsy_taxonomy_id: z.union([z.literal(""), z.coerce.number().int().positive()]).optional(),
+  etsy_who_made: z.enum(["", "i_did", "collective", "someone_else"]).optional(),
+  etsy_is_supply: z.enum(["", "true", "false"]).optional(),
+  etsy_when_made: z.enum(["", ...ETSY_WHEN_MADE]).optional(),
   tiktok_category_id: z.string().trim().max(30).regex(/^\d*$/).optional(),
   depop_department: z.string().trim().max(40).optional(),
   depop_product_type: z.string().trim().max(60).optional(),
@@ -263,7 +311,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, tiktok_category_id: f.tiktok_category_id || null, depop_department: f.depop_department || null, depop_product_type: f.depop_product_type || null })}
+            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, etsy_who_made: f.etsy_who_made || null, etsy_is_supply: f.etsy_is_supply || null, etsy_when_made: f.etsy_when_made || null, tiktok_category_id: f.tiktok_category_id || null, depop_department: f.depop_department || null, depop_product_type: f.depop_product_type || null })}
             where id = ${f.productId} and workspace_id = ${workspace.id}`;
   await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;
