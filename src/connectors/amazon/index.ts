@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   ChannelCapabilities,
   CredentialBundle,
@@ -10,7 +11,14 @@ import type {
   RemoteListingRef,
   WorkspaceId,
 } from "@/domain/channels/types";
-import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import type {
+  AccountContext,
+  CategoryOption,
+  ChannelConnector,
+  ListingRef,
+  RawWebhookRequest,
+  WebhookVerification,
+} from "../contract";
 import * as auth from "./auth";
 import * as catalog from "./catalog";
 import { type AmazonConfig, UK_MARKETPLACE_ID } from "./config";
@@ -82,6 +90,35 @@ export class AmazonConnector implements ChannelConnector {
   readonly channel = "amazon" as const;
 
   constructor(private readonly cfg: AmazonConfig) {}
+
+  /**
+   * On Amazon the "category" is the catalogue product the offer attaches to (its ASIN). Barcode
+   * first, which is exact; otherwise a keyword search on the title for the seller to confirm.
+   */
+  async suggestCategories(account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
+    const r = await catalog.searchCatalog(this.cfg, account.credentials.accessToken, {
+      ...(product.barcode ? { barcode: product.barcode } : {}),
+      keywords: [product.brand, product.title].filter(Boolean).join(" "),
+    });
+    if (r.kind !== "ok") return r;
+    return { kind: "ok", value: r.value.map((m) => ({ id: m.asin, name: `${m.title ?? m.asin} (${m.asin})` })) };
+  }
+
+  async searchCategories(account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
+    const q = query.trim();
+    const asin = /^[A-Z0-9]{10}$/.test(q.toUpperCase()) && !/^\d{10}$/.test(q) ? q.toUpperCase() : null;
+    const r = asin
+      ? await catalog
+          .findCatalogItem(this.cfg, account.credentials.accessToken, asin, "ASIN")
+          .then((x) => (x.kind === "ok" ? { kind: "ok" as const, value: x.value ? [x.value] : [] } : x))
+      : await catalog.searchCatalog(
+          this.cfg,
+          account.credentials.accessToken,
+          /^\d{8,14}$/.test(q) ? { barcode: q } : { keywords: q },
+        );
+    if (r.kind !== "ok") return r;
+    return { kind: "ok", value: r.value.map((m) => ({ id: m.asin, name: `${m.title ?? m.asin} (${m.asin})` })) };
+  }
 
   capabilities(): ChannelCapabilities {
     return { multiQuantity: true, webhooks: true, createListings: true, priceUpdates: true, auth: "oauth" };

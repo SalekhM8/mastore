@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
+import { SellEverywhere } from "@/components/app/SellEverywhere";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
 import { enrichProductFromChannels } from "@/jobs/enrich";
+import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { publishToChannel, removeProduct, setStock } from "../actions";
+import { publishEverywhere } from "../publish-actions";
 
 function pounds(minor: number | string | null | undefined): string {
   if (minor === null || minor === undefined) return "unknown";
@@ -61,6 +64,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   // the page is sent. The page re-renders on its own when the activity feed records the import.
   const productId = product.id;
   after(() => enrichProductFromChannels(workspace.id, productId).catch(() => undefined));
+  const planned = await planProduct(workspace.id, productId);
   const skus = (product.skus ?? []) as Array<{
     id: string;
     sku: string;
@@ -161,68 +165,39 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       </Card>
 
       <RefreshWhilePending active={listings.some((x) => x.status === "pending")} />
-      <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Channels</h2>
+      <h2 className="font-display mt-10 mb-1 text-2xl text-naval">Sell on</h2>
+      <p className="mb-3 text-sm text-ink-muted">
+        Mastore picks each marketplace's category and fills its details from this product. Fix anything flagged, tick
+        where to sell, publish once.
+      </p>
       <Card strong className="p-0">
-        <ul className="divide-y divide-concrete/50 text-sm">
-          {accounts?.map((a) => {
-            const l = listings.find((x) => x.channel_account_id === a.id);
-            const err = l?.last_error as { message?: string } | null;
-            const canPublish = !listedOn.has(a.id) || l?.status === "error" || l?.status === "ended";
-            return (
-              <li key={a.id} className="flex flex-wrap items-center gap-4 px-5 py-3">
-                <div className="w-40">
-                  <div className="font-medium capitalize text-naval">{a.channel}</div>
-                  <div className="text-xs text-ink-muted">{a.display_name}</div>
-                </div>
-                <div className="flex-1">
-                  {l ? (
-                    <>
-                      <Badge
-                        tone={
-                          l.status === "active"
-                            ? "ok"
-                            : l.status === "error"
-                              ? "bad"
-                              : l.status === "pending"
-                                ? "yellow"
-                                : "neutral"
-                        }
-                      >
-                        {LISTING_LABEL[l.status] ?? l.status}
-                      </Badge>
-                      {l.status === "active" && !l.external_listing_id.startsWith("pending:") ? (
-                        <span className="ml-2 font-mono text-xs text-ink-muted">#{l.external_listing_id}</span>
-                      ) : null}
-                      {l.status === "error" && err?.message ? (
-                        <div className="mt-1 text-xs text-bad">{err.message}</div>
-                      ) : null}
-                    </>
-                  ) : (
-                    <span className="text-ink-muted">Not listed</span>
-                  )}
-                </div>
-                {canPublish ? (
-                  <form action={publishToChannel}>
-                    <input type="hidden" name="productId" value={product.id} />
-                    <input type="hidden" name="accountId" value={a.id} />
-                    <Button type="submit" size="sm">
-                      {l?.status === "error" || l?.status === "ended" ? "Publish again" : "Publish"}
-                    </Button>
-                  </form>
-                ) : null}
-              </li>
-            );
-          })}
-          {(accounts?.length ?? 0) === 0 ? (
-            <li className="px-5 py-4 text-ink-muted">
-              No channels connected.{" "}
-              <Link href="/app/channels" className="text-mineral underline">
-                Connect one
-              </Link>
-              .
-            </li>
-          ) : null}
-        </ul>
+        <SellEverywhere
+          productId={product.id}
+          action={publishEverywhere}
+          plans={(planned?.plans ?? []).map((p) => ({
+            accountId: p.accountId,
+            label: p.label,
+            accountName: p.accountName,
+            categoryLabel: p.categoryLabel,
+            category: p.category,
+            suggestions: [...p.suggestions].slice(0, 8),
+            canSearch: p.canSearch,
+            requirements: p.requirements.map((r) => ({
+              name: r.name,
+              ...(r.label ? { label: r.label } : {}),
+              required: r.required,
+              ...(r.selectionOnly ? { selectionOnly: true } : {}),
+              ...(r.values ? { values: [...r.values].slice(0, r.selectionOnly ? 400 : 300) } : {}),
+              ...(r.valueLabels ? { valueLabels: [...r.valueLabels] } : {}),
+            })),
+            values: { ...p.values },
+            missing: p.missing.map((m) => m.name),
+            problems: [...p.problems],
+            listing: p.listing,
+            ready: p.ready,
+            ...(p.unavailable ? { unavailable: p.unavailable } : {}),
+          }))}
+        />
       </Card>
 
       <h2 className="font-display mt-10 mb-3 text-2xl text-naval">Remove</h2>

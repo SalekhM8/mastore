@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Requirement, SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   ChannelCapabilities,
   CredentialBundle,
@@ -10,12 +11,20 @@ import type {
   RemoteListingRef,
   WorkspaceId,
 } from "@/domain/channels/types";
-import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import type {
+  AccountContext,
+  CategoryOption,
+  ChannelConnector,
+  ListingRef,
+  RawWebhookRequest,
+  WebhookVerification,
+} from "../contract";
 import * as auth from "./auth";
 import { type EtsyConfig, MARKETPLACE } from "./config";
 import { apiUrl, exchange, headers } from "./http";
 import * as listings from "./listings";
 import * as orders from "./orders";
+import * as taxonomy from "./taxonomy";
 import { verify } from "./webhooks";
 
 export type { EtsyConfig } from "./config";
@@ -78,6 +87,56 @@ function idOf(listing: ListingRef): string {
  */
 export class EtsyConnector implements ChannelConnector {
   readonly channel = "etsy" as const;
+
+  suggestCategories(_account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
+    return taxonomy.match(this.cfg, [product.title, product.material].filter(Boolean).join(" "));
+  }
+
+  searchCategories(_account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
+    return taxonomy.match(this.cfg, query, 20);
+  }
+
+  /** Etsy's own questions. Shop defaults come from the account settings set once at connect. */
+  listingQuestions(account: AccountContext): Requirement[] {
+    const d = (account.settings.defaults ?? {}) as Record<string, string | undefined>;
+    return [
+      {
+        name: "etsy_who_made",
+        label: "Who made it?",
+        required: true,
+        selectionOnly: true,
+        values: ["i_did", "collective", "someone_else"],
+        valueLabels: ["I did", "A member of my shop", "Another company or person"],
+        ...(d.etsy_who_made ? { defaultValue: d.etsy_who_made } : {}),
+      },
+      {
+        name: "etsy_is_supply",
+        label: "What is it?",
+        required: true,
+        selectionOnly: true,
+        values: ["false", "true"],
+        valueLabels: ["A finished product", "A supply or tool to make things"],
+        ...(d.etsy_is_supply ? { defaultValue: d.etsy_is_supply } : {}),
+      },
+      {
+        name: "etsy_when_made",
+        label: "When was it made?",
+        required: true,
+        selectionOnly: true,
+        values: [...WHEN_MADE],
+        valueLabels: WHEN_MADE.map((w) =>
+          w === "made_to_order"
+            ? "Made to order"
+            : w === "before_1700"
+              ? "Before 1700"
+              : w === "before_2007"
+                ? "Before 2007"
+                : w.replace("_", " to "),
+        ),
+        ...(d.etsy_when_made ? { defaultValue: d.etsy_when_made } : {}),
+      },
+    ];
+  }
 
   constructor(private readonly cfg: EtsyConfig) {}
 

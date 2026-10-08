@@ -608,8 +608,8 @@ describe("eBay listing creation", () => {
     condition: "used_very_good",
     photoUrls: ["https://example.com/p1.jpg"],
     brand: "Nike",
-    attributes: { Size: "UK 9" },
-    channelHints: { ebay: { categoryId: "15709", postalCode: "E15 1AA" } },
+    attributes: { barcode: "5012345678900" },
+    channelHints: { ebay: { categoryId: "15709", postalCode: "E15 1AA", "aspect:Size": "UK 9" } },
   };
 
   it("AddFixedPriceItem sends a GTC fixed-price UK listing and returns the ItemID as a trading-model ref", async () => {
@@ -634,10 +634,12 @@ describe("eBay listing creation", () => {
       "<PictureURL>https://example.com/p1.jpg</PictureURL>",
       "<Name>Brand</Name><Value>Nike</Value>",
       "<Name>Size</Name><Value>UK 9</Value>",
+
       "<ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption>",
       "<ShippingService>UK_RoyalMailSecondClassStandard</ShippingService>",
     ])
       expect(req.body).toContain(s);
+    expect(req.body).not.toContain("barcode");
   });
 
   it("surfaces eBay's own message when the listing is rejected", async () => {

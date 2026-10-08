@@ -56,6 +56,9 @@ const ProductForm = z.object({
     "for_parts",
   ]),
   brand: z.string().trim().max(65).optional(),
+  colour: z.string().trim().max(40).optional(),
+  size: z.string().trim().max(40).optional(),
+  material: z.string().trim().max(60).optional(),
   cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
   sku: z.string().trim().max(80).optional(),
   barcode: z.string().trim().max(20).optional(),
@@ -97,6 +100,9 @@ export async function createProduct(formData: FormData): Promise<void> {
     sku,
     condition: f.condition,
     attributes: {
+      ...(f.colour ? { colour: f.colour } : {}),
+      ...(f.size ? { size: f.size } : {}),
+      ...(f.material ? { material: f.material } : {}),
       ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
       ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
       ...(f.etsy_who_made ? { etsy_who_made: f.etsy_who_made } : {}),
@@ -275,6 +281,9 @@ const EditForm = z.object({
     "for_parts",
   ]),
   brand: z.string().trim().max(65).optional(),
+  colour: z.string().trim().max(40).optional(),
+  size: z.string().trim().max(40).optional(),
+  material: z.string().trim().max(60).optional(),
   cost: z.union([z.literal(""), z.coerce.number().min(0)]).optional(),
   barcode: z.string().trim().max(20).optional(),
   asin: z.string().trim().max(10).optional(),
@@ -311,7 +320,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
             condition = ${f.condition}, brand = ${f.brand ?? null},
             cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { asin: f.asin ? f.asin.toUpperCase() : null, etsy_taxonomy_id: f.etsy_taxonomy_id ? String(f.etsy_taxonomy_id) : null, etsy_who_made: f.etsy_who_made || null, etsy_is_supply: f.etsy_is_supply || null, etsy_when_made: f.etsy_when_made || null, tiktok_category_id: f.tiktok_category_id || null, depop_department: f.depop_department || null, depop_product_type: f.depop_product_type || null })}
+            attributes = attributes || ${json(sql, { colour: f.colour || null, size: f.size || null, material: f.material || null })}
             where id = ${f.productId} and workspace_id = ${workspace.id}`;
   await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
   await sql`delete from public.product_photos where product_id = ${f.productId}`;

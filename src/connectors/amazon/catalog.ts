@@ -65,3 +65,46 @@ export async function findCatalogItem(
     },
   };
 }
+
+/** Up to ten catalogue products for a barcode or for keywords, for the seller to confirm the match. */
+export async function searchCatalog(
+  cfg: AmazonConfig,
+  token: string,
+  query: { barcode?: string; keywords?: string },
+): Promise<PushResult<CatalogMatch[]>> {
+  const q = new URLSearchParams({
+    marketplaceIds: UK_MARKETPLACE_ID,
+    includedData: "summaries,productTypes",
+    pageSize: "10",
+  });
+  const type = query.barcode ? identifierTypeFor(query.barcode) : null;
+  if (query.barcode && type) {
+    q.set("identifiers", query.barcode.replace(/[\s-]/g, ""));
+    q.set("identifiersType", type);
+  } else if (query.keywords?.trim()) {
+    q.set("keywords", query.keywords.trim().slice(0, 200));
+  } else {
+    return { kind: "ok", value: [] };
+  }
+  const res = await exchange(cfg, apiUrl(cfg, `/catalog/2022-04-01/items?${q}`), {
+    method: "GET",
+    headers: apiHeaders(token),
+  });
+  if (res.kind !== "ok") return res;
+  const x = res.value;
+  if (x.status < 200 || x.status >= 300) return classify(x, "catalogue search");
+  const parsed = CatalogSearchResults.safeParse(x.json);
+  if (!parsed.success) return { kind: "ok", value: [] };
+  return {
+    kind: "ok",
+    value: parsed.data.items.map((item) => {
+      const pt = item.productTypes.find((p) => p.marketplaceId === UK_MARKETPLACE_ID) ?? item.productTypes[0];
+      const summary = item.summaries.find((s) => s.marketplaceId === UK_MARKETPLACE_ID) ?? item.summaries[0];
+      return {
+        asin: item.asin,
+        productType: pt?.productType ?? "PRODUCT",
+        ...(summary?.itemName ? { title: summary.itemName } : {}),
+      };
+    }),
+  };
+}

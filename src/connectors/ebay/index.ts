@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Requirement, SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   ChannelCapabilities,
   CredentialBundle,
@@ -10,7 +11,14 @@ import type {
   RemoteListingRef,
   WorkspaceId,
 } from "@/domain/channels/types";
-import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import type {
+  AccountContext,
+  CategoryOption,
+  ChannelConnector,
+  ListingRef,
+  RawWebhookRequest,
+  WebhookVerification,
+} from "../contract";
 import * as auth from "./auth";
 import { type EbayConfig, UK_MARKETPLACE_ID } from "./config";
 import * as fulfillment from "./fulfillment";
@@ -23,6 +31,7 @@ import {
   parsePlatformNotification,
   verifyPlatformNotification,
 } from "./notifications";
+import * as taxonomy from "./taxonomy";
 import * as trading from "./trading";
 
 export type { EbayConfig } from "./config";
@@ -219,6 +228,16 @@ export class EbayConnector implements ChannelConnector {
       };
     }
     const d = parsed.data;
+    // Item specifics come only from "aspect:<Name>" hints, which the listing planner fills for this
+    // category. Other product attributes (barcodes, other channels' fields) never become specifics.
+    const ebayHints = d.channelHints?.ebay ?? {};
+    const aspects: Record<string, string> = {};
+    const hints: Record<string, string> = {};
+    for (const [k, v] of Object.entries(ebayHints)) {
+      if (k.startsWith("aspect:")) aspects[k.slice(7)] = v;
+      else hints[k] = v;
+    }
+    const hasBrandAspect = Object.keys(aspects).some((k) => k.toLowerCase() === "brand");
     const res = await trading.addFixedPriceItem(this.cfg, account.credentials.accessToken, {
       sku: d.sku,
       title: d.title,
@@ -227,9 +246,9 @@ export class EbayConnector implements ChannelConnector {
       quantity: d.quantity,
       condition: d.condition,
       photoUrls: d.photoUrls,
-      ...(d.brand ? { brand: d.brand } : {}),
-      ...(d.attributes ? { attributes: d.attributes } : {}),
-      ...(d.channelHints?.ebay ? { hints: d.channelHints.ebay } : {}),
+      ...(d.brand && !hasBrandAspect ? { brand: d.brand } : {}),
+      attributes: aspects,
+      hints,
     });
     if (res.kind !== "ok") return res;
     return {
@@ -338,6 +357,18 @@ export class EbayConnector implements ChannelConnector {
       this.cfg.webhookEndpointUrl,
       this.cfg.alertEmail,
     );
+  }
+
+  async suggestCategories(_account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
+    return taxonomy.suggest(this.cfg, [product.title, product.brand].filter(Boolean).join(" "));
+  }
+
+  async searchCategories(_account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
+    return taxonomy.suggest(this.cfg, query);
+  }
+
+  async categoryRequirements(_account: AccountContext, categoryId: string): Promise<PushResult<Requirement[]>> {
+    return taxonomy.requirements(this.cfg, categoryId);
   }
 
   getRemoteListing(account: AccountContext, externalListingId: string): Promise<PushResult<RemoteListing>> {

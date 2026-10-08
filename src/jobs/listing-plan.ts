@@ -1,0 +1,248 @@
+import type { CategoryOption } from "@/connectors/contract";
+import { getProductForListing, type ProductForListing } from "@/db/catalogue";
+import { db, json } from "@/db/client";
+import { type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
+import type { Channel, ListingDraft } from "@/domain/channels/types";
+import { CHANNEL_LABEL, getConnector } from "./connectors";
+import { loadFreshAccount } from "./credentials";
+
+/**
+ * "Describe once, sell everywhere." For one product and every connected shop: the category
+ * (suggested, or the seller's choice), each required detail filled from the shared product fields,
+ * what is still missing, and whether it is ready to publish. Suggestions are stored on the product
+ * so opening the page again does not call the marketplaces again.
+ */
+
+/** Saved per product, per channel account, under products.attributes.channels[accountId]. */
+export interface ChannelChoice {
+  category_id?: string;
+  category_name?: string;
+  suggestions?: CategoryOption[];
+  /** The title the suggestions were made for; a new title gets new suggestions. */
+  suggested_for?: string;
+  values?: Record<string, string>;
+}
+
+export interface ChannelPlan {
+  readonly accountId: string;
+  readonly channel: Channel;
+  readonly label: string;
+  readonly accountName: string;
+  /** "Category", or "Amazon product" where the choice is a catalogue item. */
+  readonly categoryLabel: string;
+  readonly category: CategoryOption | null;
+  readonly suggestions: readonly CategoryOption[];
+  readonly canSearch: boolean;
+  readonly requirements: readonly Requirement[];
+  readonly values: Readonly<Record<string, string>>;
+  readonly missing: readonly Requirement[];
+  /** Things the seller must fix on the product itself (photo, price), in plain words. */
+  readonly problems: readonly string[];
+  readonly listing: { status: string; externalId: string; error?: string } | null;
+  readonly ready: boolean;
+  /** This channel cannot be planned yet (connector or account problem). */
+  readonly unavailable?: string;
+}
+
+const PHOTO_REQUIRED = new Set<Channel>(["ebay", "etsy", "tiktok", "depop"]);
+const SUPPORTS_PLANNING = new Set<Channel>(["ebay", "etsy", "amazon"]);
+
+export function sharedDetails(p: ProductForListing): SharedDetails {
+  const a = p.attributes as Record<string, unknown>;
+  const s = (k: string) => (typeof a[k] === "string" && (a[k] as string).trim() ? (a[k] as string).trim() : undefined);
+  return {
+    title: p.title,
+    ...(p.description ? { description: p.description } : {}),
+    ...(p.brand ? { brand: p.brand } : {}),
+    ...(s("colour") ? { colour: s("colour") as string } : {}),
+    ...(s("size") ? { size: s("size") as string } : {}),
+    ...(s("material") ? { material: s("material") as string } : {}),
+    ...(p.barcode ? { barcode: p.barcode } : {}),
+    ...(p.condition ? { condition: p.condition } : {}),
+  };
+}
+
+function choices(p: ProductForListing): Record<string, ChannelChoice> {
+  const c = (p.attributes as Record<string, unknown>).channels;
+  return c && typeof c === "object" ? (c as Record<string, ChannelChoice>) : {};
+}
+
+export async function saveChoice(productId: string, accountId: string, choice: ChannelChoice): Promise<void> {
+  const sql = db();
+  await sql`
+    update public.products
+    set attributes = jsonb_set(
+      jsonb_set(attributes, '{channels}', coalesce(attributes->'channels', '{}'::jsonb), true),
+      ${["channels", accountId]}::text[],
+      coalesce(attributes->'channels'->${accountId}, '{}'::jsonb) || ${json(sql, choice)},
+      true)
+    where id = ${productId}`;
+}
+
+interface AccountRow {
+  id: string;
+  channel: Channel;
+  display_name: string;
+}
+
+async function planOne(
+  p: ProductForListing,
+  a: AccountRow,
+  saved: ChannelChoice,
+  listing: ChannelPlan["listing"],
+): Promise<ChannelPlan> {
+  const base = {
+    accountId: a.id,
+    channel: a.channel,
+    label: CHANNEL_LABEL[a.channel],
+    accountName: a.display_name,
+    categoryLabel: a.channel === "amazon" ? "Amazon product" : "Category",
+    listing,
+  };
+  const empty = {
+    category: null,
+    suggestions: [],
+    canSearch: false,
+    requirements: [],
+    values: {},
+    missing: [],
+    problems: [],
+  };
+  const connector = getConnector(a.channel);
+  if (!connector || !SUPPORTS_PLANNING.has(a.channel)) {
+    return {
+      ...base,
+      ...empty,
+      ready: false,
+      unavailable: `${CHANNEL_LABEL[a.channel]} publishing from Mastore is coming next.`,
+    };
+  }
+  const loaded = await loadFreshAccount(a.channel, a.id);
+  if (!loaded.ok) return { ...base, ...empty, ready: false, unavailable: "Reconnect this account to publish." };
+  const shared = sharedDetails(p);
+
+  let suggestions = saved.suggested_for === p.title ? (saved.suggestions ?? []) : [];
+  if (saved.suggested_for !== p.title && connector.suggestCategories) {
+    const r = await connector.suggestCategories(loaded.context, shared);
+    if (r.kind === "ok") {
+      suggestions = [...r.value];
+      await saveChoice(p.id, a.id, { suggestions, suggested_for: p.title });
+    }
+  }
+  const category: CategoryOption | null = saved.category_id
+    ? { id: saved.category_id, name: saved.category_name ?? saved.category_id }
+    : (suggestions[0] ?? null);
+
+  const reqs: Requirement[] = [];
+  if (category && connector.categoryRequirements) {
+    const r = await connector.categoryRequirements(loaded.context, category.id);
+    if (r.kind === "ok") reqs.push(...r.value);
+  }
+  if (connector.listingQuestions) reqs.push(...connector.listingQuestions(loaded.context));
+  const resolved = resolveAll(reqs, shared, saved.values ?? {});
+
+  const problems: string[] = [];
+  if (PHOTO_REQUIRED.has(a.channel) && p.photo_urls.length === 0) problems.push("Add at least one photo.");
+  if (a.channel === "ebay" && Number(p.base_price_minor) < 99) problems.push("eBay's minimum price is 99p.");
+  if (p.on_hand <= 0) problems.push("Add stock first.");
+  if (!category) problems.push(a.channel === "amazon" ? "Pick the matching Amazon product." : "Pick a category.");
+
+  return {
+    ...base,
+    category,
+    suggestions,
+    canSearch: Boolean(connector.searchCategories),
+    requirements: reqs,
+    values: resolved.values,
+    missing: resolved.missing,
+    problems,
+    ready: problems.length === 0 && resolved.missing.length === 0,
+  };
+}
+
+export async function planProduct(
+  workspaceId: string,
+  productId: string,
+): Promise<{ product: ProductForListing; plans: ChannelPlan[] } | null> {
+  const product = await getProductForListing(workspaceId, productId);
+  if (!product) return null;
+  const sql = db();
+  const accounts = await sql<AccountRow[]>`
+    select id, channel, display_name from public.channel_accounts
+    where workspace_id = ${workspaceId} and deleted_at is null and status in ('healthy','degraded')
+    order by created_at`;
+  const listings = await sql<
+    {
+      channel_account_id: string;
+      status: string;
+      external_listing_id: string;
+      last_error: { message?: string } | null;
+    }[]
+  >`
+    select channel_account_id, status, external_listing_id, last_error from public.channel_listings where sku_id = ${product.sku_id}`;
+  const saved = choices(product);
+  const plans = await Promise.all(
+    accounts.map((a) => {
+      const l = listings.find((x) => x.channel_account_id === a.id);
+      return planOne(
+        product,
+        a,
+        saved[a.id] ?? {},
+        l
+          ? {
+              status: l.status,
+              externalId: l.external_listing_id,
+              ...(l.last_error?.message ? { error: l.last_error.message } : {}),
+            }
+          : null,
+      );
+    }),
+  );
+  return { product, plans };
+}
+
+/** The draft one channel receives: shared fields plus only that channel's own hints. */
+export function draftFor(p: ProductForListing, plan: ChannelPlan): ListingDraft {
+  const shared = sharedDetails(p);
+  const hints: Record<string, string> = {};
+  if (plan.channel === "ebay" && plan.category) {
+    hints.categoryId = plan.category.id;
+    for (const [k, v] of Object.entries(plan.values)) hints[`aspect:${k}`] = v;
+  }
+  if (plan.channel === "etsy" && plan.category) {
+    hints.etsy_taxonomy_id = plan.category.id;
+    for (const k of ["etsy_who_made", "etsy_is_supply", "etsy_when_made"])
+      if (plan.values[k]) hints[k] = plan.values[k] as string;
+  }
+  if (plan.channel === "amazon" && plan.category) hints.asin = plan.category.id;
+  return {
+    sku: p.sku,
+    title: p.title,
+    description: p.description || p.title,
+    priceMinor: Number(p.base_price_minor),
+    quantity: p.on_hand,
+    condition: (p.condition ?? "used_very_good") as ListingDraft["condition"],
+    photoUrls: p.photo_urls,
+    ...(shared.brand ? { brand: shared.brand } : {}),
+    attributes: { ...(shared.barcode ? { barcode: shared.barcode } : {}) },
+    channelHints: { [plan.channel]: hints },
+  };
+}
+
+/** The seller's "change category" search for one connected account. */
+export async function searchCategoriesFor(
+  workspaceId: string,
+  accountId: string,
+  query: string,
+): Promise<CategoryOption[]> {
+  const [a] = await db()<AccountRow[]>`
+    select id, channel, display_name from public.channel_accounts
+    where id = ${accountId} and workspace_id = ${workspaceId} and deleted_at is null`;
+  if (!a) return [];
+  const connector = getConnector(a.channel);
+  if (!connector?.searchCategories) return [];
+  const loaded = await loadFreshAccount(a.channel, a.id);
+  if (!loaded.ok) return [];
+  const r = await connector.searchCategories(loaded.context, query);
+  return r.kind === "ok" ? [...r.value] : [];
+}

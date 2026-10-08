@@ -1,4 +1,3 @@
-import { EtsyFields } from "@/components/app/EtsyFields";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { requireWorkspace } from "@/lib/workspace";
@@ -118,47 +117,20 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
             "Amazon matches its catalogue by barcode. Optional elsewhere.",
           )}
           {field(
-            "asin",
-            "Amazon ASIN",
-            <input id="asin" name="asin" maxLength={10} className={inputClass} placeholder="B08N5WRWNW" />,
-            "Only needed for Amazon when there is no barcode.",
-          )}
-          <div className="sm:col-span-2">
-            <EtsyFields />
-          </div>
-          {field(
-            "tiktok_category_id",
-            "TikTok Shop category id",
-            <input
-              id="tiktok_category_id"
-              name="tiktok_category_id"
-              inputMode="numeric"
-              className={inputClass}
-              placeholder="e.g. 601226"
-            />,
-            "TikTok Shop needs a leaf category to list.",
+            "colour",
+            "Colour",
+            <input id="colour" name="colour" maxLength={40} className={inputClass} placeholder="White" />,
           )}
           {field(
-            "depop_department",
-            "Depop department",
-            <select id="depop_department" name="depop_department" className={inputClass} defaultValue="">
-              <option value="">Not set</option>
-              <option value="menswear">Menswear</option>
-              <option value="womenswear">Womenswear</option>
-              <option value="kidswear">Kidswear</option>
-              <option value="everything-else">Everything else</option>
-            </select>,
+            "size",
+            "Size",
+            <input id="size" name="size" maxLength={40} className={inputClass} placeholder="M, UK 9, 30x40cm" />,
           )}
           {field(
-            "depop_product_type",
-            "Depop product type",
-            <input
-              id="depop_product_type"
-              name="depop_product_type"
-              className={inputClass}
-              placeholder="e.g. tshirts"
-            />,
-            "Depop's product type id, such as tshirts, jeans or trainers.",
+            "material",
+            "Material",
+            <input id="material" name="material" maxLength={60} className={inputClass} placeholder="Bone china" />,
+            "Colour, size and material fill every marketplace's details. Leave blank if they do not apply.",
           )}
           {field(
             "cost",

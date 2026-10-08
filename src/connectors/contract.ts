@@ -1,3 +1,4 @@
+import type { Requirement, SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   Channel,
   ChannelCapabilities,
@@ -10,6 +11,12 @@ import type {
   RemoteListingRef,
   WorkspaceId,
 } from "@/domain/channels/types";
+
+/** A marketplace category, with its full path for display. */
+export interface CategoryOption {
+  readonly id: string;
+  readonly name: string;
+}
 
 /** The credentials and identity a connector needs for one call. Never persisted by the connector. */
 export interface AccountContext {
@@ -84,6 +91,16 @@ export interface ChannelConnector {
     account: AccountContext,
     listing: ListingRef,
   ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>>;
+  /**
+   * Categories for a product, best first. Channels with a suggestion service use it; others match
+   * the text against their category tree. `searchCategories` backs the seller's "change" picker.
+   */
+  suggestCategories?(account: AccountContext, product: SharedDetails): Promise<PushResult<readonly CategoryOption[]>>;
+  searchCategories?(account: AccountContext, query: string): Promise<PushResult<readonly CategoryOption[]>>;
+  /** What a category requires beyond the shared product fields (eBay item specifics and the like). */
+  categoryRequirements?(account: AccountContext, categoryId: string): Promise<PushResult<readonly Requirement[]>>;
+  /** Channel questions that do not depend on the category (Etsy: who made it, when). */
+  listingQuestions?(account: AccountContext): readonly Requirement[];
   /** One live listing by its marketplace id, to import a listing the channel just announced. */
   getRemoteListing?(account: AccountContext, externalListingId: string): Promise<PushResult<RemoteListing>>;
   /** Description, photos, brand and barcode of one listing, to complete a product imported from it. */

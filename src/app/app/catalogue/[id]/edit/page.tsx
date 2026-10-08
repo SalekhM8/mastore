@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { EtsyFields } from "@/components/app/EtsyFields";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -33,6 +32,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
     );
   }
   const attrs = (product.attributes ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
   const asin = typeof attrs.asin === "string" ? attrs.asin : "";
   const etsyTaxonomy = typeof attrs.etsy_taxonomy_id === "string" ? attrs.etsy_taxonomy_id : "";
   const tiktokCategory = typeof attrs.tiktok_category_id === "string" ? attrs.tiktok_category_id : "";
@@ -148,54 +148,41 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             "Amazon matches its catalogue by barcode.",
           )}
           {field(
-            "asin",
-            "Amazon ASIN",
-            <input id="asin" name="asin" maxLength={10} defaultValue={asin} className={inputClass} />,
-            "Only needed for Amazon when there is no barcode.",
-          )}
-          <div className="sm:col-span-2">
-            <EtsyFields
-              initial={{
-                taxonomyId: etsyTaxonomy,
-                whoMade: typeof attrs.etsy_who_made === "string" ? attrs.etsy_who_made : "",
-                isSupply: typeof attrs.etsy_is_supply === "string" ? attrs.etsy_is_supply : "",
-                whenMade: typeof attrs.etsy_when_made === "string" ? attrs.etsy_when_made : "",
-              }}
-            />
-          </div>
-          {field(
-            "tiktok_category_id",
-            "TikTok Shop category id",
+            "colour",
+            "Colour",
             <input
-              id="tiktok_category_id"
-              name="tiktok_category_id"
-              inputMode="numeric"
-              defaultValue={tiktokCategory}
+              id="colour"
+              name="colour"
+              maxLength={40}
+              defaultValue={str(attrs.colour)}
               className={inputClass}
+              placeholder="White"
             />,
-            "TikTok Shop needs a leaf category to list.",
           )}
           {field(
-            "depop_department",
-            "Depop department",
-            <select id="depop_department" name="depop_department" className={inputClass} defaultValue={depopDepartment}>
-              <option value="">Not set</option>
-              <option value="menswear">Menswear</option>
-              <option value="womenswear">Womenswear</option>
-              <option value="kidswear">Kidswear</option>
-              <option value="everything-else">Everything else</option>
-            </select>,
-          )}
-          {field(
-            "depop_product_type",
-            "Depop product type",
+            "size",
+            "Size",
             <input
-              id="depop_product_type"
-              name="depop_product_type"
-              defaultValue={depopProductType}
+              id="size"
+              name="size"
+              maxLength={40}
+              defaultValue={str(attrs.size)}
               className={inputClass}
+              placeholder="M, UK 9, 30x40cm"
             />,
-            "Depop's product type id, such as tshirts, jeans or trainers.",
+          )}
+          {field(
+            "material",
+            "Material",
+            <input
+              id="material"
+              name="material"
+              maxLength={60}
+              defaultValue={str(attrs.material)}
+              className={inputClass}
+              placeholder="Bone china"
+            />,
+            "Colour, size and material fill every marketplace's details. Leave blank if they do not apply.",
           )}
           {field(
             "cost",
