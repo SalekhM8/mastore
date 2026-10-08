@@ -106,7 +106,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   // eBay delivers notifications for whitelisted OAuth apps (granted 6 Oct 2026), so no second consent.
   // Shops with per-shop questions go straight to them, once.
   const next =
-    channel.data === "ebay" || channel.data === "etsy"
+    channel.data === "ebay" || channel.data === "etsy" || channel.data === "tiktok"
       ? `/app/channels/${accountId}/settings?welcome=1`
       : `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}.`)}`;
   const headers = new Headers({ Location: next });

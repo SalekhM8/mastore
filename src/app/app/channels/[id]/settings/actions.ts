@@ -19,6 +19,8 @@ const Ebay = z.object({
   ebay_returns: z.enum(["none", "14_Buyer", "30_Buyer", "30_Seller", "60_Seller"]),
   ebay_postalCode: z.string().trim().max(10).optional(),
 });
+const TikTok = z.object({ tiktok_weight_kg: z.coerce.number().positive().max(100) });
+
 const Etsy = z.object({
   etsy_who_made: z.enum(["i_did", "collective", "someone_else"]),
   etsy_is_supply: z.enum(["false", "true"]),
@@ -62,6 +64,11 @@ export async function saveShopDefaults(formData: FormData): Promise<void> {
     const f = Etsy.safeParse(raw);
     if (!f.success) redirect(`${back}?error=${encodeURIComponent("Answer all three questions.")}`);
     defaults = f.data;
+  } else if (row.channel === "tiktok") {
+    const f = TikTok.safeParse(raw);
+    if (!f.success)
+      redirect(`${back}?error=${encodeURIComponent("Enter a parcel weight in kilograms, for example 0.5.")}`);
+    defaults = { tiktok_weight_kg: String(f.data.tiktok_weight_kg) };
   } else {
     defaults = {};
   }

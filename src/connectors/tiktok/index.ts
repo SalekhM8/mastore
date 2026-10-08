@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Requirement, SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   ChannelCapabilities,
   CredentialBundle,
@@ -10,11 +11,19 @@ import type {
   RemoteListingRef,
   WorkspaceId,
 } from "@/domain/channels/types";
-import type { AccountContext, ChannelConnector, ListingRef, RawWebhookRequest, WebhookVerification } from "../contract";
+import type {
+  AccountContext,
+  CategoryOption,
+  ChannelConnector,
+  ListingRef,
+  RawWebhookRequest,
+  WebhookVerification,
+} from "../contract";
 import * as auth from "./auth";
 import type { TikTokConfig } from "./config";
 import * as orders from "./orders";
 import * as products from "./products";
+import * as taxonomy from "./taxonomy";
 import { parseInbound, verify } from "./webhooks";
 
 export type { TikTokConfig } from "./config";
@@ -76,6 +85,38 @@ export class TikTokConnector implements ChannelConnector {
   readonly channel = "tiktok" as const;
 
   constructor(private readonly cfg: TikTokConfig) {}
+
+  async suggestCategories(account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
+    const shop = shopOf(account);
+    if (!shop) return { kind: "auth_revoked", message: "This TikTok Shop account has no shop on record." };
+    return taxonomy.recommend(this.cfg, shop, product.title, product.description);
+  }
+
+  async searchCategories(account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
+    const shop = shopOf(account);
+    if (!shop) return { kind: "auth_revoked", message: "This TikTok Shop account has no shop on record." };
+    return taxonomy.search(this.cfg, shop, query);
+  }
+
+  async categoryRequirements(account: AccountContext, categoryId: string): Promise<PushResult<Requirement[]>> {
+    const shop = shopOf(account);
+    if (!shop) return { kind: "auth_revoked", message: "This TikTok Shop account has no shop on record." };
+    const r = await taxonomy.attributes(this.cfg, shop, categoryId);
+    return r.kind === "ok" ? { kind: "ok", value: taxonomy.toRequirements(r.value) } : r;
+  }
+
+  /** TikTok requires a parcel weight on every product; the shop default fills it. */
+  listingQuestions(account: AccountContext): Requirement[] {
+    const d = (account.settings.defaults ?? {}) as Record<string, string | undefined>;
+    return [
+      {
+        name: "tiktok_weight_kg",
+        label: "Parcel weight (kg)",
+        required: true,
+        ...(d.tiktok_weight_kg ? { defaultValue: d.tiktok_weight_kg } : {}),
+      },
+    ];
+  }
 
   capabilities(): ChannelCapabilities {
     return { multiQuantity: true, webhooks: true, createListings: true, priceUpdates: true, auth: "oauth" };
@@ -216,7 +257,17 @@ export class TikTokConnector implements ChannelConnector {
       if (up.kind !== "ok") return up;
       imageUris.push(up.value);
     }
+    // Attributes the planner chose arrive as "attr:<name>"; TikTok wants ids, so map against the category.
+    const chosen: Record<string, string> = {};
+    for (const [k, v] of Object.entries(d.channelHints?.tiktok ?? {}))
+      if (k.startsWith("attr:")) chosen[k.slice(5)] = v;
+    let productAttributes: ReturnType<typeof taxonomy.productAttributes> = [];
+    if (Object.keys(chosen).length) {
+      const attrs = await taxonomy.attributes(this.cfg, shop, categoryId);
+      if (attrs.kind === "ok") productAttributes = taxonomy.productAttributes(attrs.value, chosen);
+    }
     const created = await products.createProduct(this.cfg, shop, {
+      productAttributes,
       sku: d.sku,
       title: d.title,
       description: d.description,

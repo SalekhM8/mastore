@@ -280,6 +280,7 @@ export interface ProductDraft {
   readonly warehouseId: string;
   readonly preOwned: boolean;
   readonly weightKg: number;
+  readonly productAttributes?: readonly { id: string; values: readonly ({ id: string } | { name: string })[] }[];
 }
 
 export async function createProduct(
@@ -304,6 +305,7 @@ export async function createProduct(
     package_weight: { value: draft.weightKg.toFixed(2), unit: "KILOGRAM" },
     is_cod_allowed: false,
     is_pre_owned: draft.preOwned,
+    ...(draft.productAttributes?.length ? { product_attributes: draft.productAttributes } : {}),
   };
   const res = await call(cfg, {
     method: "POST",

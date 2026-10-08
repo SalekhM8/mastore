@@ -613,3 +613,29 @@ describe("TikTok Shop misc", () => {
     expect((await other.c.healthCheck({ ...account, externalAccountId: "nope" })).ok).toBe(false);
   });
 });
+
+describe("TikTok Shop listing planning", () => {
+  it("maps chosen attribute values to TikTok ids, and custom values by name when allowed", async () => {
+    const { productAttributes, toRequirements } = await import("@/connectors/tiktok/taxonomy");
+    const attrs = [
+      {
+        id: "100",
+        name: "Material",
+        is_required: true,
+        is_customizable: false,
+        values: [{ id: "1", name: "Ceramic" }],
+      },
+      { id: "200", name: "Style", is_required: false, is_customizable: true, values: [] },
+      { id: "300", name: "Pattern", is_required: true, is_customizable: false, values: [{ id: "9", name: "Floral" }] },
+    ];
+    expect(toRequirements(attrs).map((r) => [r.name, r.required, r.selectionOnly])).toEqual([
+      ["Material", true, true],
+      ["Style", false, false],
+      ["Pattern", true, true],
+    ]);
+    expect(productAttributes(attrs, { Material: "ceramic", Style: "Retro", Pattern: "Striped" })).toEqual([
+      { id: "100", values: [{ id: "1" }] },
+      { id: "200", values: [{ name: "Retro" }] },
+    ]);
+  });
+});

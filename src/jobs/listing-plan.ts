@@ -49,7 +49,7 @@ export interface ChannelPlan {
 }
 
 const PHOTO_REQUIRED = new Set<Channel>(["ebay", "etsy", "tiktok", "depop"]);
-const SUPPORTS_PLANNING = new Set<Channel>(["ebay", "etsy", "amazon"]);
+const SUPPORTS_PLANNING = new Set<Channel>(["ebay", "etsy", "amazon", "tiktok"]);
 
 export function sharedDetails(p: ProductForListing): SharedDetails {
   const a = p.attributes as Record<string, unknown>;
@@ -223,6 +223,13 @@ export function draftFor(p: ProductForListing, plan: ChannelPlan): ListingDraft 
       if (plan.values[k]) hints[k] = plan.values[k] as string;
   }
   if (plan.channel === "amazon" && plan.category) hints.asin = plan.category.id;
+  if (plan.channel === "tiktok" && plan.category) {
+    hints.tiktok_category_id = plan.category.id;
+    for (const [k, v] of Object.entries(plan.values)) {
+      if (k === "tiktok_weight_kg") hints.tiktok_weight_kg = v;
+      else hints[`attr:${k}`] = v;
+    }
+  }
   return {
     sku: p.sku,
     title: p.title,
