@@ -23,7 +23,9 @@ function iso(epochSeconds: number | null | undefined, fallback: number): string 
 export function receiptToInbound(r: ReceiptT): NormalisedInbound[] {
   const cancelled = r.status === "canceled";
   if (!cancelled && !r.is_paid) return [];
-  return r.transactions.map((t) => {
+  // Fully refunded after dispatch: the sale stands and a return waits for the seller's decision.
+  const returned = /fully refunded/i.test(r.status) && r.is_shipped === true;
+  const lines = r.transactions.map((t) => {
     if (cancelled) {
       return {
         type: "cancellation" as const,
@@ -44,6 +46,18 @@ export function receiptToInbound(r: ReceiptT): NormalisedInbound[] {
       occurredAt: iso(t.paid_timestamp ?? t.created_timestamp, r.created_timestamp),
     };
   });
+  if (!returned) return lines;
+  return [
+    ...lines,
+    ...r.transactions.map((t) => ({
+      type: "return" as const,
+      externalOrderId: String(r.receipt_id),
+      externalLineId: String(t.transaction_id),
+      quantity: t.quantity,
+      occurredAt: iso(r.updated_timestamp, r.created_timestamp),
+      reason: "refunded on Etsy",
+    })),
+  ];
 }
 
 /** Receipts modified since a point in time, one page per call. Cursor is the offset. */

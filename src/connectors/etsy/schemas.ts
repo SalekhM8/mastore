@@ -105,6 +105,7 @@ export const Transaction = z.object({
 export const Receipt = z.object({
   receipt_id: z.number().int(),
   status: z.string(),
+  is_shipped: z.boolean().optional(),
   is_paid: z.boolean().optional(),
   created_timestamp: z.number().int(),
   updated_timestamp: z.number().int().optional(),

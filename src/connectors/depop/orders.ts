@@ -40,6 +40,17 @@ export function orderToInbound(order: OrderT): NormalisedInbound[] {
       unitPrice: { amountMinor: toMinor(line.sold_price ?? line.original_price), currency: "GBP" },
       occurredAt: order.created_at,
     });
+    // A refund after the sale: the item may come back. Mastore asks the seller before restocking.
+    if (order.status === "REFUNDED") {
+      out.push({
+        type: "return",
+        externalOrderId: order.purchase_id,
+        externalLineId: String(line.purchase_item_id),
+        quantity: 1,
+        occurredAt: order.refund_summary?.refund_date ?? order.created_at,
+        reason: "refunded on Depop",
+      });
+    }
   }
   return out;
 }
