@@ -22,6 +22,27 @@ interface WorkspaceRow {
 }
 
 /**
+ * The user's first workspace, or null only when the lookup succeeded and found none.
+ *
+ * A failed lookup is never "no workspace": on 9 Oct a request right after sign-in got a 401 from
+ * PostgREST (a stale session cookie raced the fresh one) and the seller was sent to onboarding with
+ * a workspace already in place. A failure is retried once, then thrown to the error page.
+ */
+export async function firstWorkspace(): Promise<WorkspaceRow | null> {
+  const supabase = await supabaseServer();
+  const query = () =>
+    supabase
+      .from("workspaces")
+      .select("id, name, slug, billing_status, stripe_subscription_id, trial_ends_at, feature_flags, settings")
+      .order("created_at")
+      .limit(1);
+  let { data, error } = await query();
+  if (error) ({ data, error } = await query());
+  if (error) throw new Error(`Workspace lookup failed (${error.code ?? "unknown"})`);
+  return (data?.[0] as WorkspaceRow | undefined) ?? null;
+}
+
+/**
  * The signed-in user and their first workspace. Redirects to sign-in or onboarding when
  * either is missing. Every page under /app starts here.
  *
@@ -31,13 +52,7 @@ interface WorkspaceRow {
 export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<WorkspaceContext> {
   const user = await currentUser();
   if (!user) redirect("/login");
-  const supabase = await supabaseServer();
-  const { data } = await supabase
-    .from("workspaces")
-    .select("id, name, slug, billing_status, stripe_subscription_id, trial_ends_at, feature_flags, settings")
-    .order("created_at")
-    .limit(1);
-  const row = data?.[0] as WorkspaceRow | undefined;
+  const row = await firstWorkspace();
   if (!row) redirect("/app/onboarding");
   const billing: BillingState = {
     status: row.billing_status,

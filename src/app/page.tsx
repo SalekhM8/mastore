@@ -1,6 +1,6 @@
 import { Mark } from "@/components/brand/Logo";
 import { SiteShell } from "@/components/marketing/Site";
-import { Badge, ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
+import { ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
 import { IconArrowRight, IconBox, IconChart, IconSync, IconTag } from "@/components/ui/icons";
 
 const CHANNELS = ["ebay", "amazon", "tiktok", "etsy", "depop"] as const;
@@ -42,8 +42,7 @@ export default function Home() {
         <div className="pointer-events-none absolute top-28 right-6 hidden lg:block" aria-hidden="true">
           <Mark size={220} />
         </div>
-        <Badge tone="orange">Built for UK sellers</Badge>
-        <h1 className="t-h1 mt-6 max-w-4xl text-orange-600">
+        <h1 className="t-h1 max-w-4xl text-orange-600">
           Manage <span className="em">everything</span>
           <br />
           from one place.

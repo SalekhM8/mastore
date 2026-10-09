@@ -5,12 +5,12 @@ import Image from "next/image";
  * "Mastore" wordmark from the style guide: "Ma" in a light weight, "store" in bold italic.
  */
 export function Mark({ size = 28 }: { size?: number }) {
-  // The mark is 161 × 96; `size` is its height.
+  // The mark is 1066 × 633 (full resolution, so it stays sharp at hero size); `size` is its height.
   return (
     <Image
       src="/brand/mark.png"
       alt=""
-      width={Math.round((size * 161) / 96)}
+      width={Math.round((size * 1066) / 633)}
       height={size}
       priority
       className="select-none"

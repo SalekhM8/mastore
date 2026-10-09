@@ -1,7 +1,11 @@
+import { redirect } from "next/navigation";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { firstWorkspace } from "@/lib/workspace";
 import { createWorkspace } from "./actions";
 
 export default async function OnboardingPage(props: PageProps<"/app/onboarding">) {
+  // A seller who already has a workspace never names another one here.
+  if (await firstWorkspace()) redirect("/app");
   const sp = await props.searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;
   return (
