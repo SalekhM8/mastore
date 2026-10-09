@@ -44,10 +44,6 @@ export function SiteFooter() {
       <div className="mx-auto flex w-full max-w-6xl flex-wrap items-start justify-between gap-6 px-6 py-10">
         <div className="max-w-md">
           <Logo size={22} />
-          <p className="mt-3 t-small text-ink-3">
-            Salekh Ventures Ltd, company 16500570, registered in England and Wales at 66 Gladstone Road, Sparkbrook,
-            Birmingham B11 1LW.
-          </p>
         </div>
         <nav className="flex flex-wrap gap-6 t-small font-medium text-ink-2">
           {[

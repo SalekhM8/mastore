@@ -35,7 +35,6 @@ export function AuthShell({ title, error, children }: { title: string; error?: s
               ))}
             </ul>
           </div>
-          <p className="relative z-10 t-small text-cream">Made in Birmingham for UK sellers.</p>
         </div>
       </section>
 

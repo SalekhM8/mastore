@@ -5,7 +5,6 @@ export const metadata = { title: "Contact" };
 export default function ContactPage() {
   return (
     <Prose eyebrow="Contact" title="Talk to us">
-      <p>Mastore HQ is built and run by Salekh Ventures Ltd in the United Kingdom.</p>
       <ul>
         <li>
           Email: <a href="mailto:hello@mastorehq.com">hello@mastorehq.com</a>
