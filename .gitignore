@@ -45,3 +45,8 @@ next-env.d.ts
 
 # local dev TLS
 /certificates
+
+# end-to-end runs
+/test-results
+/playwright-report
+/tests/e2e/.auth
