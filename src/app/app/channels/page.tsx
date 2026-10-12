@@ -1,3 +1,4 @@
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
 
@@ -60,6 +61,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         title="Marketplaces"
         description="Every marketplace account Mastore speaks to. Nothing is pushed to a marketplace until you turn its sync on."
       />
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 

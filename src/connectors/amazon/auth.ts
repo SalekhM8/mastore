@@ -154,6 +154,15 @@ export async function ukListingsProbe(cfg: AmazonConfig, token: string, sellerId
   });
   if (res.kind !== "ok") return res;
   const x = res.value;
-  if (x.status < 200 || x.status >= 300) return classify(x, "account check");
+  if (x.status < 200 || x.status >= 300) {
+    const f = classify(x, "account check");
+    // Amazon's own words, for diagnosis. The error body never carries the token.
+    const detail = `HTTP ${x.status}, request ${x.headers.get("x-amzn-requestid") ?? "?"}: ${x.text.slice(0, 400)}`;
+    return f.kind === "terminal"
+      ? { ...f, code: `${f.code} | ${detail}` }
+      : f.kind === "auth_revoked" || f.kind === "retryable"
+        ? { ...f, message: `${f.message} [${detail}]` }
+        : f;
+  }
   return { kind: "ok", value: undefined };
 }
