@@ -151,7 +151,15 @@ export async function getSellerIdentity(
     };
   }
   const uk = parsed.data.payload.find((p) => p.marketplace.id === UK_MARKETPLACE_ID);
-  if (!uk?.participation.isParticipating) {
+  if (uk && !uk.participation.isParticipating) {
+    return {
+      kind: "terminal",
+      code: "amazon.identity.uk_inactive",
+      messageForSeller:
+        "Amazon says this account is not active on amazon.co.uk right now. Clear the critical actions in Seller Central (account health, deposit method), then connect again.",
+    };
+  }
+  if (!uk) {
     return {
       kind: "terminal",
       code: "amazon.identity.not_uk",

@@ -9,7 +9,7 @@ import {
   upsertConnectedAccount,
 } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
-import { CHANNELS } from "@/domain/channels/types";
+import { CHANNELS, type PushResult } from "@/domain/channels/types";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
 import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
@@ -20,6 +20,17 @@ import { requireWorkspace } from "@/lib/workspace";
 
 function fail(message: string): never {
   redirect(`/app/channels?error=${encodeURIComponent(message)}`);
+}
+
+/** The channel's own reason, when it gave one the seller can act on, after our sentence. */
+function withReason(message: string, result: Exclude<PushResult<unknown>, { kind: "ok" }>): string {
+  const reason =
+    result.kind === "terminal"
+      ? result.messageForSeller
+      : result.kind === "rate_limited"
+        ? "The marketplace is busy. Wait a minute and try again."
+        : result.message;
+  return `${message} ${reason}`;
 }
 
 /**
@@ -71,12 +82,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const exchanged = await connector.exchangeAuthCode({ code, redirectUri, params });
   if (exchanged.kind !== "ok") {
     log.warn({ result: exchanged }, "code exchange failed");
-    fail(`${label} rejected the authorisation. Try connecting again.`);
+    fail(withReason(`${label} rejected the authorisation.`, exchanged));
   }
   const identity = await connector.identify(exchanged.value);
   if (identity.kind !== "ok") {
     log.warn({ result: identity }, "identify failed");
-    fail(`${label} connected but did not say which account this is. Try again.`);
+    fail(withReason(`${label} signed you in, but Mastore could not confirm the account.`, identity));
   }
 
   const accountId = await upsertConnectedAccount({
