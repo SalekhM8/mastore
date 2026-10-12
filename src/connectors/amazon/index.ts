@@ -22,7 +22,6 @@ import type {
 import * as auth from "./auth";
 import * as catalog from "./catalog";
 import { type AmazonConfig, UK_MARKETPLACE_ID } from "./config";
-import { apiHeaders, apiUrl, exchange } from "./http";
 import * as listings from "./listings";
 import { parseOrderChange, verifyForwarded } from "./notifications";
 import * as orders from "./orders";
@@ -163,13 +162,11 @@ export class AmazonConnector implements ChannelConnector {
 
   async healthCheck(account: AccountContext): Promise<HealthReport> {
     const checkedAt = (this.cfg.now ? this.cfg.now() : new Date()).toISOString();
-    const res = await exchange(this.cfg, apiUrl(this.cfg, "/sellers/v1/marketplaceParticipations"), {
-      method: "GET",
-      headers: apiHeaders(account.credentials.accessToken),
-    });
-    if (res.kind !== "ok") return { ok: false, checkedAt, detail: res.kind === "retryable" ? res.message : res.kind };
-    const ok = res.value.status >= 200 && res.value.status < 300;
-    return ok ? { ok, checkedAt } : { ok, checkedAt, detail: `Amazon returned ${res.value.status}` };
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return { ok: false, checkedAt, detail: "no seller id" };
+    const res = await auth.ukListingsProbe(this.cfg, account.credentials.accessToken, sellerId);
+    if (res.kind === "ok") return { ok: true, checkedAt };
+    return { ok: false, checkedAt, detail: res.kind === "terminal" ? res.messageForSeller : res.kind };
   }
 
   listRemoteListings(account: AccountContext, cursor?: string): Promise<PushResult<Page<RemoteListing>>> {

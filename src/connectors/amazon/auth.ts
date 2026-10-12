@@ -1,7 +1,7 @@
 import type { CredentialBundle, PushResult, WorkspaceId } from "@/domain/channels/types";
 import { type AmazonConfig, endpoints, NOTIFICATIONS_SCOPE, UK_MARKETPLACE_ID } from "./config";
 import { apiHeaders, apiUrl, classify, exchange } from "./http";
-import { MarketplaceParticipations, OAuthError, TokenResponse } from "./schemas";
+import { OAuthError, TokenResponse } from "./schemas";
 
 function now(cfg: AmazonConfig): Date {
   return cfg.now ? cfg.now() : new Date();
@@ -120,8 +120,13 @@ export interface SellerIdentity {
 }
 
 /**
- * Who the token belongs to. The seller id comes from the OAuth redirect (kept in `extra.sellerId`);
- * marketplace participations confirm the account trades on amazon.co.uk and give the store name.
+ * Who the token belongs to. The seller id comes from the OAuth redirect (kept in `extra.sellerId`).
+ * One listings search on amazon.co.uk proves the token works for that seller on the UK store.
+ *
+ * Not `/sellers/v1/marketplaceParticipations`: it needs the Selling Partner Insights role, which the
+ * app does not have, so on 12 Oct every connection failed with 403 Unauthorized. The Listings Items
+ * API needs Product Listing, which the app has. Amazon gives no store name without that role, so the
+ * seller id is the display name.
  */
 export async function getSellerIdentity(
   cfg: AmazonConfig,
@@ -135,40 +140,20 @@ export async function getSellerIdentity(
       messageForSeller: "Amazon did not say which seller account this is. Connect again from the Channels page.",
     };
   }
-  const res = await exchange(cfg, apiUrl(cfg, "/sellers/v1/marketplaceParticipations"), {
+  const res = await ukListingsProbe(cfg, bundle.accessToken, sellerId);
+  if (res.kind !== "ok") return res;
+  return { kind: "ok", value: { sellerId, storeName: sellerId, marketplaceId: UK_MARKETPLACE_ID } };
+}
+
+/** The cheapest call the Product Listing role allows: one listing of this seller on amazon.co.uk. */
+export async function ukListingsProbe(cfg: AmazonConfig, token: string, sellerId: string): Promise<PushResult> {
+  const q = new URLSearchParams({ marketplaceIds: UK_MARKETPLACE_ID, pageSize: "1" });
+  const res = await exchange(cfg, apiUrl(cfg, `/listings/2021-08-01/items/${encodeURIComponent(sellerId)}?${q}`), {
     method: "GET",
-    headers: apiHeaders(bundle.accessToken),
+    headers: apiHeaders(token),
   });
   if (res.kind !== "ok") return res;
   const x = res.value;
-  if (x.status < 200 || x.status >= 300) return classify(x, "identity lookup");
-  const parsed = MarketplaceParticipations.safeParse(x.json);
-  if (!parsed.success) {
-    return {
-      kind: "terminal",
-      code: "amazon.identity.shape",
-      messageForSeller: "Amazon returned an unexpected account identity.",
-    };
-  }
-  const uk = parsed.data.payload.find((p) => p.marketplace.id === UK_MARKETPLACE_ID);
-  if (uk && !uk.participation.isParticipating) {
-    return {
-      kind: "terminal",
-      code: "amazon.identity.uk_inactive",
-      messageForSeller:
-        "Amazon says this account is not active on amazon.co.uk right now. Clear the critical actions in Seller Central (account health, deposit method), then connect again.",
-    };
-  }
-  if (!uk) {
-    return {
-      kind: "terminal",
-      code: "amazon.identity.not_uk",
-      messageForSeller:
-        "This Amazon account does not sell on amazon.co.uk. Mastore supports the UK marketplace only for now.",
-    };
-  }
-  return {
-    kind: "ok",
-    value: { sellerId, storeName: uk.storeName ?? sellerId, marketplaceId: UK_MARKETPLACE_ID },
-  };
+  if (x.status < 200 || x.status >= 300) return classify(x, "account check");
+  return { kind: "ok", value: undefined };
 }

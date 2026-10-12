@@ -12,7 +12,7 @@ Amazon can also start the flow (Appstore or Seller Central). It calls `/connect/
 
 Tokens: `POST https://api.amazon.com/auth/o2/token` with `client_id` and `client_secret` in the form body (no Basic auth). Access tokens last one hour; refresh tokens do not rotate. `invalid_grant`, `invalid_client` and `unauthorized_client` map to `auth_revoked`. Every call carries the access token in `x-amz-access-token`. No AWS SigV4 is needed.
 
-`identify(bundle)` calls `GET /sellers/v1/marketplaceParticipations` and requires participation in the UK marketplace; `storeName` becomes the display name. Rate limit on that call is one a minute, so it is used at connect time and by `healthCheck` only.
+`identify(bundle)` takes the seller id from the OAuth redirect and checks it with one `GET /listings/2021-08-01/items/{sellerId}?marketplaceIds=A1F83G8C2ARO7P&pageSize=1` (Product Listing role). It does not call `/sellers/v1/marketplaceParticipations`: that needs Selling Partner Insights, which the app does not hold, and it failed every connection on 12 Oct 2026. `healthCheck` uses the same listings check.
 
 ## Listings (Listings Items API v2021-08-01)
 

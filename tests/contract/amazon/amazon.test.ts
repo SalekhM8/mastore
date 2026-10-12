@@ -150,31 +150,27 @@ describe("Amazon OAuth", () => {
     expect((await c.refreshCredentials(account.credentials)).kind).toBe("auth_revoked");
   });
 
-  it("identifies the seller by seller id and store name, on the UK marketplace, with the token header", async () => {
+  it("identifies the seller with one UK listings search (Product Listing role), never the Sellers API", async () => {
     const { c, calls } = connector({
-      "GET /sellers/v1/marketplaceParticipations": () => json(fixture("marketplace_participations.json")),
+      [`GET /listings/2021-08-01/items/${SELLER}`]: () => json(JSON.stringify({ numberOfResults: 0, items: [] })),
     });
     const res = await c.identify(account.credentials);
-    expect(res).toEqual({
-      kind: "ok",
-      value: { externalAccountId: SELLER, displayName: "Mastore Test Store", marketplace: MP },
-    });
-    expect(calls[0]?.url).toBe("https://sandbox.sellingpartnerapi-eu.amazon.com/sellers/v1/marketplaceParticipations");
+    expect(res).toEqual({ kind: "ok", value: { externalAccountId: SELLER, displayName: SELLER, marketplace: MP } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      `https://sandbox.sellingpartnerapi-eu.amazon.com/listings/2021-08-01/items/${SELLER}?marketplaceIds=${MP}&pageSize=1`,
+    );
     expect(calls[0]?.headers["x-amz-access-token"]).toBe("Atza|access");
   });
 
-  it("refuses an account that does not sell on amazon.co.uk, and one with no seller id", async () => {
+  it("passes on Amazon's own reason when the UK check is refused, and refuses a missing seller id", async () => {
     const de = connector({
-      "GET /sellers/v1/marketplaceParticipations": () =>
-        json(
-          JSON.stringify({
-            payload: [{ marketplace: { id: "A1PA6795UKMFR9" }, participation: { isParticipating: true } }],
-          }),
-        ),
+      [`GET /listings/2021-08-01/items/${SELLER}`]: () =>
+        json(JSON.stringify({ errors: [{ code: "InvalidInput", message: "Not registered in marketplace" }] }), 400),
     });
     const r = await de.c.identify(account.credentials);
     expect(r.kind).toBe("terminal");
-    if (r.kind === "terminal") expect(r.code).toBe("amazon.identity.not_uk");
+    if (r.kind === "terminal") expect(r.messageForSeller).toContain("Not registered in marketplace");
     const none = connector({});
     const n = await none.c.identify({ accessToken: "t", scopes: [] });
     expect(n.kind).toBe("terminal");
@@ -182,9 +178,9 @@ describe("Amazon OAuth", () => {
   });
 
   it("identify maps 401 to auth_revoked and 503 to retryable", async () => {
-    const a = connector({ "GET /sellers/v1/marketplaceParticipations": () => json("{}", 401) });
+    const a = connector({ [`GET /listings/2021-08-01/items/${SELLER}`]: () => json("{}", 401) });
     expect((await a.c.identify(account.credentials)).kind).toBe("auth_revoked");
-    const b = connector({ "GET /sellers/v1/marketplaceParticipations": () => json("{}", 503) });
+    const b = connector({ [`GET /listings/2021-08-01/items/${SELLER}`]: () => json("{}", 503) });
     expect((await b.c.identify(account.credentials)).kind).toBe("retryable");
   });
 });
@@ -593,18 +589,18 @@ describe("Amazon notifications (forwarded from SQS)", () => {
 });
 
 describe("Amazon misc", () => {
-  it("healthCheck calls marketplace participations", async () => {
+  it("healthCheck runs the UK listings check", async () => {
     const { c, calls } = connector({
-      "GET /sellers/v1/marketplaceParticipations": () => json(fixture("marketplace_participations.json")),
+      [`GET /listings/2021-08-01/items/${SELLER}`]: () => json(JSON.stringify({ items: [] })),
     });
     const h = await c.healthCheck(account);
     expect(h.ok).toBe(true);
-    expect(calls[0]?.url).toContain("/sellers/v1/marketplaceParticipations");
+    expect(calls[0]?.url).toContain(`/listings/2021-08-01/items/${SELLER}`);
   });
 
   it("uses the production host when configured", async () => {
     const { c, calls } = connector(
-      { "GET /sellers/v1/marketplaceParticipations": () => json("{}", 500) },
+      { [`GET /listings/2021-08-01/items/${SELLER}`]: () => json("{}", 500) },
       { env: "production" },
     );
     await c.healthCheck(account);
