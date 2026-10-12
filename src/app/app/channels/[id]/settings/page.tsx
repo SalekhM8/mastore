@@ -207,11 +207,69 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
                 Postage and returns come from your Etsy shop's own delivery profile and return policy.
               </p>
             </>
+          ) : row.channel === "tiktok" ? (
+            <>
+              {field(
+                "tiktok_weight_kg",
+                "Usual parcel weight (kg)",
+                <input
+                  id="tiktok_weight_kg"
+                  name="tiktok_weight_kg"
+                  inputMode="decimal"
+                  defaultValue={d.tiktok_weight_kg ?? "0.5"}
+                  className={inputClass}
+                  required
+                />,
+                "TikTok needs a weight on every product. You can change it on a single product.",
+              )}
+              <p className="t-small text-ink-2">Postage and returns come from your TikTok Shop account settings.</p>
+            </>
           ) : (
-            <p className="text-sm text-ink-2">
-              Nothing to set for {label}. Mastore uses your {label} account settings.
-            </p>
+            <p className="text-sm text-ink-2">Postage and returns come from your {label} account settings.</p>
           )}
+          <div className="flex flex-col gap-4 border-t border-line pt-5">
+            <p className="text-sm text-ink-2">
+              Price on {label}. Your product keeps one price; this shop shows it adjusted by this rule.
+            </p>
+            {field(
+              "price_adjust_type",
+              "Price rule",
+              <select
+                id="price_adjust_type"
+                name="price_adjust_type"
+                defaultValue={d.price_adjust_type ?? "none"}
+                className={inputClass}
+              >
+                <option value="none">Same as my product price</option>
+                <option value="percent">Add or take off a percentage</option>
+                <option value="fixed">Add or take off a fixed amount (£)</option>
+              </select>,
+            )}
+            {field(
+              "price_adjust_value",
+              "Amount",
+              <input
+                id="price_adjust_value"
+                name="price_adjust_value"
+                inputMode="decimal"
+                defaultValue={
+                  d.price_adjust_type === "fixed"
+                    ? (Number(d.price_adjust_value ?? 0) / 100).toFixed(2)
+                    : (d.price_adjust_value ?? "0")
+                }
+                className={inputClass}
+              />,
+              'For example 10 for +10%, or 1.50 for +£1.50. A minus number takes off. Ignored when the rule is "Same as my product price".',
+            )}
+            {field(
+              "price_round",
+              "Ending",
+              <select id="price_round" name="price_round" defaultValue={d.price_round ?? "none"} className={inputClass}>
+                <option value="none">Keep the price as it is</option>
+                <option value="99">Round up to end in .99</option>
+              </select>,
+            )}
+          </div>
           <div>
             <Button type="submit">Save</Button>
           </div>
