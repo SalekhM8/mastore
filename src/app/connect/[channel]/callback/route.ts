@@ -113,13 +113,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     log.warn({ err: e }, "could not emit account.connected");
   }
 
-  // eBay: go straight on to approving instant updates, which eBay needs a second, long-lived token for.
-  // eBay delivers notifications for whitelisted OAuth apps (granted 6 Oct 2026), so no second consent.
-  // Shops with per-shop questions go straight to them, once.
-  const next =
-    channel.data === "ebay" || channel.data === "etsy" || channel.data === "tiktok"
-      ? `/app/channels/${accountId}/settings?welcome=1`
-      : `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}.`)}`;
+  // Back to the list, ready to publish. Shop settings are optional defaults, one click away.
+  const next = `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}. Ready to publish.`)}`;
   const headers = new Headers({ Location: next });
   headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return new Response(null, { status: 302, headers });
