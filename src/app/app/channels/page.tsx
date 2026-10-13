@@ -108,9 +108,15 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     <div className="mt-2 font-medium">{a.display_name}</div>
                     <a
                       href={`/app/channels/${a.id}/settings`}
-                      className="mt-0.5 inline-block t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
+                      className="mt-0.5 block t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
                     >
                       Shop settings
+                    </a>
+                    <a
+                      href={`/app/channels/${a.id}/disconnect`}
+                      className="mt-0.5 block t-small text-ink-2 underline-offset-4 hover:underline"
+                    >
+                      Disconnect
                     </a>
                   </Td>
                   <Td>

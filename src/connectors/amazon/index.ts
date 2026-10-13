@@ -25,6 +25,7 @@ import { type AmazonConfig, UK_MARKETPLACE_ID } from "./config";
 import * as listings from "./listings";
 import { parseOrderChange, verifyForwarded } from "./notifications";
 import * as orders from "./orders";
+import * as reports from "./reports";
 
 export type { AmazonConfig } from "./config";
 export { signBody } from "./notifications";
@@ -117,6 +118,14 @@ export class AmazonConnector implements ChannelConnector {
         );
     if (r.kind !== "ok") return r;
     return { kind: "ok", value: r.value.map((m) => ({ id: m.asin, name: `${m.title ?? m.asin} (${m.asin})` })) };
+  }
+
+  requestReturnsReport(account: AccountContext, sinceIso: string): Promise<PushResult<{ reportId: string }>> {
+    return reports.requestReturnsReport(this.cfg, account.credentials.accessToken, sinceIso);
+  }
+
+  collectReturnsReport(account: AccountContext, reportId: string): Promise<PushResult<reports.ReportState>> {
+    return reports.collectReturnsReport(this.cfg, account.credentials.accessToken, reportId);
   }
 
   capabilities(): ChannelCapabilities {

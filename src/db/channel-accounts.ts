@@ -144,3 +144,23 @@ export async function mergeAccountSettings(id: string, settings: Record<string, 
   const sql = db();
   await sql`update public.channel_accounts set account_settings = account_settings || ${json(sql, settings)} where id = ${id}`;
 }
+
+/**
+ * Disconnect: Mastore stops speaking to this account. Sync off, stored credentials erased, queued
+ * pushes cancelled, the account hidden. Listings stay live on the marketplace and keep their link to
+ * products, so connecting the same account again resumes where it stopped (with sync off).
+ */
+export async function disconnectAccount(workspaceId: string, id: string): Promise<boolean> {
+  const sql = db();
+  const rows = await sql<{ id: string }[]>`
+    update public.channel_accounts
+    set status = 'disconnected', sync_enabled = false, deleted_at = now(),
+        credentials_ciphertext = null, credentials_key_id = null
+    where id = ${id} and workspace_id = ${workspaceId} and deleted_at is null
+    returning id`;
+  if (!rows[0]) return false;
+  await sql`
+    update public.push_jobs set status = 'superseded'
+    where channel_account_id = ${id} and status in ('queued', 'failed')`;
+  return true;
+}

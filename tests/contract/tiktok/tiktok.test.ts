@@ -547,6 +547,53 @@ describe("TikTok Shop orders", () => {
     expect(new URL(calls[1]?.url ?? "").searchParams.get("page_token")).toBe("b3JkZXJzLXBhZ2UtMg==");
   });
 
+  it("pullReturns turns a buyer's return into one return per line, skipping refund-only and cancelled requests", async () => {
+    const { c, calls } = connector({
+      "POST /return_refund/202309/returns/search": () => json(fixture("returns_search.json")),
+    });
+    const res = await c.pullReturns(account, "2026-09-26T09:00:00.000Z");
+    expect(res).toEqual({
+      kind: "ok",
+      value: [
+        {
+          type: "return",
+          externalOrderId: "576461413038785752",
+          externalLineId: "577086391418817272",
+          quantity: 1,
+          occurredAt: new Date(1790500000 * 1000).toISOString(),
+          reason: "Item not as described",
+        },
+      ],
+    });
+    const req = calls[0];
+    expect(new URL(req?.url ?? "").searchParams.get("shop_cipher")).toBe(CIPHER);
+    expect(JSON.parse(req?.body ?? "{}")).toEqual({
+      create_time_ge: Math.floor(Date.parse("2026-09-26T09:00:00.000Z") / 1000),
+    });
+  });
+
+  it("pullOrder also returns a buyer's return on that order, so the return webhook reaches Returns at once", async () => {
+    const { c, calls } = connector({
+      "GET /order/202309/orders": () => json(fixture("orders_by_id.json")),
+      "POST /return_refund/202309/returns/search": () => json(fixture("returns_search.json")),
+    });
+    const res = await c.pullOrder(account, "576461413038785752");
+    expect(res.kind).toBe("ok");
+    if (res.kind === "ok") expect(res.value.map((e) => e.type)).toEqual(["sale", "return"]);
+    expect(JSON.parse(calls[1]?.body ?? "{}")).toEqual({ order_ids: ["576461413038785752"] });
+  });
+
+  it("pullOrder still delivers the order when the returns lookup fails", async () => {
+    const { c } = connector({
+      "GET /order/202309/orders": () => json(fixture("orders_by_id.json")),
+      "POST /return_refund/202309/returns/search": () =>
+        json(JSON.stringify({ code: 105005, message: "no scope" }), 200),
+    });
+    const res = await c.pullOrder(account, "576461413038785752");
+    expect(res.kind).toBe("ok");
+    if (res.kind === "ok") expect(res.value.map((e) => e.type)).toEqual(["sale"]);
+  });
+
   it("pullOrder fetches one order by id and counts an unpaid order as a sale, since TikTok holds stock from placement", async () => {
     const { c, calls } = connector({ "GET /order/202309/orders": () => json(fixture("orders_by_id.json")) });
     const res = await c.pullOrder(account, "576461413038785752");

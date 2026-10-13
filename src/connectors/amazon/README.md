@@ -69,3 +69,7 @@ Until the AWS forwarder exists, the two-minute poll is the only inbound path.
 ## Fixtures
 
 `fixtures/` holds recorded-shape responses used by `tests/contract/amazon/amazon.test.ts`: LWA token, marketplace participations, listing submission (accepted and invalid), a listing item, a listing search page, a catalogue search, orders with items, and ORDER_CHANGE notifications for a new order and a cancellation.
+
+## Returns
+
+Seller-fulfilled returns exist only as a report: `GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE` (Reports API 2021-06-30, role Inventory and Order Tracking). The order poll requests one at most every 4 hours (45-day window) and collects it on a later poll; the pending id lives in `account_settings.returns_report`. Rows are matched by column name; `Order ID` and `Order Item ID` are the ids the sale was recorded under. Rejected and cancelled requests are skipped. A cancelled report means no returns. The download link is pre-signed: no token is sent to it. So an Amazon return reaches the Returns inbox within about 4 hours, not seconds. Not yet seen against a live return (13 Oct 2026).

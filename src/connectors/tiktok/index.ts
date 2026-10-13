@@ -23,6 +23,7 @@ import * as auth from "./auth";
 import type { TikTokConfig } from "./config";
 import * as orders from "./orders";
 import * as products from "./products";
+import * as returnsApi from "./returns";
 import * as taxonomy from "./taxonomy";
 import { parseInbound, verify } from "./webhooks";
 
@@ -364,10 +365,24 @@ export class TikTokConnector implements ChannelConnector {
     return parseInbound(payload, topic);
   }
 
-  pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
+  /**
+   * One order, plus any buyer return on it: TikTok's return webhook names the order, so the return
+   * reaches the Returns inbox in seconds. If the returns lookup fails the order still goes through;
+   * the order poll's returns pass picks the return up later.
+   */
+  async pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
+    const shop = shopOf(account);
+    if (!shop) return NO_SHOP as PushResult<never>;
+    const order = await orders.getOrder(this.cfg, shop, orderId);
+    if (order.kind !== "ok") return order;
+    const returns = await returnsApi.searchReturns(this.cfg, shop, { orderIds: [orderId] });
+    return { kind: "ok", value: returns.kind === "ok" ? [...order.value, ...returns.value] : order.value };
+  }
+
+  pullReturns(account: AccountContext, sinceIso: string): Promise<PushResult<readonly NormalisedInbound[]>> {
     const shop = shopOf(account);
     if (!shop) return Promise.resolve(NO_SHOP as PushResult<never>);
-    return orders.getOrder(this.cfg, shop, orderId);
+    return returnsApi.searchReturns(this.cfg, shop, { sinceIso });
   }
 
   pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>> {

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { AmazonConnector, signBody } from "@/connectors/amazon";
+import { parseReturnsReport } from "@/connectors/amazon/reports";
 import type { AccountContext, ListingRef } from "@/connectors/contract";
 import type { WorkspaceId } from "@/domain/channels/types";
 
@@ -605,5 +607,70 @@ describe("Amazon misc", () => {
     );
     await c.healthCheck(account);
     expect(calls[0]?.url.startsWith("https://sellingpartnerapi-eu.amazon.com/")).toBe(true);
+  });
+});
+
+const RETURNS_TSV = [
+  "Order ID\tOrder date\tReturn request date\tReturn request status\tAmazon RMA ID\tASIN\tMerchant SKU\tReturn quantity\tReturn Reason\tOrder Item ID",
+  "203-1234567-1234567\t2026-10-01\t2026-10-05T10:00:00Z\tApproved\tRMA1\tB000TEST01\tBOOK-A\t1\tNOT_AS_DESCRIBED\t11122233344455",
+  "203-7654321-7654321\t2026-10-02\t2026-10-06T10:00:00Z\tRejected\tRMA2\tB000TEST02\tBOOK-B\t1\tNO_LONGER_NEEDED\t99988877766655",
+].join("\n");
+
+describe("Amazon returns report", () => {
+  it("parses returns by column name, one return per row, skipping rejected requests", () => {
+    expect(parseReturnsReport(RETURNS_TSV)).toEqual([
+      {
+        type: "return",
+        externalOrderId: "203-1234567-1234567",
+        externalLineId: "11122233344455",
+        quantity: 1,
+        occurredAt: "2026-10-05T10:00:00.000Z",
+        reason: "not as described",
+      },
+    ]);
+    expect(parseReturnsReport("")).toEqual([]);
+    expect(parseReturnsReport("something\telse\n1\t2")).toEqual([]);
+  });
+
+  it("requests the seller-fulfilled returns report for amazon.co.uk", async () => {
+    const { c, calls } = connector({
+      "POST /reports/2021-06-30/reports": () => json(JSON.stringify({ reportId: "R1" }), 202),
+    });
+    const r = await c.requestReturnsReport(account, "2026-09-01T00:00:00.000Z");
+    expect(r).toEqual({ kind: "ok", value: { reportId: "R1" } });
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({
+      reportType: "GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE",
+      marketplaceIds: [MP],
+      dataStartTime: "2026-09-01T00:00:00.000Z",
+    });
+  });
+
+  it("reports pending while Amazon builds it, and no returns when Amazon cancels an empty report", async () => {
+    const pending = connector({
+      "GET /reports/2021-06-30/reports/R1": () => json(JSON.stringify({ processingStatus: "IN_PROGRESS" })),
+    });
+    expect(await pending.c.collectReturnsReport(account, "R1")).toEqual({ kind: "ok", value: { state: "pending" } });
+    const empty = connector({
+      "GET /reports/2021-06-30/reports/R1": () => json(JSON.stringify({ processingStatus: "CANCELLED" })),
+    });
+    expect(await empty.c.collectReturnsReport(account, "R1")).toEqual({
+      kind: "ok",
+      value: { state: "done", items: [] },
+    });
+  });
+
+  it("downloads and unzips a finished report without sending the Amazon token to the download link", async () => {
+    const { c, calls } = connector({
+      "GET /reports/2021-06-30/reports/R1": () =>
+        json(JSON.stringify({ processingStatus: "DONE", reportDocumentId: "D1" })),
+      "GET /reports/2021-06-30/documents/D1": () =>
+        json(JSON.stringify({ url: "https://tortuga.example.com/doc-D1", compressionAlgorithm: "GZIP" })),
+      "GET /doc-D1": () => new Response(gzipSync(Buffer.from(RETURNS_TSV)), { status: 200 }),
+    });
+    const r = await c.collectReturnsReport(account, "R1");
+    expect(r.kind).toBe("ok");
+    if (r.kind === "ok" && r.value.state === "done") expect(r.value.items).toHaveLength(1);
+    else throw new Error("expected a finished report");
+    expect(calls[2]?.headers["x-amz-access-token"]).toBeUndefined();
   });
 });

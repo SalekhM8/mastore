@@ -1,3 +1,4 @@
+import type { AccountContext } from "@/connectors/contract";
 import { type ChannelAccountRow, listAccountsForPull } from "@/db/channel-accounts";
 import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
@@ -65,8 +66,48 @@ export async function pollOrdersForAccount(
     const r = await connector.pullReturns(loaded.context, since45);
     if (r.kind === "ok" && r.value.length) await processInbound(row, r.value, "poll");
   }
+  await collectReportReturns(row, connector, loaded.context, log);
   await db()`update public.channel_accounts set account_settings = account_settings || ${json(db(), { last_orders_poll_at: startedAt })} where id = ${row.id}`;
   return { pages, events: all.length };
+}
+
+const RETURNS_REPORT_EVERY_MS = 4 * 60 * 60_000;
+
+/**
+ * Report-based returns (Amazon): a report requested on one poll is collected on a later one. The
+ * pending report id and the last request time live in account_settings.returns_report.
+ */
+async function collectReportReturns(
+  row: ChannelAccountRow,
+  connector: NonNullable<ReturnType<typeof getConnector>>,
+  account: AccountContext,
+  log: ReturnType<typeof withContext>,
+): Promise<void> {
+  if (!connector.requestReturnsReport || !connector.collectReturnsReport) return;
+  const state = (row.account_settings.returns_report ?? {}) as { report_id?: string; requested_at?: string };
+  const save = (value: Record<string, unknown>) =>
+    db()`update public.channel_accounts set account_settings = account_settings || ${json(db(), { returns_report: value })} where id = ${row.id}`;
+  if (state.report_id) {
+    const r = await connector.collectReturnsReport(account, state.report_id);
+    if (r.kind !== "ok") {
+      log.warn({ result: r.kind }, "returns report collect failed");
+      return;
+    }
+    if (r.value.state === "pending") return;
+    if (r.value.state === "done" && r.value.items.length) await processInbound(row, r.value.items, "poll");
+    if (r.value.state === "failed") log.warn({ reportId: state.report_id }, "returns report failed on the channel");
+    await save({ requested_at: state.requested_at ?? null });
+    return;
+  }
+  const last = state.requested_at ? Date.parse(state.requested_at) : Number.NaN;
+  if (!Number.isNaN(last) && Date.now() - last < RETURNS_REPORT_EVERY_MS) return;
+  const since45 = new Date(Date.now() - 45 * 86400_000).toISOString();
+  const r = await connector.requestReturnsReport(account, since45);
+  if (r.kind !== "ok") {
+    log.warn({ result: r.kind }, "returns report request failed");
+    return;
+  }
+  await save({ report_id: r.value.reportId, requested_at: new Date().toISOString() });
 }
 
 export async function reconcileListingsForAccount(

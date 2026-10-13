@@ -1,0 +1,35 @@
+{
+  "code": 0,
+  "message": "Success",
+  "request_id": "20261013120000returns",
+  "data": {
+    "return_orders": [
+      {
+        "return_id": "4035000000000000001",
+        "order_id": "576461413038785752",
+        "return_type": "RETURN_AND_REFUND",
+        "return_status": "AWAITING_BUYER_SHIP",
+        "return_reason_text": "Item not as described",
+        "create_time": 1790500000,
+        "return_line_items": [{ "return_line_item_id": "4035000000000000101", "order_line_item_id": "577086391418817272" }]
+      },
+      {
+        "return_id": "4035000000000000002",
+        "order_id": "576461413038785753",
+        "return_type": "REFUND",
+        "return_status": "RETURN_OR_REFUND_REQUEST_COMPLETE",
+        "create_time": 1790500100,
+        "return_line_items": [{ "order_line_item_id": "577086391418817273" }]
+      },
+      {
+        "return_id": "4035000000000000003",
+        "order_id": "576461413038785754",
+        "return_type": "RETURN_AND_REFUND",
+        "return_status": "RETURN_OR_REFUND_REQUEST_CANCEL",
+        "create_time": 1790500200,
+        "return_line_items": [{ "order_line_item_id": "577086391418817274" }]
+      }
+    ],
+    "total_count": 3
+  }
+}

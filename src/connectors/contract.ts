@@ -116,6 +116,17 @@ export interface ChannelConnector {
   pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>>;
   /** Buyer returns opened since a time, for channels that report them apart from orders (eBay Post-Order). */
   pullReturns?(account: AccountContext, sinceIso: string): Promise<PushResult<readonly NormalisedInbound[]>>;
+  /**
+   * Channels whose returns come as a report built over minutes (Amazon): request one, then collect it
+   * on a later poll. "pending" means not ready yet; "failed" means request a new one.
+   */
+  requestReturnsReport?(account: AccountContext, sinceIso: string): Promise<PushResult<{ reportId: string }>>;
+  collectReturnsReport?(
+    account: AccountContext,
+    reportId: string,
+  ): Promise<
+    PushResult<{ state: "pending" } | { state: "failed" } | { state: "done"; items: readonly NormalisedInbound[] }>
+  >;
   pullListingQuantities(
     account: AccountContext,
     listings: readonly ListingRef[],

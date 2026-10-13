@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getChannelAccount } from "@/db/channel-accounts";
+import { disconnectAccount, getChannelAccount } from "@/db/channel-accounts";
 import { manageImportedListings } from "@/db/listings";
+import { logActivity } from "@/db/ops";
 import { EVENTS, inngest } from "@/jobs/client";
+import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { runImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
@@ -101,4 +103,26 @@ export async function checkOrdersNow(formData: FormData): Promise<void> {
         : ` Checked ${l.checked} listing${l.checked === 1 ? "" : "s"}: ${l.followed} changed on the channel and followed, ${l.corrected} corrected.`;
   const msg = orders + listings;
   redirect(`/app/channels?notice=${encodeURIComponent(msg)}`);
+}
+
+/** Stop syncing an account and forget its credentials. Its listings stay live on the marketplace. */
+export async function disconnectAction(formData: FormData): Promise<void> {
+  const { workspace } = await requireWorkspace();
+  const parsed = AccountForm.safeParse({ accountId: formData.get("accountId") });
+  if (!parsed.success) redirect("/app/channels?error=Bad+request");
+  const row = await getChannelAccount(parsed.data.accountId);
+  if (!row || row.workspace_id !== workspace.id) redirect("/app/channels?error=Account+not+found");
+  const label = CHANNEL_LABEL[row.channel];
+  const done = await disconnectAccount(workspace.id, row.id);
+  if (!done) redirect(`/app/channels?error=${encodeURIComponent(`${label} was already disconnected.`)}`);
+  await logActivity({
+    workspaceId: workspace.id,
+    channelAccountId: row.id,
+    message: `${label} account ${row.display_name} disconnected. Its listings stay live on ${label}; Mastore no longer updates them.`,
+  });
+  revalidatePath("/app/channels");
+  revalidatePath("/app/catalogue");
+  redirect(
+    `/app/channels?notice=${encodeURIComponent(`${label} disconnected. Your listings are still live on ${label}, and Mastore no longer updates them.`)}`,
+  );
 }

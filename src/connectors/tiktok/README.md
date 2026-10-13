@@ -51,3 +51,7 @@ TikTok computes quota per app from the number of authorised shops and does not p
 ## Fixtures
 
 `fixtures/` holds recorded-shape responses used by `tests/contract/tiktok/tiktok.test.ts`: token, shops, warehouses, image upload, created product, product detail, product search, an empty success, orders search, orders by id, order and product webhooks, and a token error.
+
+## Returns
+
+`POST /return_refund/202309/returns/search` (scope Return & Refund Basic). A `RETURN_AND_REFUND` request becomes one `return` per returned line, keyed by `order_id` and `order_line_item_id`, the ids the sale was recorded under; refund-only and replacement requests and cancelled or rejected requests are skipped. `pullReturns` runs with the order poll (45-day lookback); `pullOrder` also looks up returns on the order, so the return webhook reaches the Returns inbox in seconds. Field names from TikTok's published 202309 SDK models; not yet seen against a live shop (13 Oct 2026).
