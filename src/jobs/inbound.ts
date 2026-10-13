@@ -3,7 +3,9 @@ import { setAccountStatus } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import {
+  addOwnFields,
   findListingByExternalId,
+  mastoreValuesForListing,
   recordListingDetails,
   recordListingStatus,
   recordRemoteQuantity,
@@ -13,6 +15,8 @@ import { logActivity, raiseIncident } from "@/db/ops";
 import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { planInbound } from "@/domain/ledger/inbound";
+import { changedOnMarketplace } from "@/domain/listings/own-fields";
+import { priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { withContext } from "@/lib/log";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
@@ -116,6 +120,34 @@ export async function processInbound(
             if (snap.kind === "ok") {
               quantity = snap.value.available;
               status = snap.value.status;
+              // A title or price the seller set here becomes this listing's own; Mastore edits skip it.
+              const mastore = await mastoreValuesForListing(listing.id);
+              const kept = changedOnMarketplace({
+                channel,
+                lastKnown: {
+                  priceMinor: listing.price_minor === null ? null : Number(listing.price_minor),
+                  title: listing.title_snapshot,
+                },
+                live: { priceMinor: snap.value.priceMinor, title: snap.value.title },
+                ...(mastore
+                  ? {
+                      mastore: {
+                        title: mastore.title,
+                        priceMinor: priceFor(mastore.basePriceMinor, ruleFrom(mastore.accountDefaults)),
+                      },
+                    }
+                  : {}),
+              }).filter((f) => !(listing.own_fields ?? []).includes(f));
+              if (kept.length > 0) {
+                await addOwnFields(listing.id, kept);
+                await logActivity({
+                  workspaceId: account.workspace_id,
+                  channelAccountId: account.id,
+                  skuId: listing.sku_id,
+                  message: `${label}: ${kept.join(" and ")} changed on ${label}. Only ${label} has it; your other marketplaces are unchanged.`,
+                  context: { kept, source },
+                });
+              }
               if (snap.value.priceMinor > 0 || snap.value.title) {
                 await recordListingDetails(listing.id, {
                   ...(snap.value.title ? { title: snap.value.title } : {}),

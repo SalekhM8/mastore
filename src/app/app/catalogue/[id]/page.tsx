@@ -2,13 +2,13 @@ import Link from "next/link";
 import { after } from "next/server";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { SellEverywhere } from "@/components/app/SellEverywhere";
-import { Badge, Button, ButtonLink, Card, Notice, PageHeader, Stat } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, ChannelChip, Notice, PageHeader, Stat } from "@/components/ui";
 import { IconChevron } from "@/components/ui/icons";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { publishToChannel, removeProduct, setStock } from "../actions";
+import { followMastore, publishToChannel, removeProduct, setStock } from "../actions";
 import { publishEverywhere } from "../publish-actions";
 
 function pounds(minor: number | string | null | undefined): string {
@@ -37,7 +37,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
     supabase
       .from("products")
       .select(
-        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
+        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
       )
       .eq("workspace_id", workspace.id)
       .eq("id", id)
@@ -78,6 +78,9 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       pushed_quantity: number | null;
       last_error: unknown;
       channel_account_id: string;
+      price_minor: number | string | null;
+      title_snapshot: string | null;
+      own_fields: string[] | null;
       channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
     }>;
   }>;
@@ -172,6 +175,64 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
         ) : null}
         <p className="mt-5 whitespace-pre-wrap text-[15px] leading-6 text-ink-2">{product.description}</p>
       </Card>
+
+      {listings.some((l) => l.managed && ["active", "pending", "error"].includes(l.status)) ? (
+        <>
+          <h2 className="t-h4 mt-10 mb-1 text-ink">Listed on</h2>
+          <p className="mb-4 text-ink-2">
+            Stock is shared everywhere. Title, price and description follow this product, except where a marketplace
+            keeps its own.
+          </p>
+          <Card className="p-0">
+            <ul>
+              {listings
+                .filter((l) => l.managed && ["active", "pending", "error"].includes(l.status))
+                .map((l) => {
+                  const own = (l.own_fields ?? []).filter((f) => ["title", "price", "description"].includes(f));
+                  const name = l.channel_accounts?.display_name ?? "";
+                  return (
+                    <li
+                      key={l.id}
+                      className="flex flex-col gap-3 border-b border-line/70 px-5 py-4 last:border-b-0 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {l.channel_accounts ? <ChannelChip channel={l.channel_accounts.channel} label /> : null}
+                          <Badge tone={l.status === "active" ? "ok" : l.status === "error" ? "bad" : "neutral"}>
+                            {LISTING_LABEL[l.status] ?? l.status}
+                          </Badge>
+                        </div>
+                        <div className="mt-2 t-small text-ink-2">
+                          {name} · <span className="tnum">{pounds(l.price_minor)}</span>
+                        </div>
+                        {own.includes("title") && l.title_snapshot ? (
+                          <div className="mt-1 t-small text-ink-2">Title here: {l.title_snapshot}</div>
+                        ) : null}
+                      </div>
+                      {own.length > 0 ? (
+                        <div className="flex flex-col gap-2 sm:items-end">
+                          {own.map((field) => (
+                            <form key={field} action={followMastore} className="flex items-center gap-2">
+                              <input type="hidden" name="productId" value={product.id} />
+                              <input type="hidden" name="listingId" value={l.id} />
+                              <input type="hidden" name="field" value={field} />
+                              <span className="t-small text-ink-2">Own {field}</span>
+                              <Button type="submit" tone="tertiary" size="sm">
+                                Use Mastore's {field}
+                              </Button>
+                            </form>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="t-small text-ink-2">Follows this product</span>
+                      )}
+                    </li>
+                  );
+                })}
+            </ul>
+          </Card>
+        </>
+      ) : null}
 
       <RefreshWhilePending active={listings.some((x) => x.status === "pending")} />
       <h2 className="t-h4 mt-10 mb-1 text-ink">Sell on</h2>

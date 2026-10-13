@@ -143,6 +143,7 @@ The link between a SKU and its representation on one channel account. This is th
 | applied_ledger_seq | bigint | Highest ledger sequence applied to this listing. The ordering guard |
 | last_error | jsonb null | Normalised error for the sync page |
 | channel_payload | jsonb | Channel-specific listing fields: eBay item specifics, TikTok attributes, category ids |
+| own_fields | text[] | Fields this listing keeps as its own: any of `title`, `price`, `description`. Set when the seller edits that field on the marketplace (seen by webhook, or by a snapshot taken just before Mastore sends an edit) or leaves the shop unticked when editing in Mastore. Mastore edits skip these fields until the seller chooses to follow Mastore again. Stock is never an own field. Added 13 Oct 2026 |
 
 Drift is `desired_quantity <> remote_quantity` after a reconcile. That row turns amber on the sync page.
 

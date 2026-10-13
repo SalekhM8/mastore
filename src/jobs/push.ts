@@ -2,6 +2,7 @@ import { finalizeCreatedListing } from "@/db/catalogue";
 import { setAccountStatus, touchAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import {
+  addOwnFields,
   getListing,
   recordListingDetails,
   recordPushApplied,
@@ -12,6 +13,7 @@ import {
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { claimPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
 import type { Channel, PushResult } from "@/domain/channels/types";
+import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
 import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
 import { EVENTS, inngest, PushRequestedData } from "./client";
@@ -124,12 +126,53 @@ export async function runPushJob(
       result = await connector.pushPrice(account, ref, job.desired.price_minor ?? 0);
       break;
     case "listing_update": {
-      const changes = (job.desired.changes ?? {}) as { title?: string; priceMinor?: number };
-      result = await connector.updateListing(account, ref, job.desired.changes ?? {});
+      // Fields this listing keeps as its own are never sent.
+      let changes = withoutOwn((job.desired.changes ?? {}) as Record<string, unknown>, listing.own_fields ?? []);
+      // A title or price the seller changed on the marketplace since Mastore last knew it becomes the
+      // listing's own, rather than being overwritten. Webhooks catch most of these; this read catches
+      // marketplaces without listing webhooks (Etsy, Amazon) and missed notifications.
+      const checkable: OwnField[] = fieldsTouched(changes).filter((f) => f !== "description");
+      if (checkable.length > 0 && connector.snapshotListing) {
+        const snap = await connector.snapshotListing(account, ref);
+        if (snap.kind === "ok" && snap.value.status !== "ended") {
+          const kept = changedOnMarketplace({
+            channel,
+            lastKnown: {
+              priceMinor: listing.price_minor === null ? null : Number(listing.price_minor),
+              title: listing.title_snapshot,
+            },
+            live: { priceMinor: snap.value.priceMinor, title: snap.value.title },
+            mastore: {
+              ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
+              ...(typeof changes.title === "string" ? { title: changes.title } : {}),
+            },
+          }).filter((f) => checkable.includes(f));
+          if (kept.length > 0) {
+            await addOwnFields(listing.id, kept);
+            await recordListingDetails(listing.id, {
+              ...(kept.includes("title") ? { title: snap.value.title } : {}),
+              ...(kept.includes("price") ? { priceMinor: snap.value.priceMinor } : {}),
+            });
+            changes = withoutOwn(changes, kept);
+            await logActivity({
+              workspaceId: job.workspace_id,
+              channelAccountId: job.channel_account_id,
+              skuId: listing.sku_id,
+              message: `${CHANNEL_LABEL[channel]}: kept the ${kept.join(" and ")} you set on ${CHANNEL_LABEL[channel]}. Mastore leaves it alone until you choose "Use Mastore's" on the product.`,
+              context: { job_id: jobId, kept },
+            });
+          }
+        }
+      }
+      if (Object.keys(changes).length === 0) {
+        result = { kind: "ok", value: undefined };
+        break;
+      }
+      result = await connector.updateListing(account, ref, changes);
       if (result.kind === "ok")
         await recordListingDetails(listing.id, {
-          ...(changes.title ? { title: changes.title } : {}),
-          ...(changes.priceMinor ? { priceMinor: changes.priceMinor } : {}),
+          ...(typeof changes.title === "string" ? { title: changes.title } : {}),
+          ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
         });
       break;
     }

@@ -397,6 +397,7 @@ export type Database = {
           last_error: Json | null;
           listing_model: string | null;
           managed: boolean;
+          own_fields: string[];
           price_minor: number | null;
           pushed_at: string | null;
           pushed_quantity: number | null;
@@ -420,6 +421,7 @@ export type Database = {
           last_error?: Json | null;
           listing_model?: string | null;
           managed?: boolean;
+          own_fields?: string[];
           price_minor?: number | null;
           pushed_at?: string | null;
           pushed_quantity?: number | null;
@@ -443,6 +445,7 @@ export type Database = {
           last_error?: Json | null;
           listing_model?: string | null;
           managed?: boolean;
+          own_fields?: string[];
           price_minor?: number | null;
           pushed_at?: string | null;
           pushed_quantity?: number | null;

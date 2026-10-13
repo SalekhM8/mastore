@@ -16,6 +16,10 @@ export interface ChannelListingRow {
   remote_quantity: number | null;
   applied_ledger_seq: string;
   title_snapshot: string | null;
+  /** Last price Mastore sent or saw on the marketplace, in pence. */
+  price_minor: string | null;
+  /** Fields this listing keeps as its own (title, price, description); Mastore edits skip them. */
+  own_fields: string[];
 }
 
 export async function getListing(id: string): Promise<ChannelListingRow | null> {
@@ -144,4 +148,44 @@ export async function recordListingDetails(
 
 export async function recordListingStatus(listingId: string, status: "active" | "ended"): Promise<void> {
   await db()`update public.channel_listings set status = ${status} where id = ${listingId}`;
+}
+
+/** Mark fields as this listing's own, so Mastore edits leave them alone. */
+export async function addOwnFields(listingId: string, fields: readonly string[]): Promise<void> {
+  if (fields.length === 0) return;
+  await db()`
+    update public.channel_listings
+    set own_fields = (select coalesce(array_agg(distinct f order by f), '{}') from unnest(own_fields || ${fields as string[]}::text[]) f)
+    where id = ${listingId}`;
+}
+
+/** The listing follows the product again for this field. */
+export async function removeOwnField(listingId: string, field: string): Promise<void> {
+  await db()`update public.channel_listings set own_fields = array_remove(own_fields, ${field}) where id = ${listingId}`;
+}
+
+/** What Mastore would show on this listing: the product's title, description and base price, and the shop's defaults. */
+export async function mastoreValuesForListing(listingId: string): Promise<{
+  title: string;
+  description: string;
+  basePriceMinor: number;
+  accountDefaults: Record<string, unknown>;
+} | null> {
+  const rows = await db()<
+    { title: string; description: string; base_price_minor: string; defaults: Record<string, unknown> | null }[]
+  >`
+    select p.title, p.description, p.base_price_minor, a.account_settings->'defaults' as defaults
+    from public.channel_listings cl
+    join public.skus s on s.id = cl.sku_id
+    join public.products p on p.id = s.product_id
+    join public.channel_accounts a on a.id = cl.channel_account_id
+    where cl.id = ${listingId}`;
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    title: r.title,
+    description: r.description,
+    basePriceMinor: Number(r.base_price_minor),
+    accountDefaults: r.defaults ?? {},
+  };
 }

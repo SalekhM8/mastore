@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
-import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { Button, Card, ChannelChip, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { updateProduct } from "../../actions";
@@ -15,7 +15,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, title, description, brand, condition, base_price_minor, cost_minor, attributes, product_photos(storage_path, position), skus(barcode, deleted_at)",
+      "id, title, description, brand, condition, base_price_minor, cost_minor, attributes, product_photos(storage_path, position), skus(barcode, deleted_at, channel_listings(id, status, managed, own_fields, channel_accounts(channel, display_name, deleted_at)))",
     )
     .eq("workspace_id", workspace.id)
     .eq("id", id)
@@ -41,6 +41,23 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";
+  const live = (
+    (product.skus ?? []) as Array<{
+      deleted_at: string | null;
+      channel_listings: Array<{
+        id: string;
+        status: string;
+        managed: boolean;
+        own_fields: string[] | null;
+        channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
+      }> | null;
+    }>
+  )
+    .filter((s) => !s.deleted_at)
+    .flatMap((s) => s.channel_listings ?? [])
+    .filter(
+      (l) => l.managed && ["active", "pending", "error"].includes(l.status) && l.channel_accounts?.deleted_at === null,
+    );
   const photos = ((product.product_photos ?? []) as Array<{ storage_path: string; position: number }>)
     .sort((a, b) => a.position - b.position)
     .map((p) => p.storage_path);
@@ -62,7 +79,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
         <PageHeader
           eyebrow="Products"
           title="Edit product"
-          description="Saving sends the changed details to every live listing."
+          description="Saving sends what you changed to the marketplaces you tick below."
         />
       </div>
       {error ? <Notice kind="error">{error}</Notice> : null}
@@ -204,6 +221,29 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
             undefined,
             true,
           )}
+          {live.length > 0 ? (
+            <fieldset className="flex flex-col gap-2 border-t border-line pt-4 sm:col-span-2">
+              <legend className={labelClass}>Send these changes to</legend>
+              <input type="hidden" name="send_to_shown" value="1" />
+              {live.map((l) => {
+                const own = (l.own_fields ?? []).filter((f) => ["title", "price", "description"].includes(f));
+                return (
+                  <label key={l.id} className="flex flex-wrap items-center gap-3 text-[15px]">
+                    <input type="checkbox" name="send_to" value={l.id} defaultChecked />
+                    {l.channel_accounts ? <ChannelChip channel={l.channel_accounts.channel} label /> : null}
+                    <span className="text-ink-2">{l.channel_accounts?.display_name}</span>
+                    {own.length > 0 ? (
+                      <span className="t-small text-ink-2">keeps its own {own.join(" and ")}</span>
+                    ) : null}
+                  </label>
+                );
+              })}
+              <span className="t-small text-ink-2">
+                Untick a marketplace to leave it as it is. It then keeps its own title, price or description until you
+                choose "Use Mastore's" on the product. Stock is always shared.
+              </span>
+            </fieldset>
+          ) : null}
           <div className="sm:col-span-2">
             <Button type="submit">Save and update listings</Button>
           </div>

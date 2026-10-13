@@ -8,11 +8,12 @@ import { createPendingListing, createProductWithSku, getProductForListing } from
 import { getChannelAccount } from "@/db/channel-accounts";
 import { db, db as dbClient, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { liveListingsForSku } from "@/db/listings";
+import { addOwnFields, getListing, liveListingsForSku, mastoreValuesForListing, removeOwnField } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } from "@/db/push-jobs";
 import type { ListingDraft } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
+import { fieldsTouched, OWN_FIELDS, withoutOwn } from "@/domain/listings/own-fields";
 import { priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { enrichProductFromChannels } from "@/jobs/enrich";
@@ -350,11 +351,24 @@ export async function updateProduct(formData: FormData): Promise<void> {
         select id, account_settings from public.channel_accounts where workspace_id = ${workspace.id}`
     ).map((r) => [r.id, r.account_settings]),
   );
+  // "Send these changes to": a shop left unticked keeps its own title, price or description from now on.
+  const chosen = formData.has("send_to_shown") ? new Set(formData.getAll("send_to").map(String)) : null;
   const jobIds: string[] = [];
+  let keptOwn = 0;
   for (const l of live) {
     if (l.external_listing_id.startsWith("pending:")) continue;
+    if (chosen && !chosen.has(l.id)) {
+      await addOwnFields(l.id, fieldsTouched(changes));
+      keptOwn++;
+      continue;
+    }
+    const forShop = withoutOwn(changes, l.own_fields ?? []);
+    if (Object.keys(forShop).length === 0) {
+      keptOwn++;
+      continue;
+    }
     const rule = ruleFrom(settings.get(l.channel_account_id)?.defaults as Record<string, unknown> | undefined);
-    const perShop = changes.priceMinor !== undefined ? { ...changes, priceMinor: priceFor(priceMinor, rule) } : changes;
+    const perShop = forShop.priceMinor !== undefined ? { ...forShop, priceMinor: priceFor(priceMinor, rule) } : forShop;
     jobIds.push(
       await enqueueListingUpdateJob({
         workspaceId: workspace.id,
@@ -374,8 +388,61 @@ export async function updateProduct(formData: FormData): Promise<void> {
   const r = await requestPushesOrRun(jobIds);
   revalidatePath(back);
   redirect(
-    `${back}?notice=${encodeURIComponent(`Saved. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued for update" : "updated"}.`)}`,
+    `${back}?notice=${encodeURIComponent(`Saved. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued for update" : "updated"}${keptOwn > 0 ? `, ${keptOwn} kept as ${keptOwn === 1 ? "it was" : "they were"}` : ""}.`)}`,
   );
+}
+
+const FollowForm = z.object({
+  productId: z.string().uuid(),
+  listingId: z.string().uuid(),
+  field: z.enum(OWN_FIELDS),
+});
+
+const FIELD_WORD: Record<(typeof OWN_FIELDS)[number], string> = {
+  title: "title",
+  price: "price",
+  description: "description",
+};
+
+/** One listing follows the product again for one field, and gets Mastore's value now. */
+export async function followMastore(formData: FormData): Promise<void> {
+  const { workspace } = await requireWorkspace();
+  const parsed = FollowForm.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  const f = parsed.data;
+  const back = `/app/catalogue/${f.productId}`;
+  const product = await getProductForListing(workspace.id, f.productId);
+  const listing = await getListing(f.listingId);
+  const values = await mastoreValuesForListing(f.listingId);
+  if (!product || !listing || !values || listing.workspace_id !== workspace.id || listing.sku_id !== product.sku_id) {
+    redirect(`${back}?error=${encodeURIComponent("That listing was not found.")}`);
+  }
+  const account = await getChannelAccount(listing.channel_account_id);
+  const label = account ? CHANNEL_LABEL[account.channel] : "This marketplace";
+  await removeOwnField(listing.id, f.field);
+  const change =
+    f.field === "title"
+      ? { title: values.title }
+      : f.field === "price"
+        ? { priceMinor: priceFor(values.basePriceMinor, ruleFrom(values.accountDefaults)) }
+        : { description: values.description };
+  const jobId = await enqueueListingUpdateJob({
+    workspaceId: workspace.id,
+    channelAccountId: listing.channel_account_id,
+    channelListingId: listing.id,
+    changes: change,
+    quantity: product.on_hand,
+    ledgerSeq: Number(product.last_event_seq),
+  });
+  await logActivity({
+    workspaceId: workspace.id,
+    skuId: product.sku_id,
+    channelAccountId: listing.channel_account_id,
+    message: `${label}: follows your Mastore ${FIELD_WORD[f.field]} again.`,
+  });
+  await requestPushesOrRun([jobId]);
+  revalidatePath(back);
+  redirect(`${back}?notice=${encodeURIComponent(`${label} now uses your Mastore ${FIELD_WORD[f.field]}.`)}`);
 }
 
 const RemoveForm = z.object({ productId: z.string().uuid(), confirm: z.literal("on") });
