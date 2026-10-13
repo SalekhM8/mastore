@@ -32,11 +32,27 @@ interface ImportStatus {
   finished_at?: string;
 }
 
+/** "12 Oct, 15:35": short enough to sit on one line in the table. */
+function when(iso: string | null | undefined): string {
+  if (!iso) return "never";
+  return new Date(iso).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/London",
+  });
+}
+
+function plural(n: number, one: string): string {
+  return `${n} ${one}${n === 1 ? "" : "s"}`;
+}
+
 function describeImport(s: ImportStatus | undefined): string {
   if (!s?.state) return "Not imported yet";
   if (s.state === "running") return `Importing… ${s.seen ?? 0} so far`;
   if (s.state === "failed") return `Import failed: ${s.error ?? "unknown error"}`;
-  return `${s.seen ?? 0} listings, ${s.created ?? 0} new products${s.finished_at ? `, ${new Date(s.finished_at).toLocaleString("en-GB")}` : ""}`;
+  return `${plural(s.seen ?? 0, "listing")}, ${s.created ?? 0} new`;
 }
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
@@ -74,13 +90,11 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         <Table>
           <thead>
             <tr>
-              <Th>Channel</Th>
-              <Th>Account</Th>
+              <Th>Marketplace</Th>
               <Th>Status</Th>
               <Th>Listings</Th>
               <Th>Sync</Th>
-              <Th>Last inbound</Th>
-              <Th>Last outbound</Th>
+              <Th>Activity</Th>
             </tr>
           </thead>
           <tbody>
@@ -91,12 +105,10 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                 <tr key={a.id}>
                   <Td>
                     <ChannelChip channel={a.channel} label />
-                  </Td>
-                  <Td>
-                    {a.display_name} <span className="text-ink-2">({a.marketplace})</span>
+                    <div className="mt-2 font-medium">{a.display_name}</div>
                     <a
                       href={`/app/channels/${a.id}/settings`}
-                      className="mt-1 block t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
+                      className="mt-0.5 inline-block t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
                     >
                       Shop settings
                     </a>
@@ -105,15 +117,16 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     <Badge tone={st.tone}>{st.label}</Badge>
                   </Td>
                   <Td>
-                    <div className="flex items-center gap-3">
-                      <span className="text-ink-2">{describeImport(imp)}</span>
-                      <form action={importListingsAction}>
-                        <input type="hidden" name="accountId" value={a.id} />
-                        <Button type="submit" tone="tertiary" size="sm">
-                          {imp?.state ? "Import again" : "Import listings"}
-                        </Button>
-                      </form>
-                    </div>
+                    <div className="text-ink-2">{describeImport(imp)}</div>
+                    {imp?.finished_at ? (
+                      <div className="t-small tnum whitespace-nowrap text-ink-2">{when(imp.finished_at)}</div>
+                    ) : null}
+                    <form action={importListingsAction} className="mt-2">
+                      <input type="hidden" name="accountId" value={a.id} />
+                      <Button type="submit" tone="tertiary" size="sm">
+                        {imp?.state ? "Import again" : "Import listings"}
+                      </Button>
+                    </form>
                   </Td>
                   <Td>
                     <form action={setSyncEnabled}>
@@ -132,20 +145,14 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     </form>
                   </Td>
                   <Td className="text-ink-2">
-                    <div className="flex items-center gap-2">
-                      <span className="tnum">
-                        {a.last_inbound_at ? new Date(a.last_inbound_at).toLocaleString("en-GB") : "never"}
-                      </span>
-                      <form action={checkOrdersNow}>
-                        <input type="hidden" name="accountId" value={a.id} />
-                        <Button type="submit" tone="tertiary" size="sm">
-                          Check now
-                        </Button>
-                      </form>
-                    </div>
-                  </Td>
-                  <Td className="tnum text-ink-2">
-                    {a.last_outbound_at ? new Date(a.last_outbound_at).toLocaleString("en-GB") : "never"}
+                    <div className="t-small tnum whitespace-nowrap">In: {when(a.last_inbound_at)}</div>
+                    <div className="t-small tnum whitespace-nowrap">Out: {when(a.last_outbound_at)}</div>
+                    <form action={checkOrdersNow} className="mt-2">
+                      <input type="hidden" name="accountId" value={a.id} />
+                      <Button type="submit" tone="tertiary" size="sm">
+                        Check now
+                      </Button>
+                    </form>
                   </Td>
                 </tr>
               );
