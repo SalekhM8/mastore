@@ -126,6 +126,12 @@ export const IconDots = (p: P) => (
     <path d="M6 12h.01M12 12h.01M18 12h.01" strokeWidth="3" />
   </Svg>
 );
+export const IconChat = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+    <path d="M8.5 10.5h7M8.5 13h4" />
+  </Svg>
+);
 export const IconSync = (p: P) => (
   <Svg {...p}>
     <path d="M4 9a8 8 0 0 1 14.3-3.3L20 7.5M20 4v3.5h-3.5M20 15a8 8 0 0 1-14.3 3.3L4 16.5M4 20v-3.5h3.5" />

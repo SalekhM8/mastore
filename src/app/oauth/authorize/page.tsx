@@ -1,0 +1,86 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { Button } from "@/components/ui";
+import { env } from "@/lib/env";
+import { AUTHORIZE_KEYS, type AuthorizeParams, checkAuthorize } from "@/lib/mcp/authorize";
+import { currentUser } from "@/lib/supabase/server";
+import { firstWorkspace } from "@/lib/workspace";
+import { decideConnection } from "./actions";
+
+const CAN = [
+  "See your products, stock, sales, returns and marketplaces",
+  "Add and edit products, and publish them to your connected marketplaces",
+  "Change stock and prices everywhere",
+  "Remove products and end listings, after asking you in the chat",
+];
+
+/** "Claude wants to connect to Mastore": the OAuth consent page for the Claude and ChatGPT connector. */
+export default async function AuthorizePage(props: PageProps<"/oauth/authorize">) {
+  const sp = await props.searchParams;
+  const params: AuthorizeParams = {};
+  for (const k of AUTHORIZE_KEYS) {
+    const v = sp[k];
+    if (typeof v === "string" && v) params[k] = v;
+  }
+  const check = await checkAuthorize(env().OAUTH_STATE_SECRET, params);
+  if (!check.ok && "redirect" in check) redirect(check.redirect);
+  if (!check.ok) {
+    return (
+      <AuthShell title="This connection can't go ahead" error={check.message}>
+        <Link href="/app" className="t-small font-semibold text-orange-600 hover:underline">
+          Go to Mastore
+        </Link>
+      </AuthShell>
+    );
+  }
+  const user = await currentUser();
+  if (!user) {
+    const qs = new URLSearchParams(params as Record<string, string>).toString();
+    redirect(`/login?next=${encodeURIComponent(`/oauth/authorize?${qs}`)}`);
+  }
+  const workspace = await firstWorkspace();
+  if (!workspace) {
+    return (
+      <AuthShell title="Finish setting up Mastore first">
+        <p className="text-ink-2">Name your workspace and connect a marketplace, then add the connector again.</p>
+        <Link
+          href="/app/onboarding"
+          className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline"
+        >
+          Set up Mastore
+        </Link>
+      </AuthShell>
+    );
+  }
+  const name = check.client.name;
+  const returnHost = new URL(check.redirectUri).host;
+  return (
+    <AuthShell title={`Connect ${name} to Mastore`}>
+      <p className="text-ink-2">
+        {name} will manage the <span className="font-semibold text-ink">{workspace.name}</span> workspace as{" "}
+        {user.email ?? "you"}. It will be able to:
+      </p>
+      <ul className="mt-3 flex list-disc flex-col gap-1.5 pl-5 text-[15px] text-ink-2">
+        {CAN.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+      <p className="mt-4 t-small text-ink-2">
+        You will go back to <span className="font-semibold text-ink">{returnHost}</span>. Disconnect it any time from AI
+        assistants in Mastore.
+      </p>
+      <form action={decideConnection} className="mt-6 flex flex-wrap items-center gap-3">
+        {Object.entries(params).map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
+        <Button type="submit" name="decision" value="allow">
+          Allow
+        </Button>
+        <Button type="submit" name="decision" value="deny" tone="tertiary">
+          Cancel
+        </Button>
+      </form>
+    </AuthShell>
+  );
+}

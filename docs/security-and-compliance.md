@@ -344,6 +344,17 @@ Photos upload directly to Supabase Storage using a short-lived signed upload URL
 
 ---
 
+## 7a. AI assistants (Claude and ChatGPT connector)
+
+Mastore is an MCP server at `/api/mcp` (Streamable HTTP, stateless) and its own OAuth 2.1 authorization server, so a seller can run Mastore from Claude or ChatGPT. Added 13 Oct 2026.
+
+- **Discovery.** `/.well-known/oauth-protected-resource` (RFC 9728, also served under `/api/mcp`) names Mastore as the authorization server; `/.well-known/oauth-authorization-server` (RFC 8414, mirrored at `openid-configuration`) lists the endpoints. A request to `/api/mcp` without a valid token gets 401 with `WWW-Authenticate: Bearer ... resource_metadata=...`.
+- **Clients.** Dynamic Client Registration at `/oauth/register` (RFC 7591) returns a client_id that is the client's name and redirect URIs, HMAC-signed; nothing stored. Client ID Metadata Documents (MCP 2026-07-28) are also accepted: an https client_id is fetched once at authorization (5 s timeout, 64 KB cap, no redirects, no IP literals, localhost or internal names) and must name itself and list its redirect URIs. Redirect URIs must be https, or http on loopback, and match exactly.
+- **Consent.** `/oauth/authorize` requires a Mastore session (sign-in returns there) and shows the client's name, the workspace, what it can do and where the browser goes back to. Errors before the redirect URI is trusted are shown on our page, never redirected. PKCE S256 is mandatory.
+- **Tokens.** Self-contained and HMAC-SHA256 signed under a key derived from `OAUTH_STATE_SECRET` for this purpose only: code 2 minutes, access 1 hour, refresh 30 days (rotated on use). Each carries user, workspace, client and the workspace's token generation. Every use checks signature, expiry, the generation, and that the user is still a member of the workspace. "Disconnect AI assistants" (`/app/assistants`) bumps `workspaces.settings.mcp_token_gen`, which voids every code, access and refresh token of that workspace at once. Codes are not single-use: PKCE makes a stolen code useless without the verifier. A leaked refresh token stays valid until disconnect or expiry; there is no per-token revocation list.
+- **Tools.** Fifteen tools act as the signed-in seller, scoped to their workspace in every query, through `src/lib/operations/catalogue.ts`, the same functions the app's forms call. Changes are refused while billing has the workspace locked. `remove_product` requires an explicit `confirm: true` and is marked destructive; the instructions tell the assistant to ask the seller before removing products, turning sync off or repricing in bulk. Photos are accepted only as https links; the assistant cannot read files from the seller's device.
+- **Logging.** Connecting is written to the activity log with the client's name and the user's email. Tokens are never logged.
+
 ## 8. Logging, monitoring, incident response
 
 ### What we log

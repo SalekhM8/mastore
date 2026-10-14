@@ -1,23 +1,17 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createPendingListing, createProductWithSku, getProductForListing } from "@/db/catalogue";
+import { createPendingListing, getProductForListing } from "@/db/catalogue";
 import { getChannelAccount } from "@/db/channel-accounts";
-import { db, db as dbClient, json } from "@/db/client";
-import { applyLedgerEvent } from "@/db/ledger";
-import { addOwnFields, getListing, liveListingsForSku, mastoreValuesForListing, removeOwnField } from "@/db/listings";
-import { logActivity } from "@/db/ops";
-import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } from "@/db/push-jobs";
+import { enqueueListingCreateJob } from "@/db/push-jobs";
 import type { ListingDraft } from "@/domain/channels/types";
-import { manualKey } from "@/domain/ledger/idempotency";
-import { fieldsTouched, OWN_FIELDS, withoutOwn } from "@/domain/listings/own-fields";
-import { priceFor, ruleFrom } from "@/domain/pricing/rules";
+import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { requestPushesOrRun } from "@/jobs/push";
+import * as ops from "@/lib/operations/catalogue";
 import { requireWorkspace } from "@/lib/workspace";
 
 const ETSY_WHEN_MADE = [
@@ -75,8 +69,11 @@ const ProductForm = z.object({
   photos: z.string().optional(),
 });
 
-function generatedSku(): string {
-  return `MAS-${randomBytes(3).toString("hex").toUpperCase()}`;
+function photoLines(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter((x) => /^https?:\/\//.test(x));
 }
 
 export async function createProduct(formData: FormData): Promise<void> {
@@ -88,50 +85,35 @@ export async function createProduct(formData: FormData): Promise<void> {
     );
   }
   const f = parsed.data;
-  const sku = f.sku && f.sku.length > 0 ? f.sku : generatedSku();
-  const photoUrls = (f.photos ?? "")
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter((s) => /^https?:\/\//.test(s));
-
-  const { productId, skuId } = await createProductWithSku({
-    workspaceId: workspace.id,
-    title: f.title,
-    itemType: f.quantity <= 1 ? "unique" : "stocked",
-    priceMinor: Math.round(f.price * 100),
-    sku,
-    condition: f.condition,
-    attributes: {
+  const attributes: Record<string, string> = {
+    ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
+    ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
+    ...(f.etsy_who_made ? { etsy_who_made: f.etsy_who_made } : {}),
+    ...(f.etsy_is_supply ? { etsy_is_supply: f.etsy_is_supply } : {}),
+    ...(f.etsy_when_made ? { etsy_when_made: f.etsy_when_made } : {}),
+    ...(f.tiktok_category_id ? { tiktok_category_id: f.tiktok_category_id } : {}),
+    ...(f.depop_department ? { depop_department: f.depop_department } : {}),
+    ...(f.depop_product_type ? { depop_product_type: f.depop_product_type } : {}),
+  };
+  const { productId } = await ops.createProduct(
+    { workspaceId: workspace.id, userId },
+    {
+      title: f.title,
+      description: f.description,
+      priceMinor: Math.round(f.price * 100),
+      quantity: f.quantity,
+      condition: f.condition,
+      ...(f.brand ? { brand: f.brand } : {}),
       ...(f.colour ? { colour: f.colour } : {}),
       ...(f.size ? { size: f.size } : {}),
       ...(f.material ? { material: f.material } : {}),
-      ...(f.asin ? { asin: f.asin.toUpperCase() } : {}),
-      ...(f.etsy_taxonomy_id ? { etsy_taxonomy_id: String(f.etsy_taxonomy_id) } : {}),
-      ...(f.etsy_who_made ? { etsy_who_made: f.etsy_who_made } : {}),
-      ...(f.etsy_is_supply ? { etsy_is_supply: f.etsy_is_supply } : {}),
-      ...(f.etsy_when_made ? { etsy_when_made: f.etsy_when_made } : {}),
-      ...(f.tiktok_category_id ? { tiktok_category_id: f.tiktok_category_id } : {}),
-      ...(f.depop_department ? { depop_department: f.depop_department } : {}),
-      ...(f.depop_product_type ? { depop_product_type: f.depop_product_type } : {}),
+      costMinor: f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100),
+      ...(f.sku ? { sku: f.sku } : {}),
+      ...(f.barcode ? { barcode: f.barcode } : {}),
+      photoUrls: photoLines(f.photos),
+      attributes,
     },
-  });
-  const sql = db();
-  await sql`update public.products set description = ${f.description}, brand = ${f.brand ?? null},
-            cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)} where id = ${productId}`;
-  if (f.barcode) await sql`update public.skus set barcode = ${f.barcode} where id = ${skuId}`;
-  for (const [i, url] of photoUrls.entries()) {
-    await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${productId}, ${i}, ${url})`;
-  }
-  await applyLedgerEvent({
-    workspaceId: workspace.id,
-    skuId,
-    kind: "restock",
-    quantityDelta: f.quantity,
-    idempotencyKey: manualKey({ userId, skuId, action: "restock", clientId: "initial" }),
-    actor: `user:${userId}`,
-    metadata: { reason: "created in Mastore" },
-  });
-  await logActivity({ workspaceId: workspace.id, skuId, message: `Added ${f.title} with ${f.quantity} in stock.` });
+  );
   revalidatePath("/app/catalogue");
   redirect(`/app/catalogue/${productId}`);
 }
@@ -237,33 +219,17 @@ export async function setStock(formData: FormData): Promise<void> {
   const parsed = StockForm.safeParse({ productId: formData.get("productId"), quantity: formData.get("quantity") });
   if (!parsed.success) redirect("/app/catalogue?error=Bad+request");
   const back = `/app/catalogue/${parsed.data.productId}`;
-  const product = await getProductForListing(workspace.id, parsed.data.productId);
-  if (!product) redirect(`${back}?error=Not+found`);
-  const delta = parsed.data.quantity - product.on_hand;
-  if (delta === 0) redirect(`${back}?notice=${encodeURIComponent("Stock already at that number.")}`);
-  const result = await applyLedgerEvent({
-    workspaceId: workspace.id,
-    skuId: product.sku_id,
-    kind: delta > 0 ? "restock" : "manual_adjust",
-    quantityDelta: delta,
-    idempotencyKey: manualKey({
-      userId,
-      skuId: product.sku_id,
-      action: delta > 0 ? "restock" : "adjust",
-      clientId: `${Date.now()}`,
-    }),
-    actor: `user:${userId}`,
-    metadata: { set_to: parsed.data.quantity },
-  });
-  await logActivity({
-    workspaceId: workspace.id,
-    skuId: product.sku_id,
-    message: `${product.title}: stock set to ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} queued.`,
-  });
-  const r = await requestPushesOrRun(result.job_ids);
+  let r: Awaited<ReturnType<typeof ops.setStock>>;
+  try {
+    r = await ops.setStock({ workspaceId: workspace.id, userId }, parsed.data.productId, parsed.data.quantity);
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${back}?error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
+  if (r.unchanged) redirect(`${back}?notice=${encodeURIComponent("Stock already at that number.")}`);
   revalidatePath(back);
   redirect(
-    `${back}?notice=${encodeURIComponent(`Stock set to ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued" : "sent"}.`)}`,
+    `${back}?notice=${encodeURIComponent(`Stock set to ${r.onHand}. ${r.updates} channel update${r.updates === 1 ? "" : "s"} sent.`)}`,
   );
 }
 
@@ -301,7 +267,7 @@ const EditForm = z.object({
 
 /** Edit the product once; every live listing gets the changed fields. */
 export async function updateProduct(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspace();
   const parsed = EditForm.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
     const id = String(formData.get("productId") ?? "");
@@ -311,84 +277,37 @@ export async function updateProduct(formData: FormData): Promise<void> {
   }
   const f = parsed.data;
   const back = `/app/catalogue/${f.productId}`;
-  const product = await getProductForListing(workspace.id, f.productId);
-  if (!product) redirect("/app/catalogue?error=Not+found");
-  const priceMinor = Math.round(f.price * 100);
-  const photoUrls = (f.photos ?? "")
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter((s) => /^https?:\/\//.test(s));
-  const sql = db();
-  await sql`update public.products set title = ${f.title}, description = ${f.description}, base_price_minor = ${priceMinor},
-            condition = ${f.condition}, brand = ${f.brand ?? null},
-            cost_minor = ${f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100)},
-            attributes = attributes || ${json(sql, { colour: f.colour || null, size: f.size || null, material: f.material || null })}
-            where id = ${f.productId} and workspace_id = ${workspace.id}`;
-  await sql`update public.skus set barcode = ${f.barcode || null} where id = ${product.sku_id}`;
-  await sql`delete from public.product_photos where product_id = ${f.productId}`;
-  for (const [i, url] of photoUrls.entries()) {
-    await sql`insert into public.product_photos (workspace_id, product_id, position, storage_path) values (${workspace.id}, ${f.productId}, ${i}, ${url})`;
-  }
-  // Only what the seller actually changed goes to the marketplaces. Sending unchanged fields would
-  // overwrite content the seller wrote on the channel itself, such as an eBay description Mastore never imported.
-  const changes: Record<string, unknown> = {
-    ...(f.title !== product.title ? { title: f.title } : {}),
-    ...(f.description && f.description !== product.description ? { description: f.description } : {}),
-    ...(priceMinor !== Number(product.base_price_minor) ? { priceMinor } : {}),
-    ...(f.condition !== product.condition ? { condition: f.condition } : {}),
-    ...(f.brand && f.brand !== (product.brand ?? "") ? { brand: f.brand } : {}),
-    ...(photoUrls.length && photoUrls.join("\n") !== product.photo_urls.join("\n") ? { photoUrls } : {}),
-  };
-  if (Object.keys(changes).length === 0) {
-    revalidatePath(back);
-    redirect(`${back}?notice=${encodeURIComponent("Saved. Nothing that the marketplaces show was changed.")}`);
-  }
-  const live = await liveListingsForSku(product.sku_id);
-  // Each shop's price rule applies to a price change, so "Amazon +15%" stays true after edits.
-  const settings = new Map(
-    (
-      await dbClient()<{ id: string; account_settings: Record<string, unknown> }[]>`
-        select id, account_settings from public.channel_accounts where workspace_id = ${workspace.id}`
-    ).map((r) => [r.id, r.account_settings]),
-  );
   // "Send these changes to": a shop left unticked keeps its own title, price or description from now on.
-  const chosen = formData.has("send_to_shown") ? new Set(formData.getAll("send_to").map(String)) : null;
-  const jobIds: string[] = [];
-  let keptOwn = 0;
-  for (const l of live) {
-    if (l.external_listing_id.startsWith("pending:")) continue;
-    if (chosen && !chosen.has(l.id)) {
-      await addOwnFields(l.id, fieldsTouched(changes));
-      keptOwn++;
-      continue;
-    }
-    const forShop = withoutOwn(changes, l.own_fields ?? []);
-    if (Object.keys(forShop).length === 0) {
-      keptOwn++;
-      continue;
-    }
-    const rule = ruleFrom(settings.get(l.channel_account_id)?.defaults as Record<string, unknown> | undefined);
-    const perShop = forShop.priceMinor !== undefined ? { ...forShop, priceMinor: priceFor(priceMinor, rule) } : forShop;
-    jobIds.push(
-      await enqueueListingUpdateJob({
-        workspaceId: workspace.id,
-        channelAccountId: l.channel_account_id,
-        channelListingId: l.id,
-        changes: perShop,
-        quantity: product.on_hand,
-        ledgerSeq: Number(product.last_event_seq),
-      }),
+  const sendTo = formData.has("send_to_shown") ? new Set(formData.getAll("send_to").map(String)) : null;
+  let r: Awaited<ReturnType<typeof ops.updateProduct>>;
+  try {
+    r = await ops.updateProduct(
+      { workspaceId: workspace.id, userId },
+      f.productId,
+      {
+        title: f.title,
+        description: f.description,
+        priceMinor: Math.round(f.price * 100),
+        condition: f.condition,
+        brand: f.brand ?? "",
+        colour: f.colour ?? "",
+        size: f.size ?? "",
+        material: f.material ?? "",
+        costMinor: f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100),
+        barcode: f.barcode ?? "",
+        photoUrls: photoLines(f.photos),
+      },
+      sendTo,
     );
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`/app/catalogue?error=${encodeURIComponent(e.message)}`);
+    throw e;
   }
-  await logActivity({
-    workspaceId: workspace.id,
-    skuId: product.sku_id,
-    message: `${f.title}: details updated. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} being updated.`,
-  });
-  const r = await requestPushesOrRun(jobIds);
   revalidatePath(back);
+  if (!r.changed)
+    redirect(`${back}?notice=${encodeURIComponent("Saved. Nothing that the marketplaces show was changed.")}`);
   redirect(
-    `${back}?notice=${encodeURIComponent(`Saved. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "queued for update" : "updated"}${keptOwn > 0 ? `, ${keptOwn} kept as ${keptOwn === 1 ? "it was" : "they were"}` : ""}.`)}`,
+    `${back}?notice=${encodeURIComponent(`Saved. ${r.updated} listing${r.updated === 1 ? "" : "s"} updated${r.kept > 0 ? `, ${r.kept} kept as ${r.kept === 1 ? "it was" : "they were"}` : ""}.`)}`,
   );
 }
 
@@ -406,41 +325,18 @@ const FIELD_WORD: Record<(typeof OWN_FIELDS)[number], string> = {
 
 /** One listing follows the product again for one field, and gets Mastore's value now. */
 export async function followMastore(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspace();
   const parsed = FollowForm.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) redirect("/app/catalogue?error=Not+found");
   const f = parsed.data;
   const back = `/app/catalogue/${f.productId}`;
-  const product = await getProductForListing(workspace.id, f.productId);
-  const listing = await getListing(f.listingId);
-  const values = await mastoreValuesForListing(f.listingId);
-  if (!product || !listing || !values || listing.workspace_id !== workspace.id || listing.sku_id !== product.sku_id) {
-    redirect(`${back}?error=${encodeURIComponent("That listing was not found.")}`);
+  let label: string;
+  try {
+    ({ label } = await ops.followMastore({ workspaceId: workspace.id, userId }, f.productId, f.listingId, f.field));
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${back}?error=${encodeURIComponent(e.message)}`);
+    throw e;
   }
-  const account = await getChannelAccount(listing.channel_account_id);
-  const label = account ? CHANNEL_LABEL[account.channel] : "This marketplace";
-  await removeOwnField(listing.id, f.field);
-  const change =
-    f.field === "title"
-      ? { title: values.title }
-      : f.field === "price"
-        ? { priceMinor: priceFor(values.basePriceMinor, ruleFrom(values.accountDefaults)) }
-        : { description: values.description };
-  const jobId = await enqueueListingUpdateJob({
-    workspaceId: workspace.id,
-    channelAccountId: listing.channel_account_id,
-    channelListingId: listing.id,
-    changes: change,
-    quantity: product.on_hand,
-    ledgerSeq: Number(product.last_event_seq),
-  });
-  await logActivity({
-    workspaceId: workspace.id,
-    skuId: product.sku_id,
-    channelAccountId: listing.channel_account_id,
-    message: `${label}: follows your Mastore ${FIELD_WORD[f.field]} again.`,
-  });
-  await requestPushesOrRun([jobId]);
   revalidatePath(back);
   redirect(`${back}?notice=${encodeURIComponent(`${label} now uses your Mastore ${FIELD_WORD[f.field]}.`)}`);
 }
@@ -455,48 +351,15 @@ export async function removeProduct(formData: FormData): Promise<void> {
     redirect(
       `/app/catalogue/${String(formData.get("productId") ?? "")}?error=${encodeURIComponent("Tick the box to confirm removal.")}`,
     );
-  const product = await getProductForListing(workspace.id, parsed.data.productId);
-  if (!product) redirect("/app/catalogue?error=Not+found");
-  const live = await liveListingsForSku(product.sku_id);
-  const jobIds: string[] = [];
-  for (const l of live) {
-    if (l.external_listing_id.startsWith("pending:") || l.status === "ended") continue;
-    jobIds.push(
-      await enqueueStockJob({
-        workspaceId: workspace.id,
-        channelAccountId: l.channel_account_id,
-        channelListingId: l.id,
-        quantity: 0,
-        ledgerSeq: Number(product.last_event_seq),
-        priority: 0,
-        kind: "delist",
-        reason: "removed",
-      }),
-    );
+  let r: Awaited<ReturnType<typeof ops.removeProduct>>;
+  try {
+    r = await ops.removeProduct({ workspaceId: workspace.id, userId }, parsed.data.productId);
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`/app/catalogue?error=${encodeURIComponent(e.message)}`);
+    throw e;
   }
-  if (product.on_hand > 0) {
-    await applyLedgerEvent({
-      workspaceId: workspace.id,
-      skuId: product.sku_id,
-      kind: "manual_adjust",
-      quantityDelta: -product.on_hand,
-      idempotencyKey: manualKey({ userId, skuId: product.sku_id, action: "adjust", clientId: `remove-${Date.now()}` }),
-      actor: `user:${userId}`,
-      metadata: { reason: "product removed" },
-    });
-  }
-  const sql = db();
-  await sql`update public.channel_listings set managed = false where sku_id = ${product.sku_id} and status = 'pending'`;
-  await sql`update public.products set status = 'archived', deleted_at = now() where id = ${product.id} and workspace_id = ${workspace.id}`;
-  await sql`update public.skus set deleted_at = now() where id = ${product.sku_id}`;
-  await logActivity({
-    workspaceId: workspace.id,
-    skuId: product.sku_id,
-    message: `${product.title} removed. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} being ended.`,
-  });
-  const r = await requestPushesOrRun(jobIds);
   revalidatePath("/app/catalogue");
   redirect(
-    `/app/catalogue?notice=${encodeURIComponent(`${product.title} removed. ${jobIds.length} listing${jobIds.length === 1 ? "" : "s"} ${r.sent > 0 ? "being ended" : "ended"}.`)}`,
+    `/app/catalogue?notice=${encodeURIComponent(`${r.title} removed. ${r.ending} listing${r.ending === 1 ? "" : "s"} being ended.`)}`,
   );
 }

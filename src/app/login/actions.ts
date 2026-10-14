@@ -4,11 +4,17 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabase/server";
 
-const LinkForm = z.object({ email: z.string().email(), next: z.string().startsWith("/").default("/app") });
+/** Only a path on this site: "//host" and "/\\host" would send the browser elsewhere. */
+const SafeNext = z
+  .string()
+  .startsWith("/")
+  .refine((s) => !s.startsWith("//") && !s.startsWith("/\\"), "Must be a path on this site")
+  .default("/app");
+const LinkForm = z.object({ email: z.string().email(), next: SafeNext });
 const PasswordForm = z.object({
   email: z.string().email(),
   password: z.string().min(8).max(128),
-  next: z.string().startsWith("/").default("/app"),
+  next: SafeNext,
 });
 
 export async function sendMagicLink(formData: FormData): Promise<void> {

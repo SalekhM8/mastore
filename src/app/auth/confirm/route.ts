@@ -3,7 +3,11 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabase/server";
 
-const Next = z.string().startsWith("/").default("/app");
+const Next = z
+  .string()
+  .startsWith("/")
+  .refine((s) => !s.startsWith("//") && !s.startsWith("/\\"))
+  .default("/app");
 const OtpType = z.enum(["magiclink", "email", "signup", "recovery", "invite", "email_change"]);
 
 /**
