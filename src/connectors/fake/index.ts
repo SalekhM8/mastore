@@ -10,6 +10,13 @@ export class FakeConnector implements ChannelConnector {
   readonly pushed: Array<{ op: string; externalListingId: string; value?: number }> = [];
   private failNext: PushResult | null = null;
   private readonly remoteQty = new Map<string, number>();
+  /** What the marketplace shows for a listing's title and price; unset means not known. */
+  private readonly remoteDetails = new Map<string, { title?: string; priceMinor?: number }>();
+
+  /** Test helper: the seller edits the listing on the marketplace itself. */
+  editOnMarketplace(externalListingId: string, details: { title?: string; priceMinor?: number }): void {
+    this.remoteDetails.set(externalListingId, { ...this.remoteDetails.get(externalListingId), ...details });
+  }
 
   constructor(private readonly opts: { multiQuantity?: boolean; webhooks?: boolean } = {}) {}
 
@@ -108,10 +115,18 @@ export class FakeConnector implements ChannelConnector {
     this.pushed.push({ op: "create", externalListingId: id });
     return { kind: "ok", value: { externalListingId: id, externalIds: {} } };
   }
-  async updateListing(_a: AccountContext, listing: ListingRef): Promise<PushResult> {
+  async updateListing(
+    _a: AccountContext,
+    listing: ListingRef,
+    changes: { title?: string; priceMinor?: number } = {},
+  ): Promise<PushResult> {
     const f = this.consumeFailure();
     if (f) return f;
     this.pushed.push({ op: "update", externalListingId: listing.externalListingId });
+    this.editOnMarketplace(listing.externalListingId, {
+      ...(changes.title !== undefined ? { title: changes.title } : {}),
+      ...(changes.priceMinor !== undefined ? { priceMinor: changes.priceMinor } : {}),
+    });
     return { kind: "ok", value: undefined };
   }
   async delist(_a: AccountContext, listing: ListingRef): Promise<PushResult> {
@@ -126,8 +141,8 @@ export class FakeConnector implements ChannelConnector {
       kind: "ok" as const,
       value: {
         available: this.remoteQty.get(listing.externalListingId) ?? 0,
-        priceMinor: 1000,
-        title: `Remote ${listing.externalListingId}`,
+        priceMinor: this.remoteDetails.get(listing.externalListingId)?.priceMinor ?? 0,
+        title: this.remoteDetails.get(listing.externalListingId)?.title ?? "",
         status: "active" as const,
       },
     };

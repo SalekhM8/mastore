@@ -397,4 +397,28 @@ describe("edits and removal", () => {
     const [l] = await sql`select title_snapshot, price_minor from public.channel_listings where id = ${listing}`;
     expect(l).toEqual({ title_snapshot: "New title", price_minor: "999" });
   });
+
+  it("a title the seller changed on the marketplace is kept: Mastore sends only the price", async () => {
+    const { enqueueListingUpdateJob } = await import("@/db/push-jobs");
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, "store-own");
+    const listing = await listingOn(wsA, acct, f.skuId, "own-1", "Old title");
+    fake.editOnMarketplace("own-1", { title: "Title the seller wrote on the marketplace" });
+    const jobId = await enqueueListingUpdateJob({
+      workspaceId: wsA,
+      channelAccountId: acct,
+      channelListingId: listing,
+      changes: { title: "Mastore title", priceMinor: 1299 },
+      quantity: 1,
+      ledgerSeq: 0,
+    });
+    expect(await runPushJob("storefront", jobId)).toEqual({ outcome: "succeeded" });
+    const [l] =
+      await sql`select title_snapshot, price_minor, own_fields from public.channel_listings where id = ${listing}`;
+    expect(l).toEqual({
+      title_snapshot: "Title the seller wrote on the marketplace",
+      price_minor: "1299",
+      own_fields: ["title"],
+    });
+  });
 });

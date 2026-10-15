@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { disconnectAccount, getChannelAccount } from "@/db/channel-accounts";
-import { manageImportedListings } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
@@ -17,7 +16,7 @@ import { requireWorkspace } from "@/lib/workspace";
 const ToggleForm = z.object({ accountId: z.string().uuid(), enabled: z.enum(["0", "1"]) });
 const AccountForm = z.object({ accountId: z.string().uuid() });
 
-/** Turning sync on is what starts fan-out for an account. Off pauses pushes without losing them. */
+/** Pause or resume one shop. Off stops Mastore sending changes there; on catches it up with later changes. */
 export async function setSyncEnabled(formData: FormData): Promise<void> {
   const { workspace } = await requireWorkspace();
   const parsed = ToggleForm.safeParse({ accountId: formData.get("accountId"), enabled: formData.get("enabled") });
@@ -29,17 +28,6 @@ export async function setSyncEnabled(formData: FormData): Promise<void> {
     .eq("id", parsed.data.accountId)
     .eq("workspace_id", workspace.id);
   if (error) redirect(`/app/channels?error=${encodeURIComponent("Could not update the account.")}`);
-  if (parsed.data.enabled === "1") {
-    const taken = await manageImportedListings(workspace.id, parsed.data.accountId);
-    revalidatePath("/app/channels");
-    revalidatePath("/app/catalogue");
-    if (taken > 0) {
-      redirect(
-        `/app/channels?notice=${encodeURIComponent(`Sync is on. Mastore now manages ${taken} imported listing${taken === 1 ? "" : "s"} on this account.`)}`,
-      );
-    }
-    return;
-  }
   revalidatePath("/app/channels");
 }
 

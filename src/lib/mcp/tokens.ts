@@ -78,7 +78,7 @@ export function readClaims<K extends Kind>(
   kind: K,
   now = nowS(),
 ): (K extends "client" ? ClientClaims : K extends "code" ? CodeClaims : AccessClaims) | null {
-  if (!token || !token.startsWith(PREFIX[kind])) return null;
+  if (!token?.startsWith(PREFIX[kind])) return null;
   const body = token.slice(PREFIX[kind].length);
   const dot = body.indexOf(".");
   if (dot <= 0) return null;

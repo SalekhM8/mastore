@@ -1,3 +1,4 @@
+import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { ButtonLink, Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -41,6 +42,7 @@ export default async function OverviewPage() {
   return (
     <div>
       <PageHeader eyebrow="Dashboard" title={workspace.name} />
+      <ReviewPrompt workspaceId={workspace.id} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
         <Stat label="Active listings" value={listings.count ?? 0} href="/app/catalogue" icon={<IconTag size={24} />} />

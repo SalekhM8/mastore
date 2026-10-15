@@ -68,6 +68,12 @@ export async function importPage(
       });
       skuId = created.skuId;
       out.created++;
+      // The seller recognises an item by its photo; keep the marketplace's photos from the start.
+      for (const [i, url] of r.photoUrls.slice(0, 12).entries()) {
+        if (!/^https:\/\//.test(url)) continue;
+        await db()`insert into public.product_photos (workspace_id, product_id, position, storage_path)
+                   values (${row.workspace_id}, ${created.productId}, ${i}, ${url})`;
+      }
     }
     await upsertImportedListing({ workspaceId: row.workspace_id, channelAccountId: row.id, skuId, remote: r });
 
@@ -190,7 +196,7 @@ async function announceAdded(row: ChannelAccountRow, added: number): Promise<voi
   await logActivity({
     workspaceId: row.workspace_id,
     channelAccountId: row.id,
-    message: `${label}: ${added} new listing${added === 1 ? "" : "s"} found on ${label} and added to your catalogue.${row.sync_enabled ? " Sync is on, so Mastore now manages " + (added === 1 ? "it." : "them.") : ""}`,
+    message: `${label}: ${added} new listing${added === 1 ? "" : "s"} found on ${label} and added to your catalogue.${row.sync_enabled ? ` Sync is on, so Mastore now manages ${added === 1 ? "it." : "them."}` : ""}`,
   });
 }
 

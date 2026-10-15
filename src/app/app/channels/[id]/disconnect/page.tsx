@@ -23,9 +23,7 @@ export default async function DisconnectPage(props: PageProps<"/app/channels/[id
             not lower stock elsewhere.
           </li>
           <li>Mastore forgets its sign-in to this {label} account.</li>
-          <li>
-            Connect the same account again any time to pick up where you left off, with sync off until you turn it on.
-          </li>
+          <li>Connect the same account again any time to pick up where you left off.</li>
         </ul>
         <form action={disconnectAction} className="mt-6 flex flex-wrap items-center gap-3">
           <input type="hidden" name="accountId" value={row.id} />

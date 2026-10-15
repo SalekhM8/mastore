@@ -1,4 +1,5 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
 
@@ -75,11 +76,12 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
       <PageHeader
         eyebrow="Connections"
         title="Marketplaces"
-        description="Every marketplace account Mastore speaks to. Nothing is pushed to a marketplace until you turn its sync on."
+        description="Listings you publish from Mastore stay in sync from the start. Listings that were already on a marketplace start syncing after a quick check. Switch a shop's sync off to pause it."
       />
       <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <ReviewPrompt workspaceId={workspace.id} />
 
       {(accounts?.length ?? 0) === 0 ? (
         <Empty title="No marketplaces connected" icon={<IconLink size={40} />}>

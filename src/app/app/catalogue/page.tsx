@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import {
   Badge,
   type BadgeTone,
@@ -52,6 +53,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
       />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <ReviewPrompt workspaceId={workspace.id} />
       {(products?.length ?? 0) === 0 ? (
         <Empty
           title="No products yet"

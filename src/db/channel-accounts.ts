@@ -40,7 +40,7 @@ export async function loadAccountContext(
   id: string,
 ): Promise<{ row: ChannelAccountRow; context: AccountContext } | null> {
   const row = await getChannelAccount(id);
-  if (!row || !row.credentials_ciphertext) return null;
+  if (!row?.credentials_ciphertext) return null;
   const key = masterKey();
   if (row.credentials_key_id !== key.id) {
     throw new Error(
@@ -94,10 +94,10 @@ export async function upsertConnectedAccount(input: {
 }): Promise<string> {
   const sql = db();
   const rows = await sql<{ id: string }[]>`
-    insert into public.channel_accounts (workspace_id, channel, external_account_id, display_name, marketplace, status, account_settings)
-    values (${input.workspaceId}, ${input.channel}, ${input.externalAccountId}, ${input.displayName}, ${input.marketplace}, 'healthy', ${json(sql, input.settings ?? {})})
+    insert into public.channel_accounts (workspace_id, channel, external_account_id, display_name, marketplace, status, sync_enabled, account_settings)
+    values (${input.workspaceId}, ${input.channel}, ${input.externalAccountId}, ${input.displayName}, ${input.marketplace}, 'healthy', true, ${json(sql, input.settings ?? {})})
     on conflict (workspace_id, channel, external_account_id)
-    do update set display_name = excluded.display_name, status = 'healthy', deleted_at = null
+    do update set display_name = excluded.display_name, status = 'healthy', deleted_at = null, sync_enabled = true
     returning id`;
   const row = rows[0];
   if (!row) throw new Error("upsertConnectedAccount returned no row");
@@ -148,7 +148,7 @@ export async function mergeAccountSettings(id: string, settings: Record<string, 
 /**
  * Disconnect: Mastore stops speaking to this account. Sync off, stored credentials erased, queued
  * pushes cancelled, the account hidden. Listings stay live on the marketplace and keep their link to
- * products, so connecting the same account again resumes where it stopped (with sync off).
+ * products, so connecting the same account again resumes where it stopped.
  */
 export async function disconnectAccount(workspaceId: string, id: string): Promise<boolean> {
   const sql = db();

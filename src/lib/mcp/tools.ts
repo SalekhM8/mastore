@@ -1,12 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { manageImportedListings } from "@/db/listings";
 import { access, type BillingState } from "@/domain/billing";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
 import * as ops from "@/lib/operations/catalogue";
+import { applyReview, loadReview } from "@/lib/operations/review";
 import { billingConfigured } from "@/lib/stripe";
 import { issuer } from "./metadata";
 import type { McpPrincipal } from "./session";
@@ -24,6 +24,7 @@ How to work:
 - Marketplaces can be named by their name ("ebay", "amazon", "etsy", "tiktok") or by the marketplace_account_id from list_marketplaces.
 - update_product sends only what changed. Pass only_marketplaces to change some marketplaces and leave the others as they are (those keep their own title, price or description until use_mastore_value).
 - Photos must be public https image links. If the seller's photos are only in this chat, give them the add_photos_url from create_product or get_product so they can add them in Mastore.
+- After a marketplace is connected, listings already on it wait for review_imported_listings and confirm_imported_listings before they sync.
 - Always confirm with the seller before remove_product, before turning sync off, and before changing prices on many products at once.
 - Amazon titles come from Amazon's catalogue; Amazon matches products by barcode (EAN, UPC or ISBN).`;
 
@@ -561,6 +562,70 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
   );
 
   server.registerTool(
+    "review_imported_listings",
+    {
+      title: "Check imported listings",
+      description:
+        "Listings that were already on a marketplace wait for one check before Mastore syncs them. Shows the ones that look like the same item on more than one marketplace (with why: same SKU, same barcode or similar titles) and a safe stock number for each. Go through them with the seller, then call confirm_imported_listings.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    async () =>
+      guarded(principal(), false, async ({ workspaceId }) => {
+        const r = await loadReview(workspaceId);
+        return ok({
+          waiting: r.waiting,
+          from: r.marketplaces,
+          groups: r.groups.map((g, i) => ({
+            group: i,
+            why: g.reason === "sku" ? "same SKU" : g.reason === "barcode" ? "same barcode" : "similar titles",
+            likely_same_item: g.strong,
+            suggested_stock: g.suggestedStock,
+            products: g.products.map((p) => ({
+              product_id: p.productId,
+              title: p.title,
+              photo: p.photo,
+              listings: p.listings.map((l) => ({
+                marketplace: l.marketplace,
+                price_gbp: pounds(l.priceMinor),
+                stock_there: l.quantity,
+              })),
+            })),
+          })),
+          review_page: `${issuer()}/app/catalogue/review`,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "confirm_imported_listings",
+    {
+      title: "Confirm imported listings and start syncing",
+      description:
+        "Apply the seller's answers from review_imported_listings: for each group, whether it is the same item (merge into one product with one stock count) and the stock. Groups left out are kept as separate items. Then every waiting listing starts syncing. Ask the seller before calling.",
+      inputSchema: z.object({
+        decisions: z
+          .array(
+            z.object({
+              product_ids: z.array(z.string().uuid()).min(1),
+              same_item: z.boolean(),
+              stock: z.number().int().min(0).max(100000),
+            }),
+          )
+          .describe("One per group the seller answered. Same SKU groups always have same_item: true."),
+      }),
+    },
+    async ({ decisions }) =>
+      guarded(principal(), true, async (actor) => {
+        const r = await applyReview(
+          actor,
+          decisions.map((d) => ({ productIds: d.product_ids, merge: d.same_item, stock: d.stock })),
+        );
+        return ok({ merged: r.merged, kept_apart: r.keptApart, now_syncing: r.syncing });
+      }),
+  );
+
+  server.registerTool(
     "list_returns",
     {
       title: "List returns",
@@ -702,7 +767,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     {
       title: "Turn sync on or off for a marketplace",
       description:
-        "Turning sync on lets Mastore keep that marketplace's stock and listings in step with the catalogue; off pauses it. Confirm with the seller before turning it off.",
+        "Pause (off) or resume (on) Mastore's updates to one marketplace. Confirm with the seller before pausing.",
       inputSchema: z.object({ marketplace: z.string().min(1), on: z.boolean() }),
     },
     async ({ marketplace, on }) =>
@@ -710,10 +775,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         const { ids } = await resolveMarketplaces(workspaceId, [marketplace]);
         if (!ids.length) return problem(`No connected marketplace called "${marketplace}".`);
         await db()`update public.channel_accounts set sync_enabled = ${on} where id = any(${ids}::uuid[]) and workspace_id = ${workspaceId}`;
-        // As in the app: turning sync on takes over the account's imported listings.
-        let taken = 0;
-        if (on) for (const id of ids) taken += await manageImportedListings(workspaceId, id);
-        return ok({ marketplace, sync_on: on, imported_listings_now_managed: taken });
+        return ok({ marketplace, sync_on: on });
       }),
   );
 }
