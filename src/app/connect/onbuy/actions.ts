@@ -7,6 +7,7 @@ import { logActivity } from "@/db/ops";
 import type { CredentialBundle } from "@/domain/channels/types";
 import { EVENTS, inngest } from "@/jobs/client";
 import { getConnector } from "@/jobs/connectors";
+import { canConnect } from "@/lib/launch";
 import { withContext } from "@/lib/log";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -28,7 +29,8 @@ function fail(message: string): never {
  * and import starts. Keys never appear in logs or in the redirect.
  */
 export async function connectOnBuy(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace, billing } = await requireWorkspace();
+  if (!canConnect("onbuy", billing.exempt)) redirect("/app/channels");
   const parsed = Form.safeParse({
     sellerId: formData.get("sellerId"),
     consumerKey: formData.get("consumerKey"),

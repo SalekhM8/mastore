@@ -37,14 +37,28 @@ export default function TermsPage() {
 
       <h2>4. Fees</h2>
       <ul>
-        <li>The subscription price is shown on the pricing page and excludes VAT.</li>
         <li>
-          The free trial lasts 14 days from sign-up. A payment card is required. Nothing is charged before the trial
-          ends. Cancel before then and you pay nothing.
+          Mastore has three plans, Starter, Growth and Pro, shown with their prices and limits on the pricing page. Each
+          can be paid monthly or yearly.
         </li>
         <li>
-          Subscriptions renew monthly until cancelled. Cancel at any time from your account; access continues to the end
-          of the paid period. No refunds for partial months.
+          The free trial lasts 14 days from sign-up and includes the Growth plan. No payment card is needed to start.
+          Nothing is charged before the trial ends; if you have not chosen a plan by then, the service pauses until you
+          do. Your data and listings are kept as they are.
+        </li>
+        <li>
+          Each plan includes a number of orders a calendar month (UK time). An order is one purchase on a connected
+          marketplace that includes at least one item Mastore manages. Going over the limit never stops syncing; we will
+          ask you to move to a plan that fits.
+        </li>
+        <li>
+          Moving to a bigger plan is charged at once for the rest of the billing period. Moving to a smaller plan takes
+          effect at once, and the unused part is credited against your next invoice. A smaller plan may remove features
+          and team logins; we tell you exactly what before you confirm.
+        </li>
+        <li>
+          Subscriptions renew monthly or yearly until cancelled. Cancel at any time from your account; access continues
+          to the end of the paid period. No refunds for partial periods.
         </li>
         <li>We may change prices with 30 days' notice by email.</li>
       </ul>

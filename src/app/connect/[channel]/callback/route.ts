@@ -101,7 +101,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   await logActivity({
     workspaceId: workspace.id,
     channelAccountId: accountId,
-    message: `${label} account ${identity.value.displayName} connected. Sync is off until you turn it on.`,
+    message: `${label} account ${identity.value.displayName} connected. Listings already on it are checked before they sync.`,
   });
   try {
     await inngest.send({

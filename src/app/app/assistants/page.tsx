@@ -1,5 +1,7 @@
 import { CopyText } from "@/components/app/CopyText";
-import { Button, Card, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { Button, ButtonLink, Card, Notice, PageHeader, SectionTitle } from "@/components/ui";
+import { currentPlan } from "@/domain/billing";
+import { hasFeature, planFor } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { requireWorkspace } from "@/lib/workspace";
 import { disconnectAssistants } from "./actions";
@@ -13,7 +15,8 @@ const ASK = [
 ];
 
 export default async function AssistantsPage(props: PageProps<"/app/assistants">) {
-  await requireWorkspace();
+  const { billing } = await requireWorkspace();
+  const allowed = hasFeature(currentPlan(billing), "assistants");
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const url = `${env().APP_URL.replace(/\/$/, "")}/api/mcp`;
@@ -25,6 +28,18 @@ export default async function AssistantsPage(props: PageProps<"/app/assistants">
         description="Run Mastore from Claude or ChatGPT: add and publish products, change stock and prices, check sales and returns, all from a chat."
       />
       {notice ? <Notice>{notice}</Notice> : null}
+      {allowed ? null : (
+        <Card className="mb-8">
+          <h2 className="text-[17px] font-semibold text-ink">Included with {planFor("assistants").name} and Pro</h2>
+          <p className="mt-1 text-ink-2">
+            You are on Starter. Move up to run Mastore from Claude or ChatGPT. Any assistant you connected before has
+            been signed out.
+          </p>
+          <ButtonLink href="/app/billing" className="mt-4">
+            See plans
+          </ButtonLink>
+        </Card>
+      )}
 
       <Card>
         <h2 className="text-[17px] font-semibold text-ink">Your connector address</h2>

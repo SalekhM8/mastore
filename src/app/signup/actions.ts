@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { cleanSource } from "@/domain/attribution";
 import { appUrl, Email, Password } from "@/lib/auth-forms";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -17,11 +18,15 @@ export async function signUp(formData: FormData): Promise<void> {
   if (!parsed.success) {
     redirect(`/signup?error=${encodeURIComponent("Enter a valid email and a password of at least 10 characters.")}`);
   }
+  const source = cleanSource(formData.get("src"));
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { emailRedirectTo: `${appUrl()}/auth/confirm?next=${encodeURIComponent("/app/onboarding")}` },
+    options: {
+      emailRedirectTo: `${appUrl()}/auth/confirm?next=${encodeURIComponent("/app/onboarding")}`,
+      ...(source ? { data: { signup_source: source } } : {}),
+    },
   });
   if (error) {
     const msg =

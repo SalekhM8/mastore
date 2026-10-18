@@ -1,5 +1,6 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { access, type BillingState } from "@/domain/billing";
+import { access, BILLING_COLUMNS, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
 import { billingConfigured } from "./stripe";
 import { currentUser, supabaseServer } from "./supabase/server";
 
@@ -8,21 +9,23 @@ export interface WorkspaceContext {
   email: string | null;
   workspace: { id: string; name: string; slug: string };
   billing: BillingState;
+  /** Owners manage billing, the team, disconnecting shops and AI assistants. */
+  role: "owner" | "member";
 }
 
-interface WorkspaceRow {
+/** The workspace a member of several last chose (Team page switcher). Not personal data. */
+export const WORKSPACE_COOKIE = "mastore_ws";
+
+interface WorkspaceRow extends BillingColumns {
   id: string;
   name: string;
   slug: string;
-  billing_status: BillingState["status"];
-  stripe_subscription_id: string | null;
-  trial_ends_at: string | null;
-  feature_flags: Record<string, unknown> | null;
   settings: Record<string, unknown> | null;
 }
 
 /**
- * The user's first workspace, or null only when the lookup succeeded and found none.
+ * The user's current workspace: the one chosen in the switcher if they are still a member of it,
+ * else their first. Null only when the lookup succeeded and found none.
  *
  * A failed lookup is never "no workspace": on 9 Oct a request right after sign-in got a 401 from
  * PostgREST (a stale session cookie raced the fresh one) and the seller was sent to onboarding with
@@ -30,16 +33,27 @@ interface WorkspaceRow {
  */
 export async function firstWorkspace(): Promise<WorkspaceRow | null> {
   const supabase = await supabaseServer();
+  const chosen = (await cookies()).get(WORKSPACE_COOKIE)?.value ?? null;
+  // RLS returns only workspaces the user belongs to, so a stale or forged cookie finds nothing.
   const query = () =>
     supabase
       .from("workspaces")
-      .select("id, name, slug, billing_status, stripe_subscription_id, trial_ends_at, feature_flags, settings")
+      .select(`id, name, slug, settings, ${BILLING_COLUMNS}`)
+      .is("deleted_at", null)
       .order("created_at")
-      .limit(1);
+      .limit(50);
   let { data, error } = await query();
   if (error) ({ data, error } = await query());
   if (error) throw new Error(`Workspace lookup failed (${error.code ?? "unknown"})`);
-  return (data?.[0] as WorkspaceRow | undefined) ?? null;
+  const rows = (data ?? []) as WorkspaceRow[];
+  return rows.find((r) => r.id === chosen) ?? rows[0] ?? null;
+}
+
+/** Every workspace the signed-in user belongs to, for the switcher. */
+export async function myWorkspaces(): Promise<{ id: string; name: string }[]> {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.from("workspaces").select("id, name").is("deleted_at", null).order("created_at");
+  return (data ?? []) as { id: string; name: string }[];
 }
 
 /**
@@ -54,21 +68,31 @@ export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<W
   if (!user) redirect("/login");
   const row = await firstWorkspace();
   if (!row) redirect("/app/onboarding");
-  const billing: BillingState = {
-    status: row.billing_status,
-    subscriptionId: row.stripe_subscription_id,
-    trialEndsAt: row.trial_ends_at,
-    exempt: row.feature_flags?.billing_exempt === true,
-  };
+  const billing = billingState(row);
   if (opts.gate !== false && billingConfigured()) {
     const since = row.settings?.billing_past_due_since;
     const a = access(billing, new Date(), typeof since === "string" ? new Date(since) : null);
     if (a.kind === "locked") redirect("/app/billing?locked=1");
   }
+  const supabase = await supabaseServer();
+  const { data: member } = await supabase
+    .from("workspace_members")
+    .select("role")
+    .eq("workspace_id", row.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
   return {
     userId: user.id,
     email: user.email ?? null,
     workspace: { id: row.id, name: row.name, slug: row.slug },
     billing,
+    role: member?.role === "member" ? "member" : "owner",
   };
+}
+
+/** Sends members away from owner-only pages and actions. */
+export async function requireOwner(opts: { gate?: boolean } = {}): Promise<WorkspaceContext> {
+  const ctx = await requireWorkspace(opts);
+  if (ctx.role !== "owner") redirect("/app?error=Only+the+workspace+owner+can+do+that.");
+  return ctx;
 }

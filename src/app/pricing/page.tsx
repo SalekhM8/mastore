@@ -1,76 +1,59 @@
+import { IntervalSwitch, PlanCards } from "@/components/marketing/PlanCards";
 import { SiteShell } from "@/components/marketing/Site";
 import { ButtonLink } from "@/components/ui";
-import { IconArrowRight, IconCheck } from "@/components/ui/icons";
+import { IconArrowRight } from "@/components/ui/icons";
+import { type Interval, PLANS } from "@/domain/plans";
+import { tiktokPublished } from "@/lib/launch";
 
 export const metadata = { title: "Pricing" };
 
-const INCLUDED = [
-  "Every supported marketplace, no per-channel fees",
-  "Unlimited listings and unlimited orders",
-  "Stock sync across all channels within seconds",
-  "Create once, publish everywhere",
-  "Margin after fees, per item, per channel",
-  "Sync page with every update and a plain-English reason for any failure",
-  "Email support from the people who built it",
-];
+export default async function PricingPage(props: PageProps<"/pricing">) {
+  const sp = await props.searchParams;
+  const interval: Interval = sp.interval === "year" ? "year" : "month";
+  const marketplaces = tiktokPublished()
+    ? "eBay, Amazon, Etsy and TikTok Shop, on every plan."
+    : "eBay, Amazon and Etsy, on every plan. TikTok Shop is coming soon, as soon as TikTok approves our app, at no extra cost.";
 
-export default function PricingPage() {
   return (
     <SiteShell>
       <section className="mx-auto w-full max-w-6xl px-6 py-16">
         <div className="t-small font-medium text-orange-600">Pricing</div>
         <h1 className="t-h1 mt-2 text-orange-600">
-          One plan. <span className="em">Every</span> channel.
+          Pay for your <span className="em">orders,</span> not your channels.
         </h1>
         <p className="mt-4 max-w-xl text-[17px] text-ink-2">
-          No tiers, no per-listing charges, no surprises when a marketplace changes its fees. That is our problem, not
-          yours.
+          Every plan includes every marketplace we support. Start with 14 days of Growth, free, no card needed.
         </p>
 
-        <div className="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className="card p-8 lg:col-span-2">
-            <div className="flex flex-wrap items-end gap-3">
-              <span className="tnum text-[72px] leading-none font-semibold tracking-[-0.03em] text-orange-600">
-                £50
-              </span>
-              <span className="mb-3 text-ink-2">per month, plus VAT</span>
-            </div>
-            <p className="mt-2 text-sm text-ink-2">
-              14 day free trial. Card required, cancel any time, nothing charged until day 15.
-            </p>
-            <ul className="mt-6 grid grid-cols-1 gap-3 text-[15px] text-ink sm:grid-cols-2">
-              {INCLUDED.map((i) => (
-                <li key={i} className="flex gap-2">
-                  <IconCheck size={18} className="mt-0.5 flex-none text-orange-600" />
-                  {i}
-                </li>
-              ))}
-            </ul>
-            <ButtonLink href="/signup" className="mt-8">
-              Start the trial <IconArrowRight size={18} />
-            </ButtonLink>
-          </div>
-          <div className="cta-banner p-8">
-            <div className="relative t-small font-medium text-cream">Founding cohort</div>
-            <h2 className="relative t-h4 mt-2">Ten sellers. Then the door closes for a while.</h2>
-            <p className="relative mt-3 text-cream">
-              The first ten UK sellers get the price locked for as long as they stay, a direct line to the founder, and
-              a say in what gets built next.
-            </p>
-            <ButtonLink href="/contact" tone="cream" size="sm" className="relative mt-6">
-              Ask about a place <IconArrowRight size={16} />
-            </ButtonLink>
-          </div>
+        <div className="mt-10 mb-6">
+          <IntervalSwitch interval={interval} href={(i) => (i === "year" ? "/pricing?interval=year" : "/pricing")} />
         </div>
+        <PlanCards
+          interval={interval}
+          action={(id) => (
+            <ButtonLink href="/signup" tone={id === "growth" ? "primary" : "secondary"} className="w-full">
+              Start free <IconArrowRight size={18} />
+            </ButtonLink>
+          )}
+        />
+        <p className="mt-4 t-small text-ink-2">
+          {PLANS.starter.name} suits most sellers starting out. Not sure? Start the trial: Mastore shows your orders
+          each month on the Billing page, so you can pick the plan that fits.
+        </p>
 
         <h2 className="t-h3 mt-20 text-ink">Questions people ask</h2>
         <dl className="mt-6 grid grid-cols-1 gap-4 text-[15px] sm:grid-cols-2">
           {[
+            ["Which marketplaces?", marketplaces],
             [
-              "Which marketplaces?",
-              "eBay today. Amazon, Depop, TikTok Shop, Etsy, OnBuy and Vinted Pro as each platform approves us, at no extra cost.",
+              "What counts as an order?",
+              "One purchase on any connected marketplace that includes an item Mastore manages, counted per calendar month. Going over your plan's limit never stops syncing: we ask you to move up.",
             ],
-            ["Do you take a cut of sales?", "No. Flat monthly fee. Your sales are yours."],
+            ["Do you take a cut of sales?", "No. A flat monthly or yearly price. Your sales are yours."],
+            [
+              "What happens when the trial ends?",
+              "Choose a plan any time during the 14 days and nothing changes. If you don't, Mastore pauses until you do, and your listings stay exactly where they are.",
+            ],
             [
               "What happens to my listings if I leave?",
               "Nothing. Mastore only ever changes what you tell it to. Cancel and your listings stay exactly where they are.",

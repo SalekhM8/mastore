@@ -1,9 +1,11 @@
 import { Mark } from "@/components/brand/Logo";
+import { ComingSoonChip } from "@/components/marketing/ComingSoon";
 import { SiteShell } from "@/components/marketing/Site";
 import { ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
 import { IconArrowRight, IconBox, IconChart, IconSync, IconTag } from "@/components/ui/icons";
+import { tiktokPublished } from "@/lib/launch";
 
-const CHANNELS = ["ebay", "amazon", "tiktok", "etsy", "depop"] as const;
+const CHANNELS = ["ebay", "amazon", "etsy"] as const;
 
 const PILLARS = [
   {
@@ -14,12 +16,12 @@ const PILLARS = [
   {
     icon: IconSync,
     title: "Never oversell",
-    body: "A sale anywhere takes the item off everywhere else within seconds. No double-selling, no refunds, no apologies.",
+    body: "A sale anywhere takes the item off everywhere else, usually within seconds. No double-selling, no refunds, no apologies.",
   },
   {
     icon: IconTag,
     title: "Control every channel",
-    body: "Stock, price, photos, edits, returns and removals, all from Mastore and all in real time.",
+    body: "Stock, price, photos, edits, returns and removals, all from Mastore.",
   },
   {
     icon: IconChart,
@@ -35,6 +37,7 @@ const STEPS = [
 ] as const;
 
 export default function Home() {
+  const tiktok = tiktokPublished();
   return (
     <SiteShell>
       {/* Hero: the board's typography lock-up. */}
@@ -48,9 +51,11 @@ export default function Home() {
           from one place.
         </h1>
         <p className="mt-6 max-w-xl text-[18px] leading-7 text-ink-2">
-          List, sync and grow across <strong className="font-semibold text-ink">eBay, Amazon, TikTok Shop, Etsy</strong>{" "}
-          and <strong className="font-semibold text-ink">Depop</strong>. One catalogue, one stock count, every
-          marketplace.
+          List, sync and grow across{" "}
+          <strong className="font-semibold text-ink">
+            {tiktok ? "eBay, Amazon, Etsy and TikTok Shop" : "eBay, Amazon and Etsy"}
+          </strong>
+          {tiktok ? "" : ", with TikTok Shop coming soon"}. One catalogue, one stock count, every marketplace.
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
           <ButtonLink href="/signup">
@@ -64,6 +69,7 @@ export default function Home() {
           {CHANNELS.map((c) => (
             <ChannelChip key={c} channel={c} label />
           ))}
+          {tiktok ? <ChannelChip channel="tiktok" label /> : <ComingSoonChip channel="tiktok" />}
         </div>
       </section>
 
@@ -103,7 +109,7 @@ export default function Home() {
 
       <section className="mx-auto w-full max-w-6xl px-6 pt-8">
         <CtaBanner
-          eyebrow="£50 a month · 14 days free"
+          eyebrow="From £25 a month · 14 days free"
           title={
             <>
               List once.

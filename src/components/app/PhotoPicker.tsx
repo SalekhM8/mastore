@@ -158,7 +158,7 @@ export function PhotoPicker({
         <span className="btn btn-primary btn-sm pointer-events-none mt-4">Upload files</span>
       </label>
       <span className="t-small text-ink-3">
-        From your phone or computer. The first photo is the main one. eBay, Etsy, TikTok and Depop need at least one.
+        From your phone or computer. The first photo is the main one. eBay, Etsy and TikTok Shop need at least one.
       </span>
       {error ? <span className="t-small text-bad-ink">{error}</span> : null}
     </div>

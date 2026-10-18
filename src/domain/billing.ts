@@ -3,6 +3,8 @@
  * told us; these functions decide what that means for access.
  */
 
+import { effectivePlan, type Interval, PLANS, type PlanId, pounds } from "./plans";
+
 export type BillingStatus = "trialing" | "active" | "past_due" | "cancelled" | "paused";
 
 export interface BillingState {
@@ -11,6 +13,44 @@ export interface BillingState {
   readonly trialEndsAt: string | null;
   /** feature_flags.billing_exempt: founder and test workspaces. */
   readonly exempt: boolean;
+  /** The plan Stripe last confirmed (Growth until a subscription exists). */
+  readonly plan: PlanId;
+  readonly interval: Interval | null;
+}
+
+/** The workspace columns billing reads, as any query returns them. */
+export interface BillingColumns {
+  readonly billing_status: BillingStatus;
+  readonly stripe_subscription_id: string | null;
+  readonly trial_ends_at: string | Date | null;
+  readonly feature_flags: Record<string, unknown> | null;
+  readonly plan: PlanId | null;
+  readonly billing_interval: Interval | null;
+}
+
+export const BILLING_COLUMNS =
+  "billing_status, stripe_subscription_id, trial_ends_at, feature_flags, plan, billing_interval" as const;
+
+export function billingState(row: BillingColumns): BillingState {
+  const t = row.trial_ends_at;
+  return {
+    status: row.billing_status,
+    subscriptionId: row.stripe_subscription_id,
+    trialEndsAt: t === null ? null : typeof t === "string" ? new Date(t).toISOString() : t.toISOString(),
+    exempt: row.feature_flags?.billing_exempt === true,
+    plan: row.plan ?? "growth",
+    interval: row.billing_interval,
+  };
+}
+
+/** The plan that decides access now: Pro when exempt, Growth during a trial without a subscription. */
+export function currentPlan(state: BillingState): PlanId {
+  return effectivePlan({ plan: state.plan, subscribed: state.subscriptionId !== null, exempt: state.exempt });
+}
+
+function priceLine(state: BillingState): string {
+  const p = PLANS[state.plan];
+  return state.interval === "year" ? `${pounds(p.yearly)} a year` : `${pounds(p.monthly)} a month`;
 }
 
 /** Unpaid invoices get this long before the app locks. Sync keeps running throughout. */
@@ -70,18 +110,18 @@ export function describe(state: BillingState, now: Date): string {
     case "trialing":
       if (!state.subscriptionId)
         return days !== null
-          ? `Trial: ${days} day${days === 1 ? "" : "s"} left. Add a card to keep access after it ends.`
-          : "Trial. Add a card to continue.";
+          ? `Trial: ${days} day${days === 1 ? "" : "s"} left. Choose a plan to keep access after it ends.`
+          : "Trial. Choose a plan to continue.";
       return days !== null
-        ? `Trial: ${days} day${days === 1 ? "" : "s"} left. Your card is charged £50 when it ends.`
+        ? `Trial: ${days} day${days === 1 ? "" : "s"} left. ${PLANS[state.plan].name}, ${priceLine(state)}, starts when it ends.`
         : "Trial with card on file.";
     case "active":
-      return "Active. £50 a month.";
+      return `${PLANS[state.plan].name}, ${priceLine(state)}.`;
     case "past_due":
       return `Payment failed. Update your card within ${PAST_DUE_GRACE_DAYS} days to keep access.`;
     case "paused":
       return "Paused. Resume from the billing portal.";
     default:
-      return "Cancelled. Start a new subscription to continue.";
+      return "Cancelled. Choose a plan to continue.";
   }
 }

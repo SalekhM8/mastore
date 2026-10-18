@@ -565,6 +565,32 @@ export type Database = {
         };
         Relationships: [];
       };
+      email_sends: {
+        Row: {
+          kind: string;
+          sent_at: string;
+          workspace_id: string;
+        };
+        Insert: {
+          kind: string;
+          sent_at?: string;
+          workspace_id: string;
+        };
+        Update: {
+          kind?: string;
+          sent_at?: string;
+          workspace_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "email_sends_workspace_id_fkey";
+            columns: ["workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       fee_schedules: {
         Row: {
           account_type: string | null;
@@ -606,6 +632,44 @@ export type Database = {
           version?: string;
         };
         Relationships: [];
+      };
+      feedback_answers: {
+        Row: {
+          answer: string;
+          asked_at: string;
+          created_at: string;
+          id: string;
+          question: string;
+          user_id: string | null;
+          workspace_id: string;
+        };
+        Insert: {
+          answer: string;
+          asked_at: string;
+          created_at?: string;
+          id?: string;
+          question: string;
+          user_id?: string | null;
+          workspace_id: string;
+        };
+        Update: {
+          answer?: string;
+          asked_at?: string;
+          created_at?: string;
+          id?: string;
+          question?: string;
+          user_id?: string | null;
+          workspace_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "feedback_answers_workspace_id_fkey";
+            columns: ["workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       incidents: {
         Row: {
@@ -1547,6 +1611,7 @@ export type Database = {
       };
       workspaces: {
         Row: {
+          billing_interval: string | null;
           billing_status: string;
           created_at: string;
           currency: string;
@@ -1555,7 +1620,9 @@ export type Database = {
           founding_price_lock: boolean;
           id: string;
           name: string;
+          plan: string;
           settings: Json;
+          signup_source: string | null;
           slug: string;
           stripe_customer_id: string | null;
           stripe_subscription_id: string | null;
@@ -1564,6 +1631,7 @@ export type Database = {
           vat_registered: boolean;
         };
         Insert: {
+          billing_interval?: string | null;
           billing_status?: string;
           created_at?: string;
           currency?: string;
@@ -1572,7 +1640,9 @@ export type Database = {
           founding_price_lock?: boolean;
           id?: string;
           name: string;
+          plan?: string;
           settings?: Json;
+          signup_source?: string | null;
           slug: string;
           stripe_customer_id?: string | null;
           stripe_subscription_id?: string | null;
@@ -1581,6 +1651,7 @@ export type Database = {
           vat_registered?: boolean;
         };
         Update: {
+          billing_interval?: string | null;
           billing_status?: string;
           created_at?: string;
           currency?: string;
@@ -1589,7 +1660,9 @@ export type Database = {
           founding_price_lock?: boolean;
           id?: string;
           name?: string;
+          plan?: string;
           settings?: Json;
+          signup_source?: string | null;
           slug?: string;
           stripe_customer_id?: string | null;
           stripe_subscription_id?: string | null;

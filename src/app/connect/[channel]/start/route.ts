@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CHANNELS, type WorkspaceId } from "@/domain/channels/types";
 import { getConnector } from "@/jobs/connectors";
 import { env } from "@/lib/env";
+import { canConnect } from "@/lib/launch";
 import { createOAuthState, STATE_COOKIE } from "@/lib/oauth-state";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -18,7 +19,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const { channel: raw } = await ctx.params;
   const channel = z.enum(CHANNELS).safeParse(raw);
   if (!channel.success) return new Response("unknown channel", { status: 404 });
-  const { workspace, userId } = await requireWorkspace();
+  const { workspace, userId, billing } = await requireWorkspace();
+  if (!canConnect(channel.data, billing.exempt)) {
+    redirect(`/app/channels?error=${encodeURIComponent("That marketplace is not available yet.")}`);
+  }
   if (channel.data === "onbuy") redirect("/connect/onbuy");
   const connector = getConnector(channel.data);
   if (!connector) redirect(`/app/channels?error=${encodeURIComponent("This channel is not configured yet.")}`);

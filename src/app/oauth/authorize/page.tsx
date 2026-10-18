@@ -2,6 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
+import { billingState, currentPlan } from "@/domain/billing";
+import { hasFeature } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, checkAuthorize } from "@/lib/mcp/authorize";
 import { currentUser } from "@/lib/supabase/server";
@@ -49,6 +51,19 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
           className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline"
         >
           Set up Mastore
+        </Link>
+      </AuthShell>
+    );
+  }
+  if (!hasFeature(currentPlan(billingState(workspace)), "assistants")) {
+    return (
+      <AuthShell title="Claude and ChatGPT are on the Growth plan">
+        <p className="text-ink-2">
+          The <span className="font-semibold text-ink">{workspace.name}</span> workspace is on Starter. Move to Growth
+          or Pro, then add the connector again.
+        </p>
+        <Link href="/app/billing" className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline">
+          See plans
         </Link>
       </AuthShell>
     );

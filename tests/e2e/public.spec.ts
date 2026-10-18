@@ -4,7 +4,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const PAGES = [
   ["/", /Manage/],
-  ["/pricing", /£50/],
+  ["/pricing", /£25/],
   ["/contact", /Talk to us/],
   ["/privacy", /Privacy/],
   ["/terms", /terms/i],

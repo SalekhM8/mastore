@@ -1,0 +1,166 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { CONSENT_EVENT, readConsent, writeConsent } from "./consent";
+
+/**
+ * Meta and TikTok pixels, plus the cookie banner that gates them. Nothing loads, and nothing is
+ * sent to Meta or TikTok, until the visitor presses Accept. No personal data is ever passed to
+ * either pixel: events carry a name only.
+ */
+
+type Fbq = ((...args: unknown[]) => void) & {
+  queue?: unknown[];
+  loaded?: boolean;
+  version?: string;
+  callMethod?: (...a: unknown[]) => void;
+  push?: unknown;
+};
+type Ttq = { track: (e: string) => void; page: () => void; load: (id: string) => void } & Record<string, unknown>;
+
+declare global {
+  interface Window {
+    fbq?: Fbq;
+    _fbq?: Fbq;
+    ttq?: Ttq;
+    TiktokAnalyticsObject?: string;
+  }
+}
+
+/** Our event names, mapped to each platform's standard events so ad optimisation understands them. */
+const EVENTS = {
+  signup: { meta: "CompleteRegistration", tiktok: "CompleteRegistration" },
+  activated: { meta: "Lead", tiktok: "SubmitForm" },
+  plan_chosen: { meta: "Subscribe", tiktok: "Subscribe" },
+} as const;
+export type TrackedEvent = keyof typeof EVENTS;
+
+let loaded = false;
+const pending: TrackedEvent[] = [];
+
+function injectScript(src: string): void {
+  const s = document.createElement("script");
+  s.async = true;
+  s.src = src;
+  document.head.appendChild(s);
+}
+
+function loadMeta(id: string): void {
+  if (window.fbq) return;
+  const fbq: Fbq = (...args: unknown[]) => {
+    if (fbq.callMethod) fbq.callMethod(...args);
+    else fbq.queue?.push(args);
+  };
+  fbq.queue = [];
+  fbq.loaded = true;
+  fbq.version = "2.0";
+  fbq.push = fbq;
+  window.fbq = fbq;
+  window._fbq = fbq;
+  injectScript("https://connect.facebook.net/en_US/fbevents.js");
+  fbq("init", id);
+}
+
+function loadTikTok(id: string): void {
+  if (window.ttq) return;
+  const queue: unknown[][] = [];
+  const stub: Record<string, unknown> = { _i: {}, _t: {}, _o: {} };
+  for (const m of [
+    "page",
+    "track",
+    "identify",
+    "instances",
+    "debug",
+    "on",
+    "off",
+    "once",
+    "ready",
+    "alias",
+    "group",
+    "enableCookie",
+    "disableCookie",
+    "holdConsent",
+    "revokeConsent",
+    "grantConsent",
+  ]) {
+    stub[m] = (...args: unknown[]) => queue.push([m, ...args]);
+  }
+  const ttq = Object.assign(queue, stub) as unknown as Ttq;
+  window.TiktokAnalyticsObject = "ttq";
+  window.ttq = ttq;
+  (ttq as Record<string, unknown>)._i = { [id]: [] };
+  (ttq as Record<string, unknown>)._t = { [id]: Date.now() };
+  injectScript(`https://analytics.tiktok.com/i18n/pixel/events.js?sdkid=${encodeURIComponent(id)}&lib=ttq`);
+}
+
+function send(e: TrackedEvent): void {
+  window.fbq?.("track", EVENTS[e].meta);
+  window.ttq?.track(EVENTS[e].tiktok);
+}
+
+/** Records a conversion. Before consent it waits; if the visitor rejects, it is dropped. */
+export function track(e: TrackedEvent): void {
+  if (loaded) send(e);
+  else if (readConsent() !== "denied") pending.push(e);
+}
+
+export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: string | null }) {
+  const pathname = usePathname();
+  const [consent, setConsent] = useState<ReturnType<typeof readConsent> | "unknown">("unknown");
+
+  useEffect(() => {
+    setConsent(readConsent());
+    const on = (ev: Event) => setConsent((ev as CustomEvent).detail);
+    window.addEventListener(CONSENT_EVENT, on);
+    return () => window.removeEventListener(CONSENT_EVENT, on);
+  }, []);
+
+  useEffect(() => {
+    if (consent !== "granted" || loaded) return;
+    if (metaId) loadMeta(metaId);
+    if (tiktokId) loadTikTok(tiktokId);
+    loaded = true;
+    for (const e of pending.splice(0)) send(e);
+  }, [consent, metaId, tiktokId]);
+
+  // One page view per route, after consent.
+  useEffect(() => {
+    if (consent !== "granted" || !pathname) return;
+    window.fbq?.("track", "PageView");
+    window.ttq?.page();
+  }, [consent, pathname]);
+
+  if (consent !== null || (!metaId && !tiktokId)) return null;
+  return (
+    <div
+      role="dialog"
+      aria-label="Cookies"
+      className="glass fixed right-3 bottom-3 left-3 z-50 rounded-[20px] p-5 sm:right-auto sm:left-6 sm:max-w-md"
+    >
+      <p className="text-[15px] text-ink">
+        We use cookies to see which of our ads bring sellers to Mastore. The ones that keep you signed in are used
+        either way.{" "}
+        <a href="/privacy#cookies" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+          Details
+        </a>
+      </p>
+      <div className="mt-4 flex gap-2">
+        <button type="button" className="btn btn-primary btn-sm flex-1" onClick={() => writeConsent("granted")}>
+          Accept
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm flex-1" onClick={() => writeConsent("denied")}>
+          Reject
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Drop into a page to record a conversion once when it renders. */
+export function TrackEvent({ name }: { name: TrackedEvent }) {
+  useEffect(() => {
+    track(name);
+  }, [name]);
+  return null;
+}

@@ -1,20 +1,22 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
+import { TrackEvent } from "@/components/tracking/Pixels";
 import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
+
+import { canConnect } from "@/lib/launch";
+import { supabaseServer } from "@/lib/supabase/server";
+import { requireWorkspace } from "@/lib/workspace";
+import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
 const CONNECT = [
   { channel: "ebay", href: "/connect/ebay/start" },
   { channel: "amazon", href: "/connect/amazon/start" },
-  { channel: "tiktok", href: "/connect/tiktok/start" },
   { channel: "etsy", href: "/connect/etsy/start" },
+  { channel: "tiktok", href: "/connect/tiktok/start" },
   { channel: "depop", href: "/connect/depop/start" },
   { channel: "onbuy", href: "/connect/onbuy" },
 ] as const;
-
-import { supabaseServer } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
-import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
 const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
   connecting: { label: "Connecting", tone: "neutral" },
@@ -57,10 +59,11 @@ function describeImport(s: ImportStatus | undefined): string {
 }
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
-  const { workspace } = await requireWorkspace();
+  const { workspace, billing } = await requireWorkspace();
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
+  const welcome = sp.welcome === "1";
   const supabase = await supabaseServer();
   const { data: accounts } = await supabase
     .from("channel_accounts")
@@ -79,14 +82,25 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         description="Listings you publish from Mastore stay in sync from the start. Listings that were already on a marketplace start syncing after a quick check. Switch a shop's sync off to pause it."
       />
       <ClearMessageParams />
+      {welcome ? <TrackEvent name="signup" /> : null}
+      {/* Activation for ad optimisation: the moment a second marketplace is connected. */}
+      {notice && (accounts ?? []).filter((a) => a.status === "healthy").length === 2 ? (
+        <TrackEvent name="activated" />
+      ) : null}
+      {welcome ? (
+        <Notice kind="info">
+          Welcome to Mastore. Your 14-day trial has started, no card needed. Connect the marketplace you sell on most
+          first, then a second one: that is when stock starts staying in sync.
+        </Notice>
+      ) : null}
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       <ReviewPrompt workspaceId={workspace.id} />
 
       {(accounts?.length ?? 0) === 0 ? (
         <Empty title="No marketplaces connected" icon={<IconLink size={40} />}>
-          Start with the marketplace you sell on most. Mastore imports your listings, and nothing is pushed until you
-          turn sync on.
+          Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look
+          like the same item before it keeps them in sync.
         </Empty>
       ) : (
         <Table>
@@ -173,14 +187,21 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         <SectionTitle>Add a marketplace</SectionTitle>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {CONNECT.map((c) => (
-          <a key={c.channel} href={c.href} className="card lift flex items-center justify-between gap-3 p-4">
-            <ChannelChip channel={c.channel} label />
-            <span className="inline-flex items-center gap-1 t-small font-semibold text-orange-600">
-              Connect <IconArrowRight size={16} />
-            </span>
-          </a>
-        ))}
+        {CONNECT.map((c) =>
+          canConnect(c.channel, billing.exempt) ? (
+            <a key={c.channel} href={c.href} className="card lift flex items-center justify-between gap-3 p-4">
+              <ChannelChip channel={c.channel} label />
+              <span className="inline-flex items-center gap-1 t-small font-semibold text-orange-600">
+                Connect <IconArrowRight size={16} />
+              </span>
+            </a>
+          ) : c.channel === "tiktok" ? (
+            <div key={c.channel} className="card flex items-center justify-between gap-3 p-4">
+              <ChannelChip channel={c.channel} label />
+              <span className="t-small text-ink-2">Coming soon</span>
+            </div>
+          ) : null,
+        )}
       </div>
     </div>
   );

@@ -1,19 +1,22 @@
 import { LiveRefresh } from "@/components/app/LiveRefresh";
+import { PlanPrompt } from "@/components/app/PlanPrompt";
 import { Sidebar } from "@/components/app/Sidebar";
-import { currentUser, supabaseServer } from "@/lib/supabase/server";
+import { billingState } from "@/domain/billing";
+import { currentUser } from "@/lib/supabase/server";
+import { firstWorkspace } from "@/lib/workspace";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const user = await currentUser();
-  const supabase = await supabaseServer();
-  const { data: ws } = user
-    ? await supabase.from("workspaces").select("id").order("created_at").limit(1)
-    : { data: null };
+  const ws = user ? await firstWorkspace() : null;
   return (
     <div className="flex min-h-screen flex-col bg-page md:flex-row">
-      <LiveRefresh workspaceId={ws?.[0]?.id ?? null} />
+      <LiveRefresh workspaceId={ws?.id ?? null} />
       <Sidebar email={user?.email ?? null} />
       <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">{children}</div>
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+          {ws ? <PlanPrompt workspaceId={ws.id} billing={billingState(ws)} /> : null}
+          {children}
+        </div>
       </main>
     </div>
   );

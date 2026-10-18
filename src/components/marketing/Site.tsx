@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Logo } from "@/components/brand/Logo";
+import { SrcCarrier } from "@/components/tracking/SrcCarrier";
 import { ButtonLink } from "@/components/ui";
 
 const NAV = [
@@ -65,6 +66,7 @@ export function SiteFooter() {
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-page">
+      <SrcCarrier />
       <SiteHeader />
       <div className="flex-1">{children}</div>
       <SiteFooter />

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { access, type BillingState } from "@/domain/billing";
+import { access, type BillingColumns, billingState } from "@/domain/billing";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
@@ -97,28 +97,13 @@ async function resolveMarketplaces(
 /** A locked workspace (trial over, payment failed) can read but not change anything. */
 async function writeBlocked(workspaceId: string): Promise<string | null> {
   if (!billingConfigured()) return null;
-  const rows = await db()<
-    {
-      billing_status: BillingState["status"];
-      stripe_subscription_id: string | null;
-      trial_ends_at: string | null;
-      feature_flags: Record<string, unknown> | null;
-      settings: Record<string, unknown> | null;
-    }[]
-  >`select billing_status, stripe_subscription_id, trial_ends_at, feature_flags, settings from public.workspaces where id = ${workspaceId}`;
+  const rows = await db()<(BillingColumns & { settings: Record<string, unknown> | null })[]>`
+    select billing_status, stripe_subscription_id, trial_ends_at, feature_flags, plan, billing_interval, settings
+    from public.workspaces where id = ${workspaceId}`;
   const w = rows[0];
   if (!w) return "Workspace not found.";
   const since = w.settings?.billing_past_due_since;
-  const a = access(
-    {
-      status: w.billing_status,
-      subscriptionId: w.stripe_subscription_id,
-      trialEndsAt: w.trial_ends_at,
-      exempt: w.feature_flags?.billing_exempt === true,
-    },
-    new Date(),
-    typeof since === "string" ? new Date(since) : null,
-  );
+  const a = access(billingState(w), new Date(), typeof since === "string" ? new Date(since) : null);
   return a.kind === "locked"
     ? `This Mastore account is paused (${a.reason.replace("_", " ")}). The seller can fix it at ${issuer()}/app/billing; nothing was changed.`
     : null;

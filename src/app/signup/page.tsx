@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AuthSent, AuthShell, authLabel, authLink, authNote } from "@/components/auth/AuthShell";
 import { Button, inputClass } from "@/components/ui";
+import { cleanSource } from "@/domain/attribution";
 import { PASSWORD_MIN } from "@/lib/auth-forms";
 import { signUp } from "./actions";
 
@@ -8,12 +9,14 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   const sp = await props.searchParams;
   const sent = typeof sp.sent === "string" ? sp.sent : null;
   const error = typeof sp.error === "string" ? sp.error : null;
+  const src = cleanSource(sp.src);
   return (
     <AuthShell title="Create your account" error={error}>
       {sent ? (
         <AuthSent>We sent a confirmation link to {sent}. Click it to finish. It is valid for one hour.</AuthSent>
       ) : (
         <form action={signUp} className="mt-8 flex flex-col gap-2">
+          {src ? <input type="hidden" name="src" value={src} /> : null}
           <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="email">
             Work email
           </label>

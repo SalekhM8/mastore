@@ -40,6 +40,14 @@ const serverSchema = z.object({
   /** Service id of the app in Partner Center, used in the seller authorisation link. */
   TIKTOK_SERVICE_ID: z.string().optional(),
   TIKTOK_ENV: z.enum(["sandbox", "production"]).default("production"),
+  /**
+   * "1" once TikTok has approved the app for publishing. Until then only TikTok's development shops
+   * can authorise it, so sellers see TikTok Shop as coming soon (billing-exempt workspaces can still connect).
+   */
+  TIKTOK_APP_PUBLISHED: z
+    .enum(["0", "1", "true", "false"])
+    .default("0")
+    .transform((v) => v === "1" || v === "true"),
   DEPOP_CLIENT_ID: z.string().optional(),
   DEPOP_CLIENT_SECRET: z.string().optional(),
   DEPOP_ENV: z.enum(["staging", "production"]).default("staging"),
@@ -55,9 +63,24 @@ const serverSchema = z.object({
   /** Stripe Billing. Unset locally means the billing gate is off and the billing page is read-only. */
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
-  /** The £50/month price id (price_…). Made by `pnpm stripe:setup`. */
-  STRIPE_PRICE_ID: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
+  /** Resend API key for Mastore's own emails (trial, plan, weekly). Unset means emails are skipped and logged. */
+  RESEND_API_KEY: z.string().optional(),
+  /** Sender for those emails. The domain must be verified in Resend. */
+  EMAIL_FROM: z.string().default("Mastore <hello@mastorehq.com>"),
+  /** Where replies go: the founder's inbox, so "reply to this email" reaches a person. */
+  EMAIL_REPLY_TO: z.string().email().optional(),
+  /** Optional booking page for the day-1 setup call. Without it the email asks the seller to reply. */
+  BOOKING_URL: z.string().url().optional(),
+  /** Ad pixels, loaded only after cookie consent (components/tracking). Public by nature. */
+  NEXT_PUBLIC_META_PIXEL_ID: z
+    .string()
+    .regex(/^\d{6,20}$/)
+    .optional(),
+  NEXT_PUBLIC_TIKTOK_PIXEL_ID: z
+    .string()
+    .regex(/^[A-Z0-9]{10,30}$/)
+    .optional(),
   /** Direct Postgres connection for the job tier and integration tests. Use the pooler URL on Vercel. */
   DATABASE_URL: z.string().url(),
   /** 32 random bytes, base64. Signs OAuth state parameters. */

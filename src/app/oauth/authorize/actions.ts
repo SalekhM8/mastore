@@ -2,6 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { logActivity } from "@/db/ops";
+import { billingState, currentPlan } from "@/domain/billing";
+import { hasFeature } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, backTo, checkAuthorize } from "@/lib/mcp/authorize";
 import { tokenGeneration } from "@/lib/mcp/session";
@@ -31,6 +33,15 @@ export async function decideConnection(formData: FormData): Promise<void> {
   const user = await currentUser();
   const workspace = await firstWorkspace();
   if (!user || !workspace) redirect("/login");
+  if (!hasFeature(currentPlan(billingState(workspace)), "assistants")) {
+    redirect(
+      backTo(check.redirectUri, {
+        error: "access_denied",
+        error_description: "Claude and ChatGPT need the Growth or Pro plan.",
+        state: params.state,
+      }),
+    );
+  }
   const code = signClaims(secret, {
     k: "code",
     cid: check.client.clientId,

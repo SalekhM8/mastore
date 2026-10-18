@@ -3,7 +3,9 @@
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { supabaseServer } from "@/lib/supabase/server";
+import { db } from "@/db/client";
+import { cleanSource } from "@/domain/attribution";
+import { currentUser, supabaseServer } from "@/lib/supabase/server";
 
 const Form = z.object({ name: z.string().trim().min(2).max(60) });
 
@@ -20,11 +22,20 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   const parsed = Form.safeParse({ name: formData.get("name") });
   if (!parsed.success) redirect("/app/onboarding?error=Use+2+to+60+characters");
   const supabase = await supabaseServer();
-  const { error } = await supabase.rpc("create_workspace", {
+  const { data: id, error } = await supabase.rpc("create_workspace", {
     p_name: parsed.data.name,
     p_slug: slugify(parsed.data.name),
   });
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
-  // Card first: the trial is free, but Stripe needs a card to start it. Skipped when billing is off.
-  redirect(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PRICE_ID ? "/app/billing" : "/app");
+  // Where the seller came from (?src= on the first visit, carried through sign-up), for the scoreboard.
+  const user = await currentUser();
+  if (user && typeof id === "string") {
+    const rows = await db()<{ src: string | null }[]>`
+      select raw_user_meta_data->>'signup_source' as src from auth.users where id = ${user.id}`;
+    const source = cleanSource(rows[0]?.src);
+    if (source)
+      await db()`update public.workspaces set signup_source = ${source} where id = ${id} and signup_source is null`;
+  }
+  // No card to start: the trial is free for 14 days and the seller picks a plan on Billing when ready.
+  redirect("/app/channels?welcome=1");
 }

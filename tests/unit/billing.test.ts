@@ -14,6 +14,8 @@ const base: BillingState = {
   subscriptionId: null,
   trialEndsAt: new Date(NOW.getTime() + 10 * day).toISOString(),
   exempt: false,
+  plan: "growth",
+  interval: null,
 };
 
 describe("billing access", () => {
@@ -57,7 +59,12 @@ describe("billing access", () => {
   });
   it("describes the state in plain words", () => {
     expect(describeState(base, NOW)).toContain("10 days left");
-    expect(describeState({ ...base, subscriptionId: "sub_1", status: "active" }, NOW)).toBe("Active. £50 a month.");
+    expect(
+      describeState({ ...base, subscriptionId: "sub_1", status: "active", plan: "starter", interval: "month" }, NOW),
+    ).toBe("Starter, £25 a month.");
+    expect(
+      describeState({ ...base, subscriptionId: "sub_1", status: "active", plan: "pro", interval: "year" }, NOW),
+    ).toBe("Pro, £990 a year.");
     expect(describeState({ ...base, exempt: true }, NOW)).toContain("Founding");
   });
 });

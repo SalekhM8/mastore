@@ -8,7 +8,9 @@ import {
 } from "@/db/billing";
 import { logActivity } from "@/db/ops";
 import { fromStripeStatus } from "@/domain/billing";
+import { fromLookupKey } from "@/domain/plans";
 import { withContext } from "@/lib/log";
+import { enforcePlan } from "@/lib/operations/plan";
 
 /**
  * Turns a verified Stripe event into workspace billing state. Idempotent on Stripe's event id.
@@ -33,13 +35,16 @@ async function applyFromSubscription(sub: Stripe.Subscription, now: Date): Promi
   if (!workspaceId) return null;
   if (customer) await setStripeCustomer(workspaceId, customer);
   const status = fromStripeStatus(sub.status);
+  const plan = fromLookupKey(sub.items?.data?.[0]?.price?.lookup_key);
   await applySubscription({
     workspaceId,
     subscriptionId: status === "cancelled" ? null : sub.id,
     status,
     trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
     now,
+    plan,
   });
+  if (plan && status !== "cancelled") await enforcePlan(workspaceId, plan.plan);
   return workspaceId;
 }
 

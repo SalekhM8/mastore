@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { type Interval, lookupKey, type PlanId } from "@/domain/plans";
 import { env } from "./env";
 
 let client: Stripe | undefined;
@@ -12,6 +13,20 @@ export function stripe(): Stripe | null {
 }
 
 export function billingConfigured(): boolean {
-  const e = env();
-  return Boolean(e.STRIPE_SECRET_KEY && e.STRIPE_PRICE_ID);
+  return Boolean(env().STRIPE_SECRET_KEY);
+}
+
+const priceIds = new Map<string, string>();
+
+/** The Stripe price id for a plan, found by its lookup key (made by `pnpm stripe:setup`). */
+export async function priceIdFor(plan: PlanId, interval: Interval): Promise<string | null> {
+  const key = lookupKey(plan, interval);
+  const cached = priceIds.get(key);
+  if (cached) return cached;
+  const s = stripe();
+  if (!s) return null;
+  const res = await s.prices.list({ lookup_keys: [key], active: true, limit: 1 });
+  const id = res.data[0]?.id ?? null;
+  if (id) priceIds.set(key, id);
+  return id;
 }

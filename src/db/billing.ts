@@ -1,4 +1,5 @@
-import type { BillingState, BillingStatus } from "@/domain/billing";
+import { type BillingState, type BillingStatus, billingState } from "@/domain/billing";
+import type { Interval, PlanId } from "@/domain/plans";
 import { db, json } from "./client";
 
 /** Billing columns on workspaces, plus the stripe_events ledger. Service-role access only. */
@@ -12,27 +13,26 @@ export interface WorkspaceBillingRow {
   trial_ends_at: Date | null;
   feature_flags: Record<string, unknown>;
   settings: Record<string, unknown>;
+  plan: PlanId;
+  billing_interval: Interval | null;
 }
 
 export function toState(row: WorkspaceBillingRow): BillingState {
-  return {
-    status: row.billing_status,
-    subscriptionId: row.stripe_subscription_id,
-    trialEndsAt: row.trial_ends_at ? row.trial_ends_at.toISOString() : null,
-    exempt: row.feature_flags.billing_exempt === true,
-  };
+  return billingState(row);
 }
 
 export async function getWorkspaceBilling(id: string): Promise<WorkspaceBillingRow | null> {
   const rows = await db()<WorkspaceBillingRow[]>`
-    select id, name, stripe_customer_id, stripe_subscription_id, billing_status, trial_ends_at, feature_flags, settings
+    select id, name, stripe_customer_id, stripe_subscription_id, billing_status, trial_ends_at, feature_flags, settings,
+           plan, billing_interval
     from public.workspaces where id = ${id} and deleted_at is null`;
   return rows[0] ?? null;
 }
 
 export async function findWorkspaceByCustomer(customerId: string): Promise<WorkspaceBillingRow | null> {
   const rows = await db()<WorkspaceBillingRow[]>`
-    select id, name, stripe_customer_id, stripe_subscription_id, billing_status, trial_ends_at, feature_flags, settings
+    select id, name, stripe_customer_id, stripe_subscription_id, billing_status, trial_ends_at, feature_flags, settings,
+           plan, billing_interval
     from public.workspaces where stripe_customer_id = ${customerId} and deleted_at is null`;
   return rows[0] ?? null;
 }
@@ -48,6 +48,8 @@ export async function applySubscription(input: {
   status: BillingStatus;
   trialEndsAt: string | null;
   now: Date;
+  /** Present when the event carried a recognised Mastore price. */
+  plan?: { plan: PlanId; interval: Interval } | null;
 }): Promise<void> {
   const sql = db();
   const pastDue =
@@ -59,6 +61,8 @@ export async function applySubscription(input: {
     set stripe_subscription_id = ${input.subscriptionId},
         billing_status = ${input.status},
         trial_ends_at = coalesce(${input.trialEndsAt}::timestamptz, trial_ends_at),
+        plan = coalesce(${input.plan?.plan ?? null}, plan),
+        billing_interval = coalesce(${input.plan?.interval ?? null}, billing_interval),
         settings = (case when billing_status = 'past_due' and ${input.status} = 'past_due' then settings else settings || ${json(sql, pastDue)} end)
     where id = ${input.workspaceId}`;
 }

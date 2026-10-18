@@ -24,7 +24,7 @@ export function AuthShell({ title, error, children }: { title: string; error?: s
             </h2>
             <ul className="mt-8 space-y-3 text-[17px] text-cream">
               {[
-                "One product form for eBay, Amazon, TikTok Shop, Etsy and Depop",
+                "One product form for every marketplace you sell on",
                 "A sale anywhere updates stock everywhere in seconds",
                 "Prices, photos, returns and removals from one place",
               ].map((t) => (
