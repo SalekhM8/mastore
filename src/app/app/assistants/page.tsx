@@ -15,7 +15,7 @@ const ASK = [
 ];
 
 export default async function AssistantsPage(props: PageProps<"/app/assistants">) {
-  const { billing } = await requireWorkspace();
+  const { billing, role } = await requireWorkspace();
   const allowed = hasFeature(currentPlan(billing), "assistants");
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
@@ -90,11 +90,15 @@ export default async function AssistantsPage(props: PageProps<"/app/assistants">
         <p className="text-ink-2">
           Signs every connected assistant out of Mastore at once. Your products and marketplaces are not touched.
         </p>
-        <form action={disconnectAssistants} className="mt-4">
-          <Button type="submit" tone="danger" size="sm">
-            Disconnect AI assistants
-          </Button>
-        </form>
+        {role === "owner" ? (
+          <form action={disconnectAssistants} className="mt-4">
+            <Button type="submit" tone="danger" size="sm">
+              Disconnect AI assistants
+            </Button>
+          </form>
+        ) : (
+          <p className="mt-4 t-small text-ink-2">Only the workspace owner can do this.</p>
+        )}
       </Card>
     </div>
   );

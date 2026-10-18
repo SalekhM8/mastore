@@ -19,12 +19,15 @@ export async function signUp(formData: FormData): Promise<void> {
     redirect(`/signup?error=${encodeURIComponent("Enter a valid email and a password of at least 10 characters.")}`);
   }
   const source = cleanSource(formData.get("src"));
+  const rawNext = formData.get("next");
+  const next =
+    typeof rawNext === "string" && /^\/invite\/[A-Za-z0-9_-]{20,}$/.test(rawNext) ? rawNext : "/app/onboarding";
   const supabase = await supabaseServer();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      emailRedirectTo: `${appUrl()}/auth/confirm?next=${encodeURIComponent("/app/onboarding")}`,
+      emailRedirectTo: `${appUrl()}/auth/confirm?next=${encodeURIComponent(next)}`,
       ...(source ? { data: { signup_source: source } } : {}),
     },
   });
@@ -38,6 +41,6 @@ export async function signUp(formData: FormData): Promise<void> {
     redirect(`/signup?error=${encodeURIComponent(msg)}`);
   }
   // A session comes back only when confirmation is off; then go straight in.
-  if (data.session) redirect("/app/onboarding");
+  if (data.session) redirect(next);
   redirect(`/signup?sent=${encodeURIComponent(parsed.data.email)}`);
 }

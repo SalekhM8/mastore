@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { logActivity } from "@/db/ops";
 import { revokeAllConnectorTokens } from "@/lib/mcp/session";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 /** Disconnect every AI assistant from this workspace at once. They can be connected again. */
 export async function disconnectAssistants(): Promise<void> {
-  const { workspace, email } = await requireWorkspace({ gate: false });
+  const { workspace, email } = await requireOwner({ gate: false });
   await revokeAllConnectorTokens(workspace.id);
   await logActivity({
     workspaceId: workspace.id,

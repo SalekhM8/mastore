@@ -9,11 +9,14 @@ export async function logActivity(input: {
   channelAccountId?: string | null;
   skuId?: string | null;
   context?: Record<string, unknown>;
+  /** The person who did it, shown as "by …" on the dashboard when a workspace has a team. */
+  actorUserId?: string | null;
 }): Promise<void> {
   const sql = db();
+  const context = input.actorUserId ? { ...input.context, actor_user_id: input.actorUserId } : (input.context ?? {});
   await sql`
     insert into public.activity_log (workspace_id, channel_account_id, sku_id, level, message, context)
-    values (${input.workspaceId}, ${input.channelAccountId ?? null}, ${input.skuId ?? null}, ${input.level ?? "info"}, ${input.message}, ${json(sql, input.context ?? {})})`;
+    values (${input.workspaceId}, ${input.channelAccountId ?? null}, ${input.skuId ?? null}, ${input.level ?? "info"}, ${input.message}, ${json(sql, context)})`;
 }
 
 export async function raiseIncident(input: {

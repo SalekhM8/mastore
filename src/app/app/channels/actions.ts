@@ -11,7 +11,7 @@ import { runImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
 import { supabaseServer } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner, requireWorkspace } from "@/lib/workspace";
 
 const ToggleForm = z.object({ accountId: z.string().uuid(), enabled: z.enum(["0", "1"]) });
 const AccountForm = z.object({ accountId: z.string().uuid() });
@@ -95,7 +95,7 @@ export async function checkOrdersNow(formData: FormData): Promise<void> {
 
 /** Stop syncing an account and forget its credentials. Its listings stay live on the marketplace. */
 export async function disconnectAction(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireOwner();
   const parsed = AccountForm.safeParse({ accountId: formData.get("accountId") });
   if (!parsed.success) redirect("/app/channels?error=Bad+request");
   const row = await getChannelAccount(parsed.data.accountId);

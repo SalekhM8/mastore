@@ -68,6 +68,22 @@ function render(subject: string, blocks: Block[]): Rendered {
   return { subject, text, html };
 }
 
+/** A team invite. Sent by the owner's action, not the hourly job. */
+export function renderInvite(input: {
+  workspaceName: string;
+  inviterEmail: string | null;
+  link: string;
+  days: number;
+}): Rendered {
+  return render(`Join ${input.workspaceName} on Mastore`, [
+    {
+      p: `${input.inviterEmail ?? "The owner"} has invited you to help run ${input.workspaceName} on Mastore: products, stock and orders across their marketplaces.`,
+    },
+    { button: { label: "Accept the invite", href: input.link } },
+    { p: `The link works for ${input.days} days. Not expecting this? Ignore it and nothing happens.` },
+  ]);
+}
+
 function plural(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? "" : "s"}`;
 }

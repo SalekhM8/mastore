@@ -59,7 +59,7 @@ function describeImport(s: ImportStatus | undefined): string {
 }
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
-  const { workspace, billing } = await requireWorkspace();
+  const { workspace, billing, role } = await requireWorkspace();
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
@@ -128,12 +128,14 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     >
                       Shop settings
                     </a>
-                    <a
-                      href={`/app/channels/${a.id}/disconnect`}
-                      className="mt-0.5 block t-small text-ink-2 underline-offset-4 hover:underline"
-                    >
-                      Disconnect
-                    </a>
+                    {role === "owner" ? (
+                      <a
+                        href={`/app/channels/${a.id}/disconnect`}
+                        className="mt-0.5 block t-small text-ink-2 underline-offset-4 hover:underline"
+                      >
+                        Disconnect
+                      </a>
+                    ) : null}
                   </Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>

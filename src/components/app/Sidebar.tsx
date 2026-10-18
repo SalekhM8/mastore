@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { switchWorkspace } from "@/app/app/team/actions";
 import { Logo, Mark } from "@/components/brand/Logo";
 import {
   IconBox,
@@ -15,6 +16,7 @@ import {
   IconMenu,
   IconReturn,
   IconSync,
+  IconUsers,
 } from "@/components/ui/icons";
 
 /**
@@ -30,12 +32,21 @@ const NAV = [
   { href: "/app/sync", label: "Sync activity", icon: IconSync },
   { href: "/app/returns", label: "Returns", icon: IconReturn },
   { href: "/app/assistants", label: "AI assistants", icon: IconChat },
+  { href: "/app/team", label: "Team", icon: IconUsers },
   { href: "/app/billing", label: "Billing", icon: IconCard },
 ] as const;
 
 const KEY = "mastore.sidebar.collapsed";
 
-export function Sidebar({ email }: { email: string | null }) {
+export function Sidebar({
+  email,
+  workspaces = [],
+  currentWorkspaceId = null,
+}: {
+  email: string | null;
+  workspaces?: { id: string; name: string }[];
+  currentWorkspaceId?: string | null;
+}) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -108,6 +119,27 @@ export function Sidebar({ email }: { email: string | null }) {
             </button>
           ) : null}
         </div>
+
+        {workspaces.length > 1 && !collapsed ? (
+          <form action={switchWorkspace} className="px-3 pb-2">
+            <label htmlFor="ws-switch" className="sr-only">
+              Workspace
+            </label>
+            <select
+              id="ws-switch"
+              name="workspaceId"
+              defaultValue={currentWorkspaceId ?? undefined}
+              onChange={(e) => e.currentTarget.form?.requestSubmit()}
+              className="field h-10 w-full text-[14px]"
+            >
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </form>
+        ) : null}
 
         <nav className="mt-2 flex-1 space-y-1 px-3" aria-label="Main">
           {NAV.map(({ href, label, icon: Icon }) => {

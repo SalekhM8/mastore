@@ -314,6 +314,7 @@ export async function applyReview(
   for (const c of confirm) jobs.push(...(await confirmStock(actor, c.productId, c.stock)));
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     message: `Imported listings checked: ${merged} merged into one product each, ${keptApart} kept as separate items. Mastore now keeps ${syncing} more listing${syncing === 1 ? "" : "s"} in sync.`,
   });
   await requestPushesOrRun(jobs);

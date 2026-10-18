@@ -96,6 +96,7 @@ export async function createProduct(actor: Actor, p: NewProduct): Promise<{ prod
   });
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId,
     message: `Added ${p.title} with ${p.quantity} in stock.`,
   });
@@ -133,6 +134,7 @@ export async function setStock(
   });
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId: product.sku_id,
     message: `${product.title}: stock set to ${result.on_hand}. ${plural(result.job_ids.length, "channel update")} queued.`,
   });
@@ -245,6 +247,7 @@ export async function updateProduct(
   }
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId: product.sku_id,
     message: `${next.title}: details updated. ${plural(jobIds.length, "listing")} being updated.`,
   });
@@ -315,6 +318,7 @@ export async function publish(
   if (jobIds.length) {
     await logActivity({
       workspaceId: actor.workspaceId,
+      actorUserId: actor.userId,
       skuId: product.sku_id,
       message: `${product.title}: publishing to ${sent.join(", ")}.`,
     });
@@ -365,6 +369,7 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
   await sql`update public.skus set deleted_at = now() where id = ${product.sku_id}`;
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId: product.sku_id,
     message: `${product.title} removed. ${plural(jobIds.length, "listing")} being ended.`,
   });
@@ -404,6 +409,7 @@ export async function followMastore(
   });
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId: product.sku_id,
     channelAccountId: listing.channel_account_id,
     message: `${label}: follows your Mastore ${field} again.`,
@@ -444,6 +450,7 @@ export async function decideReturn(
   });
   await logActivity({
     workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
     skuId: r.sku_id,
     message: restock
       ? `Return on order ${r.external_order_id}: ${r.quantity} put back on sale on every channel.`

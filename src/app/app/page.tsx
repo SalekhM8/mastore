@@ -1,11 +1,16 @@
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
-import { ButtonLink, Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { ButtonLink, Card, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
+import { listMembers } from "@/db/team";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
-export default async function OverviewPage() {
+export default async function OverviewPage(props: PageProps<"/app">) {
   const { workspace } = await requireWorkspace();
+  const sp = await props.searchParams;
+  const notice = typeof sp.notice === "string" ? sp.notice : null;
+  const error = typeof sp.error === "string" ? sp.error : null;
   const supabase = await supabaseServer();
   const ws = workspace.id;
 
@@ -33,15 +38,27 @@ export default async function OverviewPage() {
     supabase.from("push_jobs").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("status", "dead"),
     supabase
       .from("activity_log")
-      .select("id, level, message, created_at")
+      .select("id, level, message, created_at, context")
       .eq("workspace_id", ws)
       .order("created_at", { ascending: false })
       .limit(30),
   ]);
 
+  // With a team, each change made by a person says who made it.
+  const members = await listMembers(ws);
+  const emailOf = new Map(members.length > 1 ? members.map((m) => [m.user_id, m.email ?? ""]) : []);
+  const by = (context: unknown, message: string): string | null => {
+    const id = (context as { actor_user_id?: unknown } | null)?.actor_user_id;
+    const email = typeof id === "string" ? emailOf.get(id) : undefined;
+    return email && !message.includes(email) ? email : null;
+  };
+
   return (
     <div>
       <PageHeader eyebrow="Dashboard" title={workspace.name} />
+      <ClearMessageParams />
+      {notice ? <Notice>{notice}</Notice> : null}
+      {error ? <Notice kind="error">{error}</Notice> : null}
       <ReviewPrompt workspaceId={workspace.id} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
@@ -79,7 +96,7 @@ export default async function OverviewPage() {
           Sales, stock changes and every update Mastore sends will show up here as they happen.
         </Empty>
       ) : (
-        <Card className="p-0">
+        <div className="card">
           <ul className="divide-y divide-line text-[15px]">
             {activity.data?.map((a) => (
               <li key={a.id} className="flex flex-col gap-1 px-5 py-3.5 sm:flex-row sm:gap-4">
@@ -90,11 +107,14 @@ export default async function OverviewPage() {
                   className={a.level === "error" ? "text-bad-ink" : a.level === "warn" ? "text-warn-ink" : "text-ink"}
                 >
                   {a.message}
+                  {by(a.context, a.message) ? (
+                    <span className="t-small text-ink-3"> · by {by(a.context, a.message)}</span>
+                  ) : null}
                 </span>
               </li>
             ))}
           </ul>
-        </Card>
+        </div>
       )}
     </div>
   );

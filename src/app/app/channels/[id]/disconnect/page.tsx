@@ -3,11 +3,11 @@ import { notFound } from "next/navigation";
 import { Button, Card, PageHeader } from "@/components/ui";
 import { getChannelAccount } from "@/db/channel-accounts";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 import { disconnectAction } from "../../actions";
 
 export default async function DisconnectPage(props: PageProps<"/app/channels/[id]/disconnect">) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireOwner();
   const { id } = await props.params;
   const row = await getChannelAccount(id);
   if (!row || row.workspace_id !== workspace.id) notFound();

@@ -10,6 +10,8 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   const sent = typeof sp.sent === "string" ? sp.sent : null;
   const error = typeof sp.error === "string" ? sp.error : null;
   const src = cleanSource(sp.src);
+  // Only a team invite link may follow sign-up; everyone else names their workspace next.
+  const next = typeof sp.next === "string" && /^\/invite\/[A-Za-z0-9_-]{20,}$/.test(sp.next) ? sp.next : null;
   return (
     <AuthShell title="Create your account" error={error}>
       {sent ? (
@@ -17,6 +19,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
       ) : (
         <form action={signUp} className="mt-8 flex flex-col gap-2">
           {src ? <input type="hidden" name="src" value={src} /> : null}
+          {next ? <input type="hidden" name="next" value={next} /> : null}
           <label className={`${authLabel} mt-2 first-of-type:mt-0`} htmlFor="email">
             Work email
           </label>
@@ -60,7 +63,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
       )}
       <p className={authNote}>
         Already have an account?{" "}
-        <Link href="/login" className={authLink}>
+        <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className={authLink}>
           Sign in
         </Link>
       </p>

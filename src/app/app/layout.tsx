@@ -3,15 +3,15 @@ import { PlanPrompt } from "@/components/app/PlanPrompt";
 import { Sidebar } from "@/components/app/Sidebar";
 import { billingState } from "@/domain/billing";
 import { currentUser } from "@/lib/supabase/server";
-import { firstWorkspace } from "@/lib/workspace";
+import { firstWorkspace, myWorkspaces } from "@/lib/workspace";
 
 export default async function AppLayout({ children }: LayoutProps<"/app">) {
   const user = await currentUser();
-  const ws = user ? await firstWorkspace() : null;
+  const [ws, all] = user ? await Promise.all([firstWorkspace(), myWorkspaces()]) : [null, []];
   return (
     <div className="flex min-h-screen flex-col bg-page md:flex-row">
       <LiveRefresh workspaceId={ws?.id ?? null} />
-      <Sidebar email={user?.email ?? null} />
+      <Sidebar email={user?.email ?? null} workspaces={all} currentWorkspaceId={ws?.id ?? null} />
       <main className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
           {ws ? <PlanPrompt workspaceId={ws.id} billing={billingState(ws)} /> : null}

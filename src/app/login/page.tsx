@@ -69,7 +69,10 @@ export default async function LoginPage(props: PageProps<"/login">) {
       </form>
       <p className={authNote}>
         New to Mastore?{" "}
-        <Link href="/signup" className={authLink}>
+        <Link
+          href={next.startsWith("/invite/") ? `/signup?next=${encodeURIComponent(next)}` : "/signup"}
+          className={authLink}
+        >
           Create an account
         </Link>
       </p>
