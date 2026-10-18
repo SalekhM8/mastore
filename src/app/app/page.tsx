@@ -1,6 +1,6 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
-import { ButtonLink, Card, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
+import { ButtonLink, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
 import { listMembers } from "@/db/team";
 import { supabaseServer } from "@/lib/supabase/server";
