@@ -158,7 +158,9 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
           )}
           {field("photos", "Photos", <PhotoPicker workspaceId={workspace.id} folder={draftFolder} />, undefined, true)}
           <div className="sm:col-span-2">
-            <Button type="submit">Save product</Button>
+            <Button type="submit" pending="Saving…">
+              Save product
+            </Button>
           </div>
         </form>
       </Card>

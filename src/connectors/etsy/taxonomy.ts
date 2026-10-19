@@ -64,7 +64,11 @@ export async function match(cfg: EtsyConfig, text: string, limit = 10): Promise<
       const pathHits = ws.filter((w) => path.includes(w)).length;
       // A category whose whole name is in the title ("Mugs") beats a partial one ("Fine Art Ceramics").
       const leafCovered = leaf.length > 0 && leaf.every((w) => ws.includes(w));
-      return { c, score: leafHits * 10 + (leafCovered ? 25 : 0) + pathHits };
+      // A product word that is a whole department or section ("Books, Movies & Music › Books") is what the
+      // item is; one that only qualifies a leaf ("Weddings › … › Guest Books") usually is not.
+      const segments = c.name.split("›").map((x) => tokens(x));
+      const sectionHits = segments.slice(0, -1).filter((seg) => seg.some((w) => ws.includes(w))).length;
+      return { c, score: leafHits * 10 + (leafCovered ? 25 : 0) + pathHits + sectionHits * 6 };
     })
     .filter((x) => x.score >= 10)
     .sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);

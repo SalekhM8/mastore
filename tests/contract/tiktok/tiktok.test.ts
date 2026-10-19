@@ -686,3 +686,14 @@ describe("TikTok Shop listing planning", () => {
     ]);
   });
 });
+
+describe("TikTok parcel weight", () => {
+  it("defaults to 0.5 kg when the shop has no default, as the settings page says", async () => {
+    const { TikTokConnector } = await import("@/connectors/tiktok");
+    const c = new TikTokConnector({ appKey: "k", appSecret: "s", serviceId: "x", env: "production" } as never);
+    const q = c.listingQuestions({ settings: {} } as never);
+    expect(q[0]?.defaultValue).toBe("0.5");
+    const set = c.listingQuestions({ settings: { defaults: { tiktok_weight_kg: "1.2" } } } as never);
+    expect(set[0]?.defaultValue).toBe("1.2");
+  });
+});

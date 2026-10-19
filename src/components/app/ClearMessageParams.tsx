@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 
-const ONE_OFF = ["notice", "error", "welcome", "done", "changed"] as const;
+const ONE_OFF = ["notice", "error", "welcome", "done", "changed", "saved", "keep", "r"] as const;
 
 /**
  * A one-off `?notice=`, `?error=` or arrival flag is shown once. Removing the params from the address

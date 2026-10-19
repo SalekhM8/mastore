@@ -38,7 +38,11 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
       answers.set(val[1], entry);
     }
   }
-  const ticked = intent === "save" ? new Set<string>() : new Set(formData.getAll("publish").map(String));
+  const chosen = formData
+    .getAll("publish")
+    .map(String)
+    .filter((id) => /^[0-9a-f-]{36}$/.test(id));
+  const ticked = intent === "publish" ? new Set(chosen) : new Set<string>();
   let r: Awaited<ReturnType<typeof publish>>;
   try {
     r = await publish({ workspaceId: workspace.id, userId }, productId, ticked, answers);
@@ -47,7 +51,10 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(back);
-  if (intent === "save") redirect(`${back}?notice=${encodeURIComponent("Saved.")}`);
+  // A category change re-plans in place: the seller's ticks come back and the page stays on Sell on.
+  const keep = chosen.length ? `keep=${chosen.join(",")}&` : "";
+  if (intent === "replan") redirect(`${back}?${keep}r=${Date.now()}#sell-on`);
+  if (intent === "save") redirect(`${back}?${keep}saved=1#sell-on`);
   const notice = r.sent.length ? `Publishing to ${r.sent.join(", ")}.` : "Nothing was published.";
   redirect(
     `${back}?${r.blocked.length ? `error=${encodeURIComponent(`${notice} Not ready: ${r.blocked.join(". ")}`)}` : `notice=${encodeURIComponent(notice)}`}`,

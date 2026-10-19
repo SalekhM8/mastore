@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Badge } from "@/components/ui";
 import { IconArrowRight } from "@/components/ui/icons";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 
 export interface PlanView {
   accountId: string;
@@ -170,7 +171,7 @@ function Field({ p, r }: { p: PlanView; r: PlanView["requirements"][number] }) {
   );
 }
 
-function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
+function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticked: boolean }) {
   const [showAll, setShowAll] = useState(false);
   const live = p.listing?.status === "active" && !p.listing.externalId.startsWith("pending:");
   const pending = p.listing?.status === "pending";
@@ -184,7 +185,7 @@ function Row({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
           type="checkbox"
           name="publish"
           value={p.accountId}
-          defaultChecked={selectable && p.ready}
+          defaultChecked={selectable && ticked}
           disabled={!selectable}
           aria-label={`Publish to ${p.label}`}
         />
@@ -267,15 +268,18 @@ export function SellEverywhere({
   productId,
   plans,
   action,
+  keep = [],
 }: {
   productId: string;
   plans: PlanView[];
   action: (fd: FormData) => Promise<void>;
+  /** Shops the seller had ticked before a category change reloaded the page. Nothing is ticked otherwise. */
+  keep?: string[];
 }) {
   const form = useRef<HTMLFormElement>(null);
   const intent = useRef<HTMLInputElement>(null);
   const saveAndReplan = () => {
-    if (intent.current) intent.current.value = "save";
+    if (intent.current) intent.current.value = "replan";
     form.current?.requestSubmit();
   };
   if (plans.length === 0) {
@@ -295,29 +299,29 @@ export function SellEverywhere({
       <input ref={intent} type="hidden" name="intent" value="publish" />
       <ul className="divide-y divide-line">
         {plans.map((p) => (
-          <Row key={p.accountId} p={p} onPicked={saveAndReplan} />
+          <Row key={p.accountId} p={p} onPicked={saveAndReplan} ticked={keep.includes(p.accountId)} />
         ))}
       </ul>
       {/* Publish dock: floating glass, so it stays in reach while the list scrolls under it. */}
       <div className="glass sticky bottom-3 z-10 m-3 flex flex-wrap items-center justify-end gap-3 rounded-[16px] px-4 py-3">
-        <button
-          type="submit"
+        <SubmitButton
           onClick={() => {
             if (intent.current) intent.current.value = "save";
           }}
           className="btn btn-tertiary"
+          pending="Working…"
         >
           Save
-        </button>
-        <button
-          type="submit"
+        </SubmitButton>
+        <SubmitButton
           onClick={() => {
             if (intent.current) intent.current.value = "publish";
           }}
           className="btn btn-primary"
+          pending="Working…"
         >
           Publish to selected <IconArrowRight size={18} />
-        </button>
+        </SubmitButton>
       </div>
     </form>
   );

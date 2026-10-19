@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { after } from "next/server";
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { SellEverywhere } from "@/components/app/SellEverywhere";
 import { Badge, Button, ButtonLink, Card, ChannelChip, Notice, PageHeader, Stat } from "@/components/ui";
@@ -30,6 +31,8 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
+  const saved = sp.saved === "1";
+  const keep = typeof sp.keep === "string" ? sp.keep.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)) : [];
   const { workspace } = await requireWorkspace();
   const supabase = await supabaseServer();
 
@@ -115,6 +118,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           }
         />
       </div>
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 
@@ -235,15 +239,19 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       ) : null}
 
       <RefreshWhilePending active={listings.some((x) => x.status === "pending")} />
-      <h2 className="t-h4 mt-10 mb-1 text-ink">Sell on</h2>
+      <h2 id="sell-on" className="t-h4 mt-10 mb-1 scroll-mt-6 text-ink">
+        Sell on
+      </h2>
       <p className="mb-4 text-ink-2">
         Mastore picks each marketplace's category and fills its details from this product. Fix anything flagged, tick
         where to sell, publish once.
       </p>
+      {saved ? <Notice>Saved. Nothing was published.</Notice> : null}
       <Card className="p-0">
         <SellEverywhere
           productId={product.id}
           action={publishEverywhere}
+          keep={keep}
           plans={(planned?.plans ?? []).map((p) => ({
             accountId: p.accountId,
             label: p.label,

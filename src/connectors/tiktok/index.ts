@@ -90,7 +90,18 @@ export class TikTokConnector implements ChannelConnector {
   async suggestCategories(account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
     const shop = shopOf(account);
     if (!shop) return { kind: "auth_revoked", message: "This TikTok Shop account has no shop on record." };
-    return taxonomy.recommend(this.cfg, shop, product.title, product.description);
+    const rec = await taxonomy.recommend(this.cfg, shop, product.title, product.description);
+    // TikTok recommends one leaf at most, and nothing for a vague title: add matches from the words.
+    const words = await taxonomy.suggestFromWords(
+      this.cfg,
+      shop,
+      [product.title, product.description ?? ""].join(" "),
+      product.condition,
+    );
+    if (rec.kind !== "ok" && words.kind !== "ok") return rec;
+    const first = rec.kind === "ok" ? rec.value : [];
+    const more = words.kind === "ok" ? words.value.filter((w) => !first.some((f) => f.id === w.id)) : [];
+    return { kind: "ok", value: [...first, ...more].slice(0, 8) };
   }
 
   async searchCategories(account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
@@ -106,7 +117,10 @@ export class TikTokConnector implements ChannelConnector {
     return r.kind === "ok" ? { kind: "ok", value: taxonomy.toRequirements(r.value) } : r;
   }
 
-  /** TikTok requires a parcel weight on every product; the shop default fills it. */
+  /**
+   * TikTok requires a parcel weight on every product. The shop default fills it, else 0.5 kg, the
+   * default the shop settings page shows; the seller sees it and can change it per product.
+   */
   listingQuestions(account: AccountContext): Requirement[] {
     const d = (account.settings.defaults ?? {}) as Record<string, string | undefined>;
     return [
@@ -114,7 +128,7 @@ export class TikTokConnector implements ChannelConnector {
         name: "tiktok_weight_kg",
         label: "Parcel weight (kg)",
         required: true,
-        ...(d.tiktok_weight_kg ? { defaultValue: d.tiktok_weight_kg } : {}),
+        defaultValue: d.tiktok_weight_kg || "0.5",
       },
     ];
   }

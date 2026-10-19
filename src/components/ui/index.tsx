@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 import { IconArrowDown, IconArrowUp, IconBox } from "./icons";
+import { SubmitButton } from "./SubmitButton";
 
 /**
  * Shared primitives, one per component on the style guide. Keep them dumb: layout and tone only, no data.
@@ -17,8 +18,12 @@ export function Button({
   tone = "primary",
   size = "md",
   className = "",
+  pending,
   ...props
-}: ComponentProps<"button"> & { tone?: Tone; size?: "sm" | "md" }) {
+}: ComponentProps<"button"> & { tone?: Tone; size?: "sm" | "md"; pending?: ReactNode }) {
+  // Every submit button shows when its form is working and cannot be pressed twice.
+  if (props.type === "submit")
+    return <SubmitButton {...props} pending={pending} className={buttonClass(tone, size, className)} />;
   return <button {...props} className={buttonClass(tone, size, className)} />;
 }
 
