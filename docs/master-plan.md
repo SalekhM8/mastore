@@ -74,6 +74,7 @@ From 10 in December, 225 by July means about 30 new customers a month, rising. T
 | P1 | After 30 trials, more than half of paying sellers are above 150 orders a month | Raise Growth's price or lower Starter's limit |
 | P2 | Nearly everyone picks Starter and churn is at most 6% | Test Starter at £29 |
 | P3 | "Price" is the top exit reason in 3+ answers | Test a lower Starter (£19) for new trials for 2 weeks; keep it only if trial → paid rises |
+| P4 | After 20 ended trials, trial → paid is under 15% (no card is asked at sign-up today) | Ask for a card at sign-up for new trials for 2 weeks; keep it only if paying customers per week rise |
 
 ---
 
