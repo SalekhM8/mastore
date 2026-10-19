@@ -104,7 +104,9 @@ export async function putOffer(
       fulfillment_availability: quantityAttr(draft.quantity),
     },
   };
-  const res = await exchange(cfg, apiUrl(cfg, itemPath(sellerId, draft.sku, "&includedData=identifiers,issues")), {
+  // includedData=identifiers is only allowed with mode=VALIDATION_PREVIEW (Amazon, 19 Oct 2026: "Cannot
+  // return identifiers outside of validation mode"). The ASIN is the one we matched, so it is not needed back.
+  const res = await exchange(cfg, apiUrl(cfg, itemPath(sellerId, draft.sku, "&includedData=issues")), {
     method: "PUT",
     headers: apiHeaders(token),
     body: JSON.stringify(body),
@@ -112,7 +114,10 @@ export async function putOffer(
   if (res.kind !== "ok") return res;
   const x = res.value;
   if (x.status < 200 || x.status >= 300) return classify(x, "listing");
-  return mapSubmission(x.json, "listing");
+  const mapped = mapSubmission(x.json, "listing");
+  return mapped.kind === "ok"
+    ? { kind: "ok", value: { ...mapped.value, asin: mapped.value.asin ?? draft.asin } }
+    : mapped;
 }
 
 async function patch(

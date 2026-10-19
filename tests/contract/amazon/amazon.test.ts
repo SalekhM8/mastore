@@ -307,6 +307,8 @@ describe("Amazon listing creation", () => {
     });
     const put = calls.find((r) => r.method === "PUT");
     expect(put?.url).toContain(`marketplaceIds=${MP}`);
+    // Amazon refuses includedData=identifiers outside VALIDATION_PREVIEW mode.
+    expect(put?.url).not.toContain("identifiers");
     expect(JSON.parse(put?.body ?? "{}")).toEqual({
       productType: "SHIRT",
       requirements: "LISTING_OFFER_ONLY",
