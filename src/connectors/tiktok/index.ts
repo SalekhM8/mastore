@@ -92,16 +92,25 @@ export class TikTokConnector implements ChannelConnector {
     if (!shop) return { kind: "auth_revoked", message: "This TikTok Shop account has no shop on record." };
     const rec = await taxonomy.recommend(this.cfg, shop, product.title, product.description);
     // TikTok recommends one leaf at most, and nothing for a vague title: add matches from the words.
-    const words = await taxonomy.suggestFromWords(
-      this.cfg,
-      shop,
-      [product.title, product.description ?? ""].join(" "),
-      product.condition,
-    );
+    // The title says what the item is; the description is only a fallback (it often says "test", "gift"...).
+    let words = await taxonomy.suggestFromWords(this.cfg, shop, product.title, product.condition);
+    if (words.kind === "ok" && words.value.length === 0 && product.description) {
+      words = await taxonomy.suggestFromWords(this.cfg, shop, product.description, product.condition);
+    }
     if (rec.kind !== "ok" && words.kind !== "ok") return rec;
-    const first = rec.kind === "ok" ? rec.value : [];
-    const more = words.kind === "ok" ? words.value.filter((w) => !first.some((f) => f.id === w.id)) : [];
-    return { kind: "ok", value: [...first, ...more].slice(0, 8) };
+    const fromWords = words.kind === "ok" ? words.value : [];
+    const recommended = rec.kind === "ok" ? rec.value.filter((r) => !fromWords.some((w) => w.id === r.id)) : [];
+    // TikTok's pick leads only when it shares a word with the title; otherwise it goes after the word matches.
+    const productWords = new Set(
+      product.title
+        .toLowerCase()
+        .match(/[a-z0-9]{3,}/g)
+        ?.map((w) => w.replace(/s$/, "")) ?? [],
+    );
+    const relevant = (c: { name: string }) =>
+      (c.name.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).some((w) => productWords.has(w.replace(/s$/, "")));
+    const ordered = [...recommended.filter(relevant), ...fromWords, ...recommended.filter((c) => !relevant(c))];
+    return { kind: "ok", value: ordered.slice(0, 8) };
   }
 
   async searchCategories(account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {

@@ -152,7 +152,7 @@ export async function suggestFromWords(
       const leafHits = ws.filter((w) => leaf.includes(w)).length;
       const sectionHits = segs.slice(0, -1).filter((seg) => seg.some((w) => ws.includes(w))).length;
       const preOwned = /pre-owned|second ?hand/i.test(c.name);
-      return { c, score: leafHits * 10 + sectionHits * 6 - (preOwned && isNew ? 20 : 0) };
+      return { c, score: leafHits * 10 + (sectionHits > 0 ? 6 : 0) - (preOwned && isNew ? 20 : 0) };
     })
     .filter((x) => x.score >= 6)
     .sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);

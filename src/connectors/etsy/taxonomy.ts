@@ -68,7 +68,7 @@ export async function match(cfg: EtsyConfig, text: string, limit = 10): Promise<
       // item is; one that only qualifies a leaf ("Weddings › … › Guest Books") usually is not.
       const segments = c.name.split("›").map((x) => tokens(x));
       const sectionHits = segments.slice(0, -1).filter((seg) => seg.some((w) => ws.includes(w))).length;
-      return { c, score: leafHits * 10 + (leafCovered ? 25 : 0) + pathHits + sectionHits * 6 };
+      return { c, score: leafHits * 10 + (leafCovered ? 25 : 0) + pathHits + (sectionHits > 0 ? 6 : 0) };
     })
     .filter((x) => x.score >= 10)
     .sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);

@@ -15,6 +15,8 @@ import { loadFreshAccount } from "./credentials";
  */
 
 /** Saved per product, per channel account, under products.attributes.channels[accountId]. */
+const SUGGEST_VERSION = "v3";
+
 export interface ChannelChoice {
   category_id?: string;
   category_name?: string;
@@ -129,12 +131,14 @@ async function planOne(
   if (!loaded.ok) return { ...base, ...empty, ready: false, unavailable: "Reconnect this account to publish." };
   const shared = sharedDetails(p);
 
-  let suggestions = saved.suggested_for === p.title ? (saved.suggestions ?? []) : [];
-  if (saved.suggested_for !== p.title && connector.suggestCategories) {
+  // Suggestions are kept per title; bumping SUGGEST_VERSION re-suggests for every product after a ranking change.
+  const suggestedFor = `${SUGGEST_VERSION}:${p.title}`;
+  let suggestions = saved.suggested_for === suggestedFor ? (saved.suggestions ?? []) : [];
+  if (saved.suggested_for !== suggestedFor && connector.suggestCategories) {
     const r = await connector.suggestCategories(loaded.context, shared);
     if (r.kind === "ok") {
       suggestions = [...r.value];
-      await saveChoice(p.id, a.id, { suggestions, suggested_for: p.title });
+      await saveChoice(p.id, a.id, { suggestions, suggested_for: suggestedFor });
     }
   }
   const category: CategoryOption | null = saved.category_id
