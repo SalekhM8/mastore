@@ -331,24 +331,11 @@ export async function publish(
 export async function removeProduct(actor: Actor, productId: string): Promise<{ title: string; ending: number }> {
   const product = await productOrThrow(actor, productId);
   const live = await liveListingsForSku(product.sku_id);
-  const jobIds: string[] = [];
-  for (const l of live) {
-    if (l.external_listing_id.startsWith("pending:") || l.status === "ended") continue;
-    jobIds.push(
-      await enqueueStockJob({
-        workspaceId: actor.workspaceId,
-        channelAccountId: l.channel_account_id,
-        channelListingId: l.id,
-        quantity: 0,
-        ledgerSeq: Number(product.last_event_seq),
-        priority: 0,
-        kind: "delist",
-        reason: "removed",
-      }),
-    );
-  }
+  // Stock to 0 first, then the delists. The other order lets the stock change cancel the queued delist
+  // (a newer job of another kind replaces it), and the listing is left live at 0 instead of ended.
+  let seq = Number(product.last_event_seq);
   if (product.on_hand > 0) {
-    await applyLedgerEvent({
+    const zeroed = await applyLedgerEvent({
       workspaceId: actor.workspaceId,
       skuId: product.sku_id,
       kind: "manual_adjust",
@@ -362,6 +349,29 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
       actor: `user:${actor.userId}`,
       metadata: { reason: "product removed" },
     });
+    seq = Number(zeroed.event_seq);
+  }
+  const ending = live.filter((l) => !l.external_listing_id.startsWith("pending:") && l.status !== "ended");
+  if (ending.length) {
+    // Ending a listing makes its stock change moot.
+    await db()`
+      update public.push_jobs set status = 'superseded', finished_at = now()
+      where channel_listing_id = any(${ending.map((l) => l.id)}::uuid[]) and kind = 'stock' and status = 'queued'`;
+  }
+  const jobIds: string[] = [];
+  for (const l of ending) {
+    jobIds.push(
+      await enqueueStockJob({
+        workspaceId: actor.workspaceId,
+        channelAccountId: l.channel_account_id,
+        channelListingId: l.id,
+        quantity: 0,
+        ledgerSeq: seq,
+        priority: 0,
+        kind: "delist",
+        reason: "removed",
+      }),
+    );
   }
   const sql = db();
   await sql`update public.channel_listings set managed = false where sku_id = ${product.sku_id} and status = 'pending'`;

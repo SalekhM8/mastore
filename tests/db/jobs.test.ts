@@ -460,3 +460,22 @@ describe("price edits made on a marketplace that sends no message for them", () 
     expect(Number(l?.price_minor)).toBe(4500);
   });
 });
+
+describe("removing a product", () => {
+  it("ends its listings: the stock change to 0 never cancels the end", async () => {
+    const { removeProduct } = await import("@/lib/operations/catalogue");
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, `store-rm-${randomUUID().slice(0, 6)}`);
+    const listing = await listingOn(wsA, acct, f.skuId, `rm-${randomUUID().slice(0, 6)}`, "Book C");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 4, key: `base:${f.skuId}` });
+    await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id = ${listing}`;
+
+    await removeProduct({ workspaceId: wsA, userId: userA }, f.productId);
+    const jobs = await sql<{ kind: string; status: string }[]>`
+      select kind, status from public.push_jobs where channel_listing_id = ${listing} and status <> 'succeeded' or
+        (channel_listing_id = ${listing} and kind = 'delist')`;
+    // The delist is what reaches the marketplace; the stock change to 0 it made moot is superseded.
+    expect(jobs.filter((j) => j.kind === "delist").map((j) => j.status)).not.toContain("superseded");
+    expect(jobs.filter((j) => j.kind === "stock").every((j) => j.status === "superseded")).toBe(true);
+  });
+});
