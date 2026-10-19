@@ -5,7 +5,9 @@ import type { EbayConnector } from "@/connectors/ebay";
 import {
   loadAccountContext,
   mergeAccountSettings,
+  PENDING_CONNECTION_MINUTES,
   saveCredentials,
+  savePendingConnection,
   upsertConnectedAccount,
 } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
@@ -16,6 +18,8 @@ import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
 import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
+import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
+import { currentUser } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
 function fail(message: string): never {
@@ -41,6 +45,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const { channel: raw } = await ctx.params;
   const channel = z.enum(CHANNELS).safeParse(raw);
   if (!channel.success) return new Response("unknown channel", { status: 404 });
+  // TikTok Shop's app store can start the connection itself ("Install"), so it arrives without
+  // Mastore's signed state and possibly before the seller has a Mastore login. Handled separately;
+  // nothing is connected until the seller confirms which workspace gets the shop.
+  if (channel.data === "tiktok" && !ownStateIsValid(request)) return storeInstall(request);
   const { workspace, userId } = await requireWorkspace();
   const log = withContext({ workspaceId: workspace.id, channel: channel.data });
   const sp = request.nextUrl.searchParams;
@@ -175,4 +183,63 @@ async function finishEbayInstantUpdates(
     message: "eBay instant updates are on. Sales and listing edits on eBay now reach Mastore within seconds.",
   });
   return done(`eBay connected as ${loaded.row.display_name}, with instant updates on.`, true);
+}
+
+function ownStateIsValid(request: NextRequest): boolean {
+  const state = request.nextUrl.searchParams.get("state");
+  if (!state) return false;
+  return verifyOAuthState(env().OAUTH_STATE_SECRET, state, request.cookies.get(STATE_COOKIE)?.value).ok;
+}
+
+/**
+ * A TikTok Shop install that began in TikTok's app store. The code is exchanged straight away (it
+ * expires in minutes) and the shop waits, encrypted, as a pending connection. A signed-in seller goes
+ * to the confirm page; anyone else creates a Mastore account (or signs in) first and is brought back.
+ */
+async function storeInstall(request: NextRequest): Promise<Response> {
+  const sp = request.nextUrl.searchParams;
+  const user = await currentUser();
+  const log = withContext({ channel: "tiktok" });
+  const back = (message: string) =>
+    Response.redirect(
+      new URL(`${user ? "/app/channels" : "/signup"}?error=${encodeURIComponent(message)}`, env().APP_URL),
+      302,
+    );
+  const code = sp.get("code");
+  if (sp.get("error") || !code) return back("TikTok Shop did not complete the connection. Nothing was changed.");
+  const connector = getConnector("tiktok");
+  if (!connector) return back("TikTok Shop is not configured.");
+  const params: Record<string, string> = {};
+  sp.forEach((v, k) => {
+    params[k] = v;
+  });
+  const exchanged = await connector.exchangeAuthCode({
+    code,
+    redirectUri: `${env().APP_URL}/connect/tiktok/callback`,
+    params,
+  });
+  if (exchanged.kind !== "ok") {
+    log.warn({ result: exchanged.kind }, "store install code exchange failed");
+    return back(withReason("TikTok Shop rejected the authorisation.", exchanged));
+  }
+  const identity = await connector.identify(exchanged.value);
+  if (identity.kind !== "ok") {
+    log.warn({ result: identity.kind }, "store install identify failed");
+    return back(withReason("TikTok Shop signed you in, but Mastore could not confirm the shop.", identity));
+  }
+  const token = await savePendingConnection({
+    channel: "tiktok",
+    externalAccountId: identity.value.externalAccountId,
+    displayName: identity.value.displayName,
+    marketplace: identity.value.marketplace,
+    bundle: exchanged.value,
+  });
+  const headers = new Headers({
+    Location: new URL(user ? "/connect/confirm" : "/signup?connect=tiktok", env().APP_URL).toString(),
+  });
+  headers.append(
+    "Set-Cookie",
+    `${PENDING_CONNECT_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${PENDING_CONNECTION_MINUTES * 60}`,
+  );
+  return new Response(null, { status: 302, headers });
 }

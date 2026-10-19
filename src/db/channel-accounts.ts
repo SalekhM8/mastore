@@ -1,3 +1,4 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { AccountContext } from "@/connectors/contract";
 import type { Channel, CredentialBundle, WorkspaceId } from "@/domain/channels/types";
 import { decryptCredentials, encryptCredentials, masterKeyFromBase64 } from "@/lib/crypto";
@@ -163,4 +164,117 @@ export async function disconnectAccount(workspaceId: string, id: string): Promis
     update public.push_jobs set status = 'superseded'
     where channel_account_id = ${id} and status in ('queued', 'failed')`;
   return true;
+}
+
+/** How long a connection started on the marketplace's side waits for the seller to sign in. */
+export const PENDING_CONNECTION_MINUTES = 60;
+const PENDING_AAD = (id: string) => ({ workspaceId: "pending", channelAccountId: id });
+
+export interface PendingConnection {
+  readonly id: string;
+  readonly channel: Channel;
+  readonly externalAccountId: string;
+  readonly displayName: string;
+  readonly marketplace: string | null;
+  readonly expiresAt: Date;
+}
+
+/**
+ * Holds a connection that began on the marketplace (an app-store install) until the seller signs in
+ * and confirms the workspace. Returns the raw token for the browser; only its hash is stored.
+ */
+export async function savePendingConnection(input: {
+  channel: Channel;
+  externalAccountId: string;
+  displayName: string;
+  marketplace: string | null;
+  bundle: CredentialBundle;
+}): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  const id = randomUUID();
+  const { ciphertext, keyId } = encryptCredentials(input.bundle, PENDING_AAD(id), masterKey());
+  await db()`
+    insert into public.pending_connections
+      (id, token_hash, channel, external_account_id, display_name, marketplace, credentials_ciphertext, credentials_key_id, expires_at)
+    values (${id}, ${createHash("sha256").update(token).digest("hex")}, ${input.channel}, ${input.externalAccountId},
+            ${input.displayName}, ${input.marketplace}, ${ciphertext}, ${keyId},
+            now() + make_interval(mins => ${PENDING_CONNECTION_MINUTES}))`;
+  return token;
+}
+
+/** What is waiting for this token, without decrypting anything. Null when unknown, used or expired. */
+export async function findPendingConnection(token: string): Promise<PendingConnection | null> {
+  const rows = await db()<
+    {
+      id: string;
+      channel: Channel;
+      external_account_id: string;
+      display_name: string;
+      marketplace: string | null;
+      expires_at: Date;
+    }[]
+  >`
+    select id, channel, external_account_id, display_name, marketplace, expires_at from public.pending_connections
+    where token_hash = ${createHash("sha256").update(token).digest("hex")} and claimed_at is null and expires_at > now()`;
+  const r = rows[0];
+  return r
+    ? {
+        id: r.id,
+        channel: r.channel,
+        externalAccountId: r.external_account_id,
+        displayName: r.display_name,
+        marketplace: r.marketplace,
+        expiresAt: r.expires_at,
+      }
+    : null;
+}
+
+/**
+ * Claims a pending connection for a workspace, once: connects the account with its credentials and
+ * returns the account id. Null when the token is unknown, already used or expired.
+ */
+export async function claimPendingConnection(
+  token: string,
+  workspaceId: string,
+): Promise<{ accountId: string; pending: PendingConnection } | null> {
+  const rows = await db()<
+    {
+      id: string;
+      channel: Channel;
+      external_account_id: string;
+      display_name: string;
+      marketplace: string | null;
+      expires_at: Date;
+      credentials_ciphertext: Buffer;
+      credentials_key_id: string;
+    }[]
+  >`
+    update public.pending_connections
+    set claimed_at = now(), claimed_workspace_id = ${workspaceId}
+    where token_hash = ${createHash("sha256").update(token).digest("hex")} and claimed_at is null and expires_at > now()
+    returning id, channel, external_account_id, display_name, marketplace, expires_at, credentials_ciphertext, credentials_key_id`;
+  const r = rows[0];
+  if (!r) return null;
+  const bundle = decryptCredentials(r.credentials_ciphertext, PENDING_AAD(r.id), masterKey()) as CredentialBundle;
+  const accountId = await upsertConnectedAccount({
+    workspaceId,
+    channel: r.channel,
+    externalAccountId: r.external_account_id,
+    displayName: r.display_name,
+    marketplace: r.marketplace ?? "",
+    bundle,
+  });
+  // The credentials now live on the account; nothing secret stays in the pending row.
+  await db()`update public.pending_connections set credentials_ciphertext = '\\x00' where id = ${r.id}`;
+  return {
+    accountId,
+    pending: {
+      id: r.id,
+      channel: r.channel,
+      externalAccountId: r.external_account_id,
+      displayName: r.display_name,
+      marketplace: r.marketplace,
+      expiresAt: r.expires_at,
+    },
+  };
 }

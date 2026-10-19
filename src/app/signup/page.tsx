@@ -14,6 +14,16 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   const next = typeof sp.next === "string" && /^\/invite\/[A-Za-z0-9_-]{20,}$/.test(sp.next) ? sp.next : null;
   return (
     <AuthShell title="Create your account" error={error}>
+      {sp.connect === "tiktok" && !sent ? (
+        <p className="mt-4 rounded-[var(--radius-field)] bg-orange-100 px-4 py-3 text-[15px] text-ink">
+          Your TikTok Shop is ready to connect. Create your Mastore account to finish, it takes a minute. Already have
+          one?{" "}
+          <Link href="/login" className={authLink}>
+            Sign in
+          </Link>
+          .
+        </p>
+      ) : null}
       {sent ? (
         <AuthSent>We sent a confirmation link to {sent}. Click it to finish. It is valid for one hour.</AuthSent>
       ) : (

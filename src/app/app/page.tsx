@@ -1,13 +1,18 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { ButtonLink, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
 import { listMembers } from "@/db/team";
+import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
 export default async function OverviewPage(props: PageProps<"/app">) {
   const { workspace } = await requireWorkspace();
+  // Signed in after starting a shop install from a marketplace's app store: finish that first.
+  if ((await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm");
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;

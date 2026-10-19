@@ -1,10 +1,12 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
+import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser, supabaseServer } from "@/lib/supabase/server";
 
 const Form = z.object({ name: z.string().trim().min(2).max(60) });
@@ -36,6 +38,8 @@ export async function createWorkspace(formData: FormData): Promise<void> {
     if (source)
       await db()`update public.workspaces set signup_source = ${source} where id = ${id} and signup_source is null`;
   }
+  // A shop install started in a marketplace's app store is waiting: confirm it first.
+  if ((await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm?welcome=1");
   // No card to start: the trial is free for 14 days and the seller picks a plan on Billing when ready.
   redirect("/app/channels?welcome=1");
 }

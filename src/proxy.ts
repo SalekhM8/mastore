@@ -31,7 +31,14 @@ export async function proxy(request: NextRequest) {
   const signedIn = Boolean(data?.claims);
   const path = request.nextUrl.pathname;
 
-  if (!signedIn && (path.startsWith("/app") || path.startsWith("/connect") || path.startsWith("/account"))) {
+  // Marketplace callbacks pass through: an app-store install (TikTok Shop) arrives before the seller
+  // has a Mastore session, and the route itself decides what a signed-out visitor sees.
+  const callback = /^\/connect\/[a-z]+\/callback$/.test(path);
+  if (
+    !signedIn &&
+    !callback &&
+    (path.startsWith("/app") || path.startsWith("/connect") || path.startsWith("/account"))
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.searchParams.set("next", path);

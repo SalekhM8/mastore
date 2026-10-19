@@ -1015,6 +1015,59 @@ export type Database = {
           },
         ];
       };
+      pending_connections: {
+        Row: {
+          channel: string;
+          claimed_at: string | null;
+          claimed_workspace_id: string | null;
+          created_at: string;
+          credentials_ciphertext: string;
+          credentials_key_id: string;
+          display_name: string;
+          expires_at: string;
+          external_account_id: string;
+          id: string;
+          marketplace: string | null;
+          token_hash: string;
+        };
+        Insert: {
+          channel: string;
+          claimed_at?: string | null;
+          claimed_workspace_id?: string | null;
+          created_at?: string;
+          credentials_ciphertext: string;
+          credentials_key_id: string;
+          display_name: string;
+          expires_at: string;
+          external_account_id: string;
+          id?: string;
+          marketplace?: string | null;
+          token_hash: string;
+        };
+        Update: {
+          channel?: string;
+          claimed_at?: string | null;
+          claimed_workspace_id?: string | null;
+          created_at?: string;
+          credentials_ciphertext?: string;
+          credentials_key_id?: string;
+          display_name?: string;
+          expires_at?: string;
+          external_account_id?: string;
+          id?: string;
+          marketplace?: string | null;
+          token_hash?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "pending_connections_claimed_workspace_id_fkey";
+            columns: ["claimed_workspace_id"];
+            isOneToOne: false;
+            referencedRelation: "workspaces";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       product_photos: {
         Row: {
           bytes: number | null;
