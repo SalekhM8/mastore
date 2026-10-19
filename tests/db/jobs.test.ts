@@ -422,3 +422,22 @@ describe("edits and removal", () => {
     });
   });
 });
+
+describe("a publish that can never finish", () => {
+  it("marks the listing failed with the reason instead of leaving it on Publishing", async () => {
+    const f = await createListedProduct(wsA, "unique", []);
+    const acc = await connectedAccount(wsA, `create-dead-${randomUUID().slice(0, 6)}`);
+    const [l] = await sql<{ id: string }[]>`
+      insert into public.channel_listings (workspace_id, channel_account_id, sku_id, external_listing_id, status, managed, desired_quantity)
+      values (${wsA}, ${acc}, ${f.skuId}, ${`pending:${randomUUID()}`}, 'pending', true, 1) returning id`;
+    const [job] = await sql<{ id: string }[]>`
+      insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired)
+      values (${wsA}, ${acc}, ${l?.id as string}, 'listing_create', '{}'::jsonb) returning id`;
+    fake.failOnce({ kind: "auth_revoked", message: "Token refused." });
+    await runPushJob("storefront", job?.id as string);
+    const [row] = await sql<
+      { status: string }[]
+    >`select status from public.channel_listings where id = ${l?.id as string}`;
+    expect(row?.status).toBe("error");
+  });
+});

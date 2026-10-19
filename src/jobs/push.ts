@@ -282,6 +282,11 @@ export async function runPushJob(
           context: { job_id: jobId },
         });
       }
+      // A publish that can never finish must not leave the listing on "Publishing…": mark it failed with the
+      // reason, so the seller sees why and can publish again once it is fixed.
+      if (job.kind === "listing_create" && transition.sideEffect !== "listing_error") {
+        await setListingError(listing.id, transition.error);
+      }
       return { outcome: "dead", sideEffect: transition.sideEffect };
     }
   }
