@@ -40,7 +40,7 @@ test("visitor goes from home to pricing to sign-up", async ({ page }) => {
     .click();
   await expect(page).toHaveURL(/\/pricing/);
   await page
-    .getByRole("link", { name: /start|free|trial/i })
+    .getByRole("link", { name: /start free|start the trial/i })
     .first()
     .click();
   await expect(page).toHaveURL(/\/signup/);
