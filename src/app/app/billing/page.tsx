@@ -2,12 +2,13 @@ import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { IntervalSwitch, PlanCards } from "@/components/marketing/PlanCards";
 import { TrackEvent } from "@/components/tracking/Pixels";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
+import { getWorkspaceBilling } from "@/db/billing";
 import { ordersThisMonth } from "@/db/usage";
 import { access, currentPlan, describe } from "@/domain/billing";
 import { type Interval, PLANS, usage } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
 import { requireWorkspace } from "@/lib/workspace";
-import { openPortal, startCheckout } from "./actions";
+import { openPortal, setWeeklyEmail, startCheckout } from "./actions";
 
 const TONE: Record<string, "ok" | "warn" | "bad" | "neutral"> = {
   trialing: "neutral",
@@ -23,6 +24,7 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const error = typeof sp.error === "string" ? sp.error : null;
   const done = typeof sp.done === "string" ? sp.done : null;
   const changed = typeof sp.changed === "string" ? sp.changed : null;
+  const notice = typeof sp.notice === "string" ? sp.notice : null;
   const locked = sp.locked === "1";
   const interval: Interval = sp.interval === "year" ? "year" : (billing.interval ?? "month");
   const now = new Date();
@@ -33,6 +35,7 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const u = usage(plan, orders);
   const subscribed = billing.subscriptionId !== null && billing.status !== "cancelled";
   const canChoose = configured && !billing.exempt && role === "owner";
+  const weeklyOn = (await getWorkspaceBilling(workspace.id))?.settings.weekly_email !== false;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -49,6 +52,7 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           {PLANS[done as keyof typeof PLANS]?.name ?? "Plan"} chosen. Nothing is charged until your trial ends.
         </Notice>
       ) : null}
+      {notice ? <Notice>{notice}</Notice> : null}
       {changed ? (
         <Notice>You are now on {PLANS[changed as keyof typeof PLANS]?.name ?? "your new plan"}.</Notice>
       ) : null}
@@ -76,7 +80,15 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
             <p className="mt-2 text-sm text-ink">{describe(billing, now)}</p>
           </div>
           <Badge tone={billing.exempt ? "ok" : (TONE[billing.status] ?? "neutral")}>
-            {billing.exempt ? "Founding" : billing.status.replace("_", " ")}
+            {billing.exempt
+              ? "Founding"
+              : ({
+                  trialing: "Trial",
+                  active: "Active",
+                  past_due: "Payment failed",
+                  cancelled: "Cancelled",
+                  paused: "Paused",
+                }[billing.status] ?? billing.status)}
           </Badge>
         </div>
         <div className="mt-6">
@@ -125,6 +137,7 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           </div>
           <PlanCards
             interval={interval}
+            highlight={null}
             current={subscribed && billing.interval === interval ? billing.plan : null}
             action={(id) =>
               subscribed ? (
@@ -158,6 +171,23 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {role === "owner" ? (
+        <div id="emails" className="card mt-10 flex flex-wrap items-center justify-between gap-4 p-6">
+          <div>
+            <h2 className="text-[17px] font-semibold text-ink">Weekly sales email</h2>
+            <p className="mt-1 text-ink-2">
+              Every Monday at 8am: last week's sales, best marketplace, oversells prevented and anything running low.
+            </p>
+          </div>
+          <form action={setWeeklyEmail}>
+            <input type="hidden" name="on" value={weeklyOn ? "0" : "1"} />
+            <Button type="submit" tone="secondary" size="sm">
+              {weeklyOn ? "Turn off" : "Turn on"}
+            </Button>
+          </form>
+        </div>
       ) : null}
 
       <p className="mt-8 t-small text-ink-2">

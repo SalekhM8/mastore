@@ -355,6 +355,15 @@ Mastore is an MCP server at `/api/mcp` (Streamable HTTP, stateless) and its own 
 - **Tools.** Fifteen tools act as the signed-in seller, scoped to their workspace in every query, through `src/lib/operations/catalogue.ts`, the same functions the app's forms call. Changes are refused while billing has the workspace locked. `remove_product` requires an explicit `confirm: true` and is marked destructive; the instructions tell the assistant to ask the seller before removing products, turning sync off or repricing in bulk. Photos are accepted only as https links; the assistant cannot read files from the seller's device.
 - **Logging.** Connecting is written to the activity log with the client's name and the user's email. Tokens are never logged.
 
+## 7b. Teams, billing columns, ad pixels and survey links (added 18 Oct 2026)
+
+- **Workspace row lockdown.** `authenticated` may update only `workspaces.name`. Billing status, plan, flags (including `billing_exempt`) and settings change only through server code from verified Stripe events or owner actions. `workspace_members` has no browser write path; members are added by accepting an invite and removed by the owner, both server-side. Tests: `tests/db/plans.test.ts`.
+- **Invites.** A random 32-byte token in the link; only its SHA-256 hash is stored. One open invite per address per workspace; resending replaces the token. Links expire after 7 days. Accepting requires the signed-in email to equal the invited address, runs in one transaction with the invite row locked, and checks the plan's seats. Only owners can read invites (RLS). Removing a member ends their access at once; their AI assistant tokens fail the membership check on the next call. Tests: `tests/db/team.test.ts`.
+- **Owner-only actions.** Billing, the team, disconnecting a marketplace, disconnecting AI assistants (`requireOwner`).
+- **Ad pixels.** Meta and TikTok pixels load only after the visitor presses Accept in the cookie banner (UK PECR). Reject is as prominent as Accept. Events carry an event name only, never an email, name or marketplace data. The `?src=` tag is a short lower-case campaign tag, validated by `cleanSource`, carried in links and sign-up metadata, never in browser storage.
+- **Survey links.** One-click answer links carry an HMAC-signed token (workspace, question, when asked; 30 days; key derived from `OAUTH_STATE_SECRET`). The answer is recorded by a form post from the page, never by the GET, so mail scanners that open links cannot answer for the seller.
+- **Mastore's own emails** go through Resend's API (`src/lib/email.ts`). Addresses and bodies are never logged; failures log the status code only.
+
 ## 8. Logging, monitoring, incident response
 
 ### What we log

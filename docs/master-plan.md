@@ -226,7 +226,7 @@ Professional here means trustworthy, not polished:
 
 ## 7. Product build list
 
-Status is kept current in git; this is the scope.
+**Status 19 Oct 2026:** items 1–8 are built on branch `feat/launch-readiness` and tested locally. They are not live until the founder reviews and merges them (billing, migrations), the two migrations are applied to production, and `pnpm stripe:setup` creates the Stripe prices.
 
 ### Launch blockers (before ads)
 

@@ -3,6 +3,7 @@
 import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { applySubscription, getWorkspaceBilling, setStripeCustomer } from "@/db/billing";
+import { db } from "@/db/client";
 import { logActivity } from "@/db/ops";
 import { fromStripeStatus } from "@/domain/billing";
 import { PLAN_ORDER, PLANS } from "@/domain/plans";
@@ -156,4 +157,16 @@ export async function openPortal(): Promise<void> {
   }
   if (!url) fail("Stripe did not return the portal.");
   redirect(url);
+}
+
+/** Weekly sales email on or off. */
+export async function setWeeklyEmail(formData: FormData): Promise<void> {
+  const { workspace } = await requireOwner({ gate: false });
+  const on = formData.get("on") === "1";
+  await db()`
+    update public.workspaces set settings = settings || jsonb_build_object('weekly_email', ${on}::boolean)
+    where id = ${workspace.id}`;
+  redirect(
+    `/app/billing?notice=${encodeURIComponent(on ? "Weekly sales email turned on." : "Weekly sales email turned off.")}#emails`,
+  );
 }

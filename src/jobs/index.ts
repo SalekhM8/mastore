@@ -4,12 +4,14 @@ import { lifecycleEmails } from "./lifecycle";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
 import { webhookIngest } from "./webhook-ingest";
+import { weeklyEmails } from "./weekly";
 
 /** Every Inngest function the app serves. Registered at /api/inngest. */
 export const functions = [
   webhookIngest,
   importListings,
   lifecycleEmails,
+  weeklyEmails,
   ...CHANNELS.flatMap((c) => [
     makePushFunction(c),
     makePushSweeper(c),

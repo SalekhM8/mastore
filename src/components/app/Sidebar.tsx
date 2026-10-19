@@ -8,6 +8,7 @@ import { Logo, Mark } from "@/components/brand/Logo";
 import {
   IconBox,
   IconCard,
+  IconChart,
   IconChat,
   IconChevron,
   IconExit,
@@ -28,6 +29,7 @@ import {
 const NAV = [
   { href: "/app", label: "Dashboard", icon: IconHome },
   { href: "/app/catalogue", label: "Products", icon: IconBox },
+  { href: "/app/sales", label: "Sales", icon: IconChart },
   { href: "/app/channels", label: "Marketplaces", icon: IconLink },
   { href: "/app/sync", label: "Sync activity", icon: IconSync },
   { href: "/app/returns", label: "Returns", icon: IconReturn },

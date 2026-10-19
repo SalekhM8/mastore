@@ -68,6 +68,51 @@ function render(subject: string, blocks: Block[]): Rendered {
   return { subject, text, html };
 }
 
+/** Monday's summary of last week. */
+export function renderWeekly(input: {
+  appUrl: string;
+  workspaceName: string;
+  weekLabel: string;
+  revenueMinor: number;
+  orders: number;
+  units: number;
+  bestMarketplace: string | null;
+  topSeller: string | null;
+  overSellsPrevented: number;
+  lowStock: { title: string; onHand: number }[];
+  previousRevenueMinor: number;
+}): Rendered {
+  const app = input.appUrl.replace(/\/$/, "");
+  const money = (m: number) =>
+    `£${(m / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const diff =
+    input.previousRevenueMinor > 0
+      ? ` (${Math.round(((input.revenueMinor - input.previousRevenueMinor) / input.previousRevenueMinor) * 100)}% on the week before)`
+      : "";
+  const blocks: Block[] = [
+    { p: `${input.workspaceName}, ${input.weekLabel}:` },
+    {
+      p: `${money(input.revenueMinor)} in sales${diff}, ${plural(input.orders, "order")}, ${plural(input.units, "item")} sold.`,
+    },
+  ];
+  if (input.bestMarketplace) blocks.push({ p: `Best marketplace: ${input.bestMarketplace}.` });
+  if (input.topSeller) blocks.push({ p: `Top seller: ${input.topSeller}.` });
+  blocks.push({
+    p:
+      input.overSellsPrevented > 0
+        ? `Oversells prevented: ${input.overSellsPrevented}. Each time, your last one sold and Mastore took it off everywhere else straight away.`
+        : "No oversells to prevent this week.",
+  });
+  if (input.lowStock.length > 0) {
+    blocks.push({
+      p: `Running low: ${input.lowStock.map((l) => `${l.title} (${l.onHand === 0 ? "sold out" : `${l.onHand} left`})`).join(", ")}.`,
+    });
+  }
+  blocks.push({ button: { label: "See your sales", href: `${app}/app/sales?days=7` } });
+  blocks.push({ p: `Don't want this email? Turn it off at ${app}/app/billing#emails.` });
+  return render(`Your week: ${money(input.revenueMinor)} across ${plural(input.orders, "order")}`, blocks);
+}
+
 /** A team invite. Sent by the owner's action, not the hourly job. */
 export function renderInvite(input: {
   workspaceName: string;
