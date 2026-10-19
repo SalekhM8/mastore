@@ -35,8 +35,7 @@ const input = "field";
 
 function StatusPill({ p }: { p: PlanView }) {
   const l = p.listing;
-  if (l?.status === "active" && !l.externalId.startsWith("pending:"))
-    return <Badge tone="ok">Live</Badge>;
+  if (l?.status === "active" && !l.externalId.startsWith("pending:")) return <Badge tone="ok">Live</Badge>;
   if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
   if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;
   if (p.unavailable) return <Badge tone="muted">Coming next</Badge>;

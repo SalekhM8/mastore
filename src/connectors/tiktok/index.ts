@@ -25,7 +25,7 @@ import * as orders from "./orders";
 import * as products from "./products";
 import * as returnsApi from "./returns";
 import * as taxonomy from "./taxonomy";
-import { parseInbound, verify } from "./webhooks";
+import { parseBody, parseInbound, verify } from "./webhooks";
 
 export type { TikTokConfig } from "./config";
 export { sign as signWebhook } from "./webhooks";
@@ -412,6 +412,10 @@ export class TikTokConnector implements ChannelConnector {
 
   async verifyWebhook(request: RawWebhookRequest): Promise<WebhookVerification> {
     return verify(this.cfg, request);
+  }
+
+  parseBody(raw: string): unknown {
+    return parseBody(raw);
   }
 
   async parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]> {

@@ -23,7 +23,27 @@ export function sign(cfg: TikTokConfig, body: string): string {
   return createHmac("sha256", cfg.appSecret).update(`${cfg.appKey}${body}`).digest("hex");
 }
 
+/**
+ * JSON.parse with TikTok's 19-digit ids kept exact: product, SKU, seller and shop ids can arrive as
+ * bare numbers beyond 2^53, which would silently lose their last digits. They become strings.
+ */
+export function parseBody(raw: string): unknown {
+  return JSON.parse(
+    raw.replace(/"(product_id|sku_id|seller_id|shop_id|order_id|warehouse_id)":\s*(\d{16,})/g, '"$1":"$2"'),
+  );
+}
+
+/** The shop the event is about: shop_id, or data.seller_id on seller-level events. */
+function shopIdOf(body: { shop_id?: string | undefined; data: Readonly<Record<string, unknown>> }): string | undefined {
+  if (body.shop_id) return body.shop_id;
+  const s = body.data.seller_id;
+  return typeof s === "string" ? s : typeof s === "number" ? String(s) : undefined;
+}
+
 export function topicOf(data: Readonly<Record<string, unknown>>): string {
+  // Stock changed on TikTok. Only a seller's own edit in Seller Centre is a change Mastore follows:
+  // "api_sync" is Mastore's own update echoed back, and order-driven changes arrive as order events.
+  if (Array.isArray(data.change_detail) && data.quantity_snapshot_after_change) return "INVENTORY_CHANGE";
   if (typeof data.order_id === "string") {
     if (typeof data.cancel_status === "string" || typeof data.cancel_id === "string")
       return "CANCELLATION_STATUS_CHANGE";
@@ -41,7 +61,7 @@ export function topicOf(data: Readonly<Record<string, unknown>>): string {
 export function verify(cfg: TikTokConfig, request: RawWebhookRequest): WebhookVerification {
   let payload: unknown;
   try {
-    payload = JSON.parse(request.rawBody);
+    payload = parseBody(request.rawBody);
   } catch {
     payload = undefined;
   }
@@ -53,7 +73,8 @@ export function verify(cfg: TikTokConfig, request: RawWebhookRequest): WebhookVe
   const topic = parsed.success ? topicOf(parsed.data.data) : "UNKNOWN";
   const invalid: WebhookVerification = { valid: false, externalEventId, topic };
   const given = lookup(request.headers, "authorization");
-  if (!given || !parsed.success) return invalid;
+  const shopId = parsed.success ? shopIdOf(parsed.data) : undefined;
+  if (!given || !parsed.success || !shopId) return invalid;
   const a = Buffer.from(given.trim(), "utf8");
   const b = Buffer.from(sign(cfg, request.rawBody), "utf8");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return invalid;
@@ -62,7 +83,7 @@ export function verify(cfg: TikTokConfig, request: RawWebhookRequest): WebhookVe
     valid: true,
     externalEventId,
     topic,
-    externalAccountId: parsed.data.shop_id,
+    externalAccountId: shopId,
     ...(typeof orderId === "string" ? { externalOrderId: orderId } : {}),
   };
 }
@@ -76,6 +97,17 @@ export function parseInbound(payload: unknown, topic: string): readonly Normalis
   if (!parsed.success) return [];
   const at = new Date((parsed.data.timestamp ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
   if (topic === "SELLER_DEAUTHORIZATION") return [{ type: "auth_revoked", occurredAt: at }];
+  if (topic === "INVENTORY_CHANGE") {
+    const d = parsed.data.data;
+    const details = Array.isArray(d.change_detail) ? (d.change_detail as { trigger_source?: unknown }[]) : [];
+    const manual = details.some((c) => c.trigger_source === "manual_adjustment");
+    const snap = d.quantity_snapshot_after_change as { total_available_quantity?: unknown } | undefined;
+    const qty = snap?.total_available_quantity;
+    const productId = d.product_id;
+    if (!manual || typeof qty !== "number" || typeof productId !== "string") return [];
+    const occurred = typeof d.occurred_at === "string" ? d.occurred_at : at;
+    return [{ type: "listing_changed", externalListingId: productId, quantity: qty, occurredAt: occurred }];
+  }
   if (topic === "PRODUCT_CHANGE") {
     const productId = parsed.data.data.product_id;
     if (typeof productId !== "string") return [];
@@ -85,6 +117,8 @@ export function parseInbound(payload: unknown, topic: string): readonly Normalis
         type: "listing_changed",
         externalListingId: productId,
         occurredAt: at,
+        // Stock comes from inventory events (seller edits) and orders, never from a product event.
+        detailsOnly: true,
         ...(status === "DELETED" || status === "PLATFORM_DEACTIVATED" || status === "SELLER_DEACTIVATED"
           ? { status: "ended" as const }
           : {}),

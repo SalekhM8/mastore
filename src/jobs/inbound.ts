@@ -118,7 +118,7 @@ export async function processInbound(
           if (connector?.snapshotListing && fresh.ok) {
             const snap = await connector.snapshotListing(fresh.context, toListingRef(listing));
             if (snap.kind === "ok") {
-              quantity = snap.value.available;
+              if (!plan.detailsOnly) quantity = snap.value.available;
               status = snap.value.status;
               // A title or price the seller set here becomes this listing's own; Mastore edits skip it.
               const mastore = await mastoreValuesForListing(listing.id);

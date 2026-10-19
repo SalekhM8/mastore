@@ -17,10 +17,16 @@ import { withContext } from "@/lib/log";
 
 const ChannelParam = z.enum([...CHANNELS, "stripe"]);
 
+/**
+ * The vendor's headers, kept with the receipt for signature checks and debugging. Hosting-platform
+ * headers are dropped: on Vercel they carry short-lived platform tokens that must never be stored.
+ */
 function headersToRecord(h: Headers): Record<string, string> {
   const out: Record<string, string> = {};
   h.forEach((v, k) => {
-    out[k.toLowerCase()] = v;
+    const key = k.toLowerCase();
+    if (key.startsWith("x-vercel-") || key === "forwarded" || key === "cookie") return;
+    out[key] = v;
   });
   return out;
 }

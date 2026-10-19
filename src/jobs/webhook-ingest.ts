@@ -54,7 +54,8 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
 
   let payload: unknown;
   try {
-    payload = JSON.parse(receipt.body);
+    const connectorForBody = getConnector(channel as never);
+    payload = connectorForBody?.parseBody ? connectorForBody.parseBody(receipt.body) : JSON.parse(receipt.body);
   } catch {
     // XML bodies (eBay Platform Notifications) are handed to the connector as text.
     payload = receipt.body;

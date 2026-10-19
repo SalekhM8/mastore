@@ -111,6 +111,8 @@ export interface ChannelConnector {
   /** Channels that push per-seller events only after being asked (eBay Platform Notifications). */
   subscribeSellerEvents?(account: AccountContext): Promise<PushResult>;
   parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]>;
+  /** Turns a verified webhook body into the payload for parseInbound, when plain JSON.parse would lose data. */
+  parseBody?(raw: string): unknown;
   /** One order by its marketplace id, for notifications that name an order without its lines. */
   pullOrder?(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>>;
   pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>>;

@@ -154,7 +154,9 @@ export const OrdersById = z.object({ orders: z.array(Order).default([]) });
 export const WebhookBody = z.object({
   type: z.number().int().optional(),
   tts_notification_id: z.string().optional(),
-  shop_id: z.string(),
+  /** Absent on some seller-level events (inventory changes), which name the shop as data.seller_id. */
+  shop_id: z.string().optional(),
+  seller_open_id: z.string().optional(),
   timestamp: z.number().int().optional(),
   data: z.record(z.string(), z.unknown()).default({}),
 });

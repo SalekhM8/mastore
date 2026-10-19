@@ -362,6 +362,7 @@ Mastore is an MCP server at `/api/mcp` (Streamable HTTP, stateless) and its own 
 - **Owner-only actions.** Billing, the team, disconnecting a marketplace, disconnecting AI assistants (`requireOwner`).
 - **Ad pixels.** Meta and TikTok pixels load only after the visitor presses Accept in the cookie banner (UK PECR). Reject is as prominent as Accept. Events carry an event name only, never an email, name or marketplace data. The `?src=` tag is a short lower-case campaign tag, validated by `cleanSource`, carried in links and sign-up metadata, never in browser storage.
 - **Survey links.** One-click answer links carry an HMAC-signed token (workspace, question, when asked; 30 days; key derived from `OAUTH_STATE_SECRET`). The answer is recorded by a form post from the page, never by the GET, so mail scanners that open links cannot answer for the seller.
+- **Webhook receipts** keep the vendor's headers only. Hosting-platform headers (`x-vercel-*`, `forwarded`, `cookie`) are dropped before storage because Vercel's carry short-lived platform tokens; rows stored before 19 Oct 2026 were scrubbed.
 - **Mastore's own emails** go through Resend's API (`src/lib/email.ts`). Addresses and bodies are never logged; failures log the status code only.
 
 ## 8. Logging, monitoring, incident response

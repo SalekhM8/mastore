@@ -108,6 +108,11 @@ export type NormalisedInbound =
       readonly quantity?: number;
       readonly status?: RemoteListing["status"];
       readonly occurredAt: string;
+      /**
+       * Follow title, price and status from the live listing, but not its quantity: for channels whose
+       * product events also fire around sales, where reading stock could count a sale twice.
+       */
+      readonly detailsOnly?: boolean;
     }
   | { readonly type: "auth_revoked"; readonly occurredAt: string };
 

@@ -25,6 +25,7 @@ export type InboundPlan =
       readonly externalListingId: string;
       readonly quantity?: number;
       readonly status?: string;
+      readonly detailsOnly?: boolean;
     }
   | { readonly type: "auth_revoked" }
   | { readonly type: "ignore"; readonly reason: string };
@@ -83,6 +84,7 @@ export function planInbound(input: {
         externalListingId: inbound.externalListingId,
         ...(inbound.quantity !== undefined ? { quantity: inbound.quantity } : {}),
         ...(inbound.status !== undefined ? { status: inbound.status } : {}),
+        ...(inbound.detailsOnly ? { detailsOnly: true } : {}),
       };
     case "auth_revoked":
       return { type: "auth_revoked" };

@@ -647,6 +647,7 @@ describe("TikTok Shop webhooks", () => {
         type: "listing_changed",
         externalListingId: PRODUCT,
         occurredAt: new Date(1790421000 * 1000).toISOString(),
+        detailsOnly: true,
         status: "ended",
       },
     ]);
@@ -726,5 +727,42 @@ describe("TikTok parcel size", () => {
     expect(parseSizeCm("30, 20, 5")).toEqual({ length: 30, width: 20, height: 5 });
     expect(parseSizeCm("30 x 20")).toBeNull();
     expect(parseSizeCm("0 x 20 x 5")).toBeNull();
+  });
+});
+
+describe("TikTok stock and product webhooks (shapes recorded 19 Oct 2026)", () => {
+  const inventory = (trigger: string, available: number) =>
+    `{"type":68,"tts_notification_id":"7698375244667209494","seller_open_id":"OPEN","timestamp":1792417664,"data":{"change_detail":[{"available_quantity_delta":-2,"idempotency_key":"k","occurred_at":"2026-10-19T13:47:44.182506983Z","trigger_source":"${trigger}"}],"event_id":"e","occurred_at":"2026-10-19T13:47:44.182506983Z","product_id":1729959633815836999,"quantity_snapshot_after_change":{"in_shop_quantity":${available},"total_available_quantity":${available},"total_committed_quantity":0,"total_quantity":${available}},"seller_id":7494968150333162823,"sku_id":1729959634514581831}}`;
+  const product =
+    '{"type":15,"tts_notification_id":"7698373611934222102","shop_id":"7494968150333162823","timestamp":1792417284,"data":{"change_source":"","changed_fields":["others"],"product_id":1729959633815836999,"update_time":1792417284}}';
+
+  it("accepts an inventory event that names the shop as data.seller_id, keeping the 19-digit ids exact", async () => {
+    const { verify, sign } = await import("@/connectors/tiktok/webhooks");
+    const cfg = { appKey: "key", appSecret: "secret" } as never;
+    const body = inventory("manual_adjustment", 3);
+    const v = verify(cfg, { headers: { authorization: sign(cfg, body) }, rawBody: body } as never);
+    expect(v).toMatchObject({ valid: true, topic: "INVENTORY_CHANGE", externalAccountId: "7494968150333162823" });
+  });
+
+  it("follows a seller's own stock edit, and ignores Mastore's echoed updates", async () => {
+    const { parseBody, parseInbound } = await import("@/connectors/tiktok/webhooks");
+    expect(parseInbound(parseBody(inventory("manual_adjustment", 3)), "INVENTORY_CHANGE")).toEqual([
+      {
+        type: "listing_changed",
+        externalListingId: "1729959633815836999",
+        quantity: 3,
+        occurredAt: "2026-10-19T13:47:44.182506983Z",
+      },
+    ]);
+    expect(parseInbound(parseBody(inventory("api_sync", 5)), "INVENTORY_CHANGE")).toEqual([]);
+  });
+
+  it("turns a product event with a numeric id into a details-only change with the exact id", async () => {
+    const { parseBody, parseInbound, topicOf } = await import("@/connectors/tiktok/webhooks");
+    const payload = parseBody(product) as { data: Record<string, unknown> };
+    expect(topicOf(payload.data)).toBe("PRODUCT_CHANGE");
+    expect(parseInbound(payload, "PRODUCT_CHANGE")).toMatchObject([
+      { type: "listing_changed", externalListingId: "1729959633815836999", detailsOnly: true },
+    ]);
   });
 });
