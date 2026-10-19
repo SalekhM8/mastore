@@ -1,4 +1,4 @@
-/** Ops: print the Sell-on plan for one product. Usage: tsx scripts/ops/plan-product.mts <workspaceId> <productId> */
+/** Ops: print the Sell-on plan for one product. Usage: AMAZON_ENV=production tsx --env-file=.env.local scripts/ops/plan-product.mts <workspaceId> <productId>. It saves suggestions to the database it points at, so match production settings. */
 import { planProduct } from "@/jobs/listing-plan";
 
 const [ws, product] = process.argv.slice(2);

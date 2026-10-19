@@ -16,6 +16,11 @@ import type {
 export interface CategoryOption {
   readonly id: string;
   readonly name: string;
+  /**
+   * False when the channel is not sure this is the item's category: the seller is asked to pick
+   * rather than it being chosen for them. Absent means sure (the channel's own suggestion service).
+   */
+  readonly confident?: boolean;
 }
 
 /** The credentials and identity a connector needs for one call. Never persisted by the connector. */

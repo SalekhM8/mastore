@@ -125,6 +125,77 @@ export async function search(cfg: TikTokConfig, shop: Shop, query: string): Prom
  * vague title). A word that names a whole section ("Books, Magazines & Audio › Books") ranks above
  * one that only qualifies a leaf; pre-owned sections go last for a new item.
  */
+/** Words that describe quantity or packaging, never what the item is ("Mugs - Set of 2" is mugs). */
+const GENERIC = new Set([
+  "set",
+  "pack",
+  "pair",
+  "piece",
+  "pcs",
+  "lot",
+  "bundle",
+  "kit",
+  "gift",
+  "new",
+  "used",
+  "vintage",
+  "the",
+  "and",
+  "for",
+  "with",
+  "uk",
+  "size",
+  "free",
+  "postage",
+  "fast",
+  "delivery",
+  "genuine",
+  "brand",
+  "item",
+  "one",
+  "two",
+]);
+
+function words(t: string): string[] {
+  return t
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length > 2)
+    .map((w) => (w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w))
+    .filter((w) => !GENERIC.has(w));
+}
+
+/**
+ * Categories whose own name (the last part of the path) says what the item is, best first. Pure.
+ * Only one clear winner is marked confident; a tie (eight kinds of "Books") is left to the seller.
+ * Pre-owned sections go last for a new item.
+ */
+export function rankByWords(
+  leaves: readonly CategoryOption[],
+  text: string,
+  condition?: string,
+  limit = 8,
+): CategoryOption[] {
+  const ws = [...new Set(words(text))];
+  if (!ws.length) return [];
+  const isNew = (condition ?? "").startsWith("new");
+  const scored = leaves
+    .map((c) => {
+      const segs = c.name.split("›").map((x) => words(x));
+      const leaf = segs.at(-1) ?? [];
+      const leafHits = ws.filter((w) => leaf.includes(w)).length;
+      const sectionHits = segs.slice(0, -1).filter((seg) => seg.some((w) => ws.includes(w))).length;
+      const preOwned = /pre-owned|second ?hand/i.test(c.name);
+      return { c, leafHits, score: leafHits * 10 + (sectionHits > 0 ? 3 : 0) - (preOwned && isNew ? 20 : 0) };
+    })
+    .filter((x) => x.leafHits > 0 && x.score > 0)
+    .sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);
+  const top = scored[0];
+  const clear = top !== undefined && (scored[1] === undefined || scored[1].score < top.score);
+  return scored.slice(0, limit).map((x, i) => ({ ...x.c, confident: i === 0 && clear }));
+}
+
 export async function suggestFromWords(
   cfg: TikTokConfig,
   shop: Shop,
@@ -134,29 +205,7 @@ export async function suggestFromWords(
 ): Promise<PushResult<CategoryOption[]>> {
   const all = await leaves(cfg, shop);
   if (all.kind !== "ok") return all;
-  const norm = (w: string) => (w.endsWith("s") && w.length > 3 ? w.slice(0, -1) : w);
-  const words = (t: string) =>
-    t
-      .toLowerCase()
-      .replace(/[^a-z0-9 ]+/g, " ")
-      .split(/\s+/)
-      .filter((w) => w.length > 2)
-      .map(norm);
-  const ws = [...new Set(words(text))];
-  if (!ws.length) return { kind: "ok", value: [] };
-  const isNew = (condition ?? "").startsWith("new");
-  const scored = all.value
-    .map((c) => {
-      const segs = c.name.split("›").map((x) => words(x));
-      const leaf = segs.at(-1) ?? [];
-      const leafHits = ws.filter((w) => leaf.includes(w)).length;
-      const sectionHits = segs.slice(0, -1).filter((seg) => seg.some((w) => ws.includes(w))).length;
-      const preOwned = /pre-owned|second ?hand/i.test(c.name);
-      return { c, score: leafHits * 10 + (sectionHits > 0 ? 6 : 0) - (preOwned && isNew ? 20 : 0) };
-    })
-    .filter((x) => x.score >= 6)
-    .sort((a, b) => b.score - a.score || a.c.name.length - b.c.name.length);
-  return { kind: "ok", value: scored.slice(0, limit).map((x) => x.c) };
+  return { kind: "ok", value: rankByWords(all.value, text, condition, limit) };
 }
 
 const attrCache = new Map<string, { at: number; attrs: TikTokAttribute[] }>();

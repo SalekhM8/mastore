@@ -766,3 +766,26 @@ describe("TikTok stock and product webhooks (shapes recorded 19 Oct 2026)", () =
     ]);
   });
 });
+
+describe("TikTok category from the product's words", () => {
+  const leaves = [
+    { id: "601210", name: "Menswear & Underwear › Men's Suits & Sets › Men's Clothing Sets" },
+    { id: "601291", name: "Womenswear & Underwear › Women's Suits & Sets › Women's Clothing Sets" },
+    { id: "600042", name: "Kitchenware › Drinkware › Mugs" },
+    { id: "863624", name: "Kitchenware › Cookware › Cookware Sets" },
+    { id: "1", name: "Books, Magazines & Audio › Children's Books › Picture Books" },
+    { id: "2", name: "Books, Magazines & Audio › Fiction › Fiction Books" },
+  ];
+  it("a bone china mug 'set of 2' is Mugs, chosen with confidence, never clothing sets", async () => {
+    const { rankByWords } = await import("@/connectors/tiktok/taxonomy");
+    const r = rankByWords(leaves, "V&A William Morris Wild Tulip Fine Bone China Mugs - Set of 2");
+    expect(r[0]).toMatchObject({ id: "600042", confident: true });
+    expect(r.map((c) => c.id)).not.toContain("601210");
+  });
+  it("a vague title gets suggestions but nothing pre-picked", async () => {
+    const { rankByWords } = await import("@/connectors/tiktok/taxonomy");
+    const r = rankByWords(leaves, "Book C");
+    expect(r.length).toBe(2);
+    expect(r.every((c) => c.confident === false)).toBe(true);
+  });
+});

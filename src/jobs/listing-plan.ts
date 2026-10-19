@@ -15,7 +15,7 @@ import { loadFreshAccount } from "./credentials";
  */
 
 /** Saved per product, per channel account, under products.attributes.channels[accountId]. */
-const SUGGEST_VERSION = "v3";
+const SUGGEST_VERSION = "v4";
 
 export interface ChannelChoice {
   category_id?: string;
@@ -152,7 +152,9 @@ async function planOne(
   }
   const category: CategoryOption | null = saved.category_id
     ? { id: saved.category_id, name: saved.category_name ?? saved.category_id }
-    : (suggestions[0] ?? null);
+    : suggestions[0] && suggestions[0].confident !== false
+      ? suggestions[0]
+      : null;
 
   const reqs: Requirement[] = [];
   if (category && connector.categoryRequirements) {

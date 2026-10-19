@@ -124,8 +124,19 @@ export class TikTokConnector implements ChannelConnector {
     );
     const relevant = (c: { name: string }) =>
       (c.name.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []).some((w) => productWords.has(w.replace(/s$/, "")));
-    const ordered = [...recommended.filter(relevant), ...fromWords, ...recommended.filter((c) => !relevant(c))];
-    return { kind: "ok", value: ordered.slice(0, 8) };
+    // TikTok's own pick is trusted when it shares a word with the title; word matches carry their own
+    // confidence; anything else is a suggestion the seller confirms.
+    const ordered = [
+      ...recommended.filter(relevant).map((c) => ({ ...c, confident: true })),
+      ...fromWords,
+      ...recommended.filter((c) => !relevant(c)).map((c) => ({ ...c, confident: false })),
+    ];
+    const firstConfident = ordered.findIndex((c) => c.confident);
+    // Only the first suggestion can be pre-selected; it is confident only if nothing above it was doubtful.
+    return {
+      kind: "ok",
+      value: ordered.slice(0, 8).map((c, i) => ({ ...c, confident: i === 0 && firstConfident === 0 })),
+    };
   }
 
   async searchCategories(account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {
