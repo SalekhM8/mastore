@@ -222,6 +222,18 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
                 />,
                 "TikTok needs a weight on every product. You can change it on a single product.",
               )}
+              {field(
+                "tiktok_size_cm",
+                "Usual parcel size (cm, length x width x height)",
+                <input
+                  id="tiktok_size_cm"
+                  name="tiktok_size_cm"
+                  defaultValue={d.tiktok_size_cm ?? "30 x 20 x 5"}
+                  className={inputClass}
+                  required
+                />,
+                "TikTok needs a parcel size on every product too. You can change it on a single product.",
+              )}
               <p className="t-small text-ink-2">Postage and returns come from your TikTok Shop account settings.</p>
             </>
           ) : (

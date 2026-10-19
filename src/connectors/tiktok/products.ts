@@ -280,6 +280,7 @@ export interface ProductDraft {
   readonly warehouseId: string;
   readonly preOwned: boolean;
   readonly weightKg: number;
+  readonly sizeCm: { readonly length: number; readonly width: number; readonly height: number };
   readonly productAttributes?: readonly { id: string; values: readonly ({ id: string } | { name: string })[] }[];
 }
 
@@ -303,6 +304,12 @@ export async function createProduct(
       },
     ],
     package_weight: { value: draft.weightKg.toFixed(2), unit: "KILOGRAM" },
+    package_dimensions: {
+      length: String(draft.sizeCm.length),
+      width: String(draft.sizeCm.width),
+      height: String(draft.sizeCm.height),
+      unit: "CENTIMETER",
+    },
     is_cod_allowed: false,
     is_pre_owned: draft.preOwned,
     ...(draft.productAttributes?.length ? { product_attributes: draft.productAttributes } : {}),

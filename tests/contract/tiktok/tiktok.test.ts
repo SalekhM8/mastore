@@ -359,6 +359,7 @@ describe("TikTok Shop listing creation and edits", () => {
         },
       ],
       package_weight: { value: "0.50", unit: "KILOGRAM" },
+      package_dimensions: { length: "30", width: "20", height: "5", unit: "CENTIMETER" },
       is_cod_allowed: false,
       is_pre_owned: true,
     });
@@ -714,5 +715,16 @@ describe("TikTok missing permission", () => {
       "warehouse lookup",
     );
     expect(r).toMatchObject({ kind: "terminal", code: "tiktok.scope_missing" });
+  });
+});
+
+describe("TikTok parcel size", () => {
+  it("reads L x W x H in several spellings and refuses anything else", async () => {
+    const { parseSizeCm } = await import("@/connectors/tiktok");
+    expect(parseSizeCm("30 x 20 x 5")).toEqual({ length: 30, width: 20, height: 5 });
+    expect(parseSizeCm("22.5x15x3")).toEqual({ length: 22.5, width: 15, height: 3 });
+    expect(parseSizeCm("30, 20, 5")).toEqual({ length: 30, width: 20, height: 5 });
+    expect(parseSizeCm("30 x 20")).toBeNull();
+    expect(parseSizeCm("0 x 20 x 5")).toBeNull();
   });
 });

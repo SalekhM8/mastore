@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { parseSizeCm } from "@/connectors/tiktok";
 import { getChannelAccount, mergeAccountSettings } from "@/db/channel-accounts";
 import { requireWorkspace } from "@/lib/workspace";
 
@@ -19,7 +20,13 @@ const Ebay = z.object({
   ebay_returns: z.enum(["none", "14_Buyer", "30_Buyer", "30_Seller", "60_Seller"]),
   ebay_postalCode: z.string().trim().max(10).optional(),
 });
-const TikTok = z.object({ tiktok_weight_kg: z.coerce.number().positive().max(100) });
+const TikTok = z.object({
+  tiktok_weight_kg: z.coerce.number().positive().max(100),
+  tiktok_size_cm: z
+    .string()
+    .trim()
+    .refine((v) => parseSizeCm(v) !== null),
+});
 
 const Etsy = z.object({
   etsy_who_made: z.enum(["i_did", "collective", "someone_else"]),
@@ -67,8 +74,10 @@ export async function saveShopDefaults(formData: FormData): Promise<void> {
   } else if (row.channel === "tiktok") {
     const f = TikTok.safeParse(raw);
     if (!f.success)
-      redirect(`${back}?error=${encodeURIComponent("Enter a parcel weight in kilograms, for example 0.5.")}`);
-    defaults = { tiktok_weight_kg: String(f.data.tiktok_weight_kg) };
+      redirect(
+        `${back}?error=${encodeURIComponent("Enter a parcel weight in kg (for example 0.5) and a size in cm (for example 30 x 20 x 5).")}`,
+      );
+    defaults = { tiktok_weight_kg: String(f.data.tiktok_weight_kg), tiktok_size_cm: f.data.tiktok_size_cm };
   } else {
     defaults = {};
   }

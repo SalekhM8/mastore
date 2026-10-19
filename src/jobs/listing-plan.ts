@@ -231,6 +231,7 @@ export function draftFor(p: ProductForListing, plan: ChannelPlan): ListingDraft 
     hints.tiktok_category_id = plan.category.id;
     for (const [k, v] of Object.entries(plan.values)) {
       if (k === "tiktok_weight_kg") hints.tiktok_weight_kg = v;
+      else if (k === "tiktok_size_cm") hints.tiktok_size_cm = v;
       else hints[`attr:${k}`] = v;
     }
   }

@@ -58,6 +58,21 @@ const NO_SHOP: PushResult = {
   message: "This TikTok Shop account has no shop cipher on record. Reconnect it from the Channels page.",
 };
 
+/** TikTok requires parcel dimensions on every product. Shown to the seller and editable per product. */
+export const DEFAULT_SIZE_CM = "30 x 20 x 5";
+export interface SizeCm {
+  readonly length: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** "30 x 20 x 5", "30x20x5" or "30, 20, 5" → centimetres. Null unless three positive numbers. */
+export function parseSizeCm(raw: string): SizeCm | null {
+  const n = (raw.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  if (n.length !== 3 || n.some((x) => !(x > 0) || x > 300)) return null;
+  return { length: n[0] as number, width: n[1] as number, height: n[2] as number };
+}
+
 function shopOf(account: AccountContext): products.Shop | null {
   const cipher = account.credentials.extra?.shopCipher;
   return cipher ? { token: account.credentials.accessToken, cipher } : null;
@@ -138,6 +153,12 @@ export class TikTokConnector implements ChannelConnector {
         label: "Parcel weight (kg)",
         required: true,
         defaultValue: d.tiktok_weight_kg || "0.5",
+      },
+      {
+        name: "tiktok_size_cm",
+        label: "Parcel size (cm, L x W x H)",
+        required: true,
+        defaultValue: d.tiktok_size_cm || DEFAULT_SIZE_CM,
       },
     ];
   }
@@ -272,6 +293,14 @@ export class TikTokConnector implements ChannelConnector {
       };
     }
     const weightKg = Number(hints.tiktokWeightKg ?? hints.tiktok_weight_kg ?? "0.5");
+    const size = parseSizeCm(hints.tiktok_size_cm ?? DEFAULT_SIZE_CM);
+    if (!size) {
+      return {
+        kind: "terminal",
+        code: "tiktok.size",
+        messageForSeller: "Parcel size must be three numbers in cm, for example 30 x 20 x 5.",
+      };
+    }
 
     const warehouse = await products.defaultWarehouse(this.cfg, shop);
     if (warehouse.kind !== "ok") return warehouse;
@@ -305,6 +334,7 @@ export class TikTokConnector implements ChannelConnector {
       warehouseId: warehouse.value,
       preOwned: d.condition !== undefined && d.condition !== "new",
       weightKg: Number.isFinite(weightKg) && weightKg > 0 ? weightKg : 0.5,
+      sizeCm: size,
     });
     if (created.kind !== "ok") return created;
     return {
