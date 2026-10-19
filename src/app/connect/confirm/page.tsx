@@ -38,8 +38,9 @@ export default async function ConfirmConnectionPage(props: PageProps<"/connect/c
     <AuthShell title={`Connect ${label}`}>
       {sp.welcome === "1" ? <TrackEvent name="signup" /> : null}
       <p className="mt-4 text-ink-2">
-        Connect the {label} shop <span className="font-semibold text-ink">{pending.displayName}</span> to your Mastore
-        workspace <span className="font-semibold text-ink">{workspace.name}</span>?
+        Connect your {label}
+        {label.endsWith("Shop") ? "" : " shop"} <span className="font-semibold text-ink">{pending.displayName}</span> to
+        your Mastore workspace <span className="font-semibold text-ink">{workspace.name}</span>?
       </p>
       <p className="mt-3 t-small text-ink-2">
         Mastore imports your listings and asks you to check any that look like the same item as one you already have
