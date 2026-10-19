@@ -40,6 +40,21 @@ export default function Home() {
   const tiktok = tiktokPublished();
   return (
     <SiteShell>
+      {/* Tells search engines the company, its site and its logo (shown beside search results). */}
+      <script
+        type="application/ld+json"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: static JSON-LD with no user input
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "Organization",
+            name: "Mastore",
+            legalName: "Salekh Ventures Ltd",
+            url: "https://mastorehq.com",
+            logo: "https://mastorehq.com/brand/mark-512.png",
+          }),
+        }}
+      />
       {/* Hero: the board's typography lock-up. */}
       <section className="relative mx-auto w-full max-w-6xl px-6 pt-20 pb-16 sm:pt-28">
         <div className="pointer-events-none absolute top-28 right-6 hidden lg:block" aria-hidden="true">
