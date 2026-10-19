@@ -41,7 +41,7 @@ export interface ChannelPlan {
   readonly missing: readonly Requirement[];
   /** Things the seller must fix on the product itself (photo, price), in plain words. */
   readonly problems: readonly string[];
-  readonly listing: { status: string; externalId: string; error?: string } | null;
+  readonly listing: { status: string; externalId: string; error?: string; ownPriceMinor?: number } | null;
   readonly ready: boolean;
   /** This channel cannot be planned yet (connector or account problem). */
   readonly unavailable?: string;
@@ -99,9 +99,11 @@ async function planOne(
   listing: ChannelPlan["listing"],
 ): Promise<ChannelPlan> {
   const rule = ruleFrom(a.account_settings.defaults as Record<string, unknown> | undefined);
+  // A price set on the marketplace itself is that listing's own: show it, not Mastore's.
+  const own = listing?.ownPriceMinor;
   const base = {
-    priceMinor: priceFor(Number(p.base_price_minor), rule),
-    priceRule: describeRule(rule),
+    priceMinor: own ?? priceFor(Number(p.base_price_minor), rule),
+    priceRule: own !== undefined ? `Own price on ${CHANNEL_LABEL[a.channel]}` : describeRule(rule),
     accountId: a.id,
     channel: a.channel,
     label: CHANNEL_LABEL[a.channel],
@@ -188,10 +190,13 @@ export async function planProduct(
       channel_account_id: string;
       status: string;
       external_listing_id: string;
-      last_error: { message?: string } | null;
+      last_error: { message?: string; messageForSeller?: string } | null;
+      own_fields: string[] | null;
+      price_minor: string | null;
     }[]
   >`
-    select channel_account_id, status, external_listing_id, last_error from public.channel_listings where sku_id = ${product.sku_id}`;
+    select channel_account_id, status, external_listing_id, last_error, own_fields, price_minor
+    from public.channel_listings where sku_id = ${product.sku_id}`;
   const saved = choices(product);
   const plans = await Promise.all(
     accounts.map((a) => {
@@ -204,7 +209,12 @@ export async function planProduct(
           ? {
               status: l.status,
               externalId: l.external_listing_id,
-              ...(l.last_error?.message ? { error: l.last_error.message } : {}),
+              ...((l.last_error?.messageForSeller ?? l.last_error?.message)
+                ? { error: (l.last_error?.messageForSeller ?? l.last_error?.message) as string }
+                : {}),
+              ...(l.own_fields?.includes("price") && l.price_minor !== null
+                ? { ownPriceMinor: Number(l.price_minor) }
+                : {}),
             }
           : null,
       );
