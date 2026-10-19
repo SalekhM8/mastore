@@ -102,6 +102,16 @@ export function retryAfterMs(headers: Headers, fallbackMs = 3_000): number {
  */
 export function unwrap(x: Exchange, context: string): { kind: "ok"; value: unknown } | Failure {
   if (x.status === 429) return { kind: "rate_limited", retryAfterMs: retryAfterMs(x.headers) };
+  // 105005: the app lacks a permission (scope) for this endpoint. The token is fine; the app needs the scope
+  // added in Partner Center and the shop reconnected. Not a revoked login, so the account is not flagged.
+  const scope = (x.json as { code?: number; message?: string } | undefined) ?? {};
+  if (scope.code === 105005 || /not been granted any access scope/i.test(scope.message ?? "")) {
+    return {
+      kind: "terminal",
+      code: "tiktok.scope_missing",
+      messageForSeller: `Mastore's TikTok app is missing a permission for ${context}. It is being added; reconnect TikTok Shop once it is, then publish again.`,
+    };
+  }
   if (x.status === 401) return { kind: "auth_revoked", message: "TikTok Shop no longer accepts this shop's token." };
   if (x.status >= 500) return { kind: "retryable", message: `TikTok Shop returned ${x.status} for ${context}` };
   const env = Envelope.safeParse(x.json);

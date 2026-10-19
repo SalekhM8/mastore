@@ -697,3 +697,22 @@ describe("TikTok parcel weight", () => {
     expect(set[0]?.defaultValue).toBe("1.2");
   });
 });
+
+describe("TikTok missing permission", () => {
+  it("reports a missing scope as a fixable problem, not a revoked login", async () => {
+    const { unwrap } = await import("@/connectors/tiktok/http");
+    const r = unwrap(
+      {
+        status: 401,
+        headers: new Headers(),
+        text: "",
+        json: {
+          code: 105005,
+          message: "Access denied. This app has not been granted any access scope required by this endpoint.",
+        },
+      },
+      "warehouse lookup",
+    );
+    expect(r).toMatchObject({ kind: "terminal", code: "tiktok.scope_missing" });
+  });
+});
