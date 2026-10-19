@@ -41,7 +41,14 @@ export interface ChannelPlan {
   readonly missing: readonly Requirement[];
   /** Things the seller must fix on the product itself (photo, price), in plain words. */
   readonly problems: readonly string[];
-  readonly listing: { status: string; externalId: string; error?: string; ownPriceMinor?: number } | null;
+  readonly listing: {
+    status: string;
+    externalId: string;
+    error?: string;
+    ownPriceMinor?: number;
+    /** The marketplace is still processing the new listing, or reported a problem with it. */
+    review?: { state: "processing" | "problem"; message?: string };
+  } | null;
   readonly ready: boolean;
   /** This channel cannot be planned yet (connector or account problem). */
   readonly unavailable?: string;
@@ -193,9 +200,10 @@ export async function planProduct(
       last_error: { message?: string; messageForSeller?: string } | null;
       own_fields: string[] | null;
       price_minor: string | null;
+      channel_payload: { review?: { state?: string; message?: string } } | null;
     }[]
   >`
-    select channel_account_id, status, external_listing_id, last_error, own_fields, price_minor
+    select channel_account_id, status, external_listing_id, last_error, own_fields, price_minor, channel_payload
     from public.channel_listings where sku_id = ${product.sku_id}`;
   const saved = choices(product);
   const plans = await Promise.all(

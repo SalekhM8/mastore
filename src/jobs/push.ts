@@ -5,6 +5,7 @@ import {
   addOwnFields,
   getListing,
   recordListingDetails,
+  recordListingReview,
   recordPushApplied,
   setListingError,
   skuLastEventSeq,
@@ -191,6 +192,7 @@ export async function runPushJob(
           ledgerSeq: Number(job.ledger_seq),
           quantity,
         });
+        if (created.value.processing) await recordListingReview(listing.id, { state: "processing" });
       }
       result = created;
       break;

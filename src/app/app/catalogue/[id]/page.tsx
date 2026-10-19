@@ -40,7 +40,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
     supabase
       .from("products")
       .select(
-        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
+        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_payload, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
       )
       .eq("workspace_id", workspace.id)
       .eq("id", id)
@@ -83,6 +83,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       channel_account_id: string;
       price_minor: number | string | null;
       title_snapshot: string | null;
+      channel_payload?: { review?: { state?: string; message?: string } } | null;
       own_fields: string[] | null;
       channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
     }>;
@@ -204,13 +205,25 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           {l.channel_accounts ? <ChannelChip channel={l.channel_accounts.channel} label /> : null}
-                          <Badge tone={l.status === "active" ? "ok" : l.status === "error" ? "bad" : "neutral"}>
-                            {LISTING_LABEL[l.status] ?? l.status}
-                          </Badge>
+                          {l.status === "active" && l.channel_payload?.review?.state === "processing" ? (
+                            <Badge tone="orange">
+                              Waiting for{" "}
+                              {l.channel_accounts ? channelName(l.channel_accounts.channel) : "the marketplace"}
+                            </Badge>
+                          ) : l.status === "active" && l.channel_payload?.review?.state === "problem" ? (
+                            <Badge tone="bad">Needs something</Badge>
+                          ) : (
+                            <Badge tone={l.status === "active" ? "ok" : l.status === "error" ? "bad" : "neutral"}>
+                              {LISTING_LABEL[l.status] ?? l.status}
+                            </Badge>
+                          )}
                         </div>
                         <div className="mt-2 t-small text-ink-2">
                           {name} · <span className="tnum">{pounds(l.price_minor)}</span>
                         </div>
+                        {l.channel_payload?.review?.state === "problem" && l.channel_payload.review.message ? (
+                          <div className="mt-1 t-small text-bad-ink">{l.channel_payload.review.message}</div>
+                        ) : null}
                         {own.includes("title") && l.title_snapshot ? (
                           <div className="mt-1 t-small text-ink-2">Title here: {l.title_snapshot}</div>
                         ) : null}

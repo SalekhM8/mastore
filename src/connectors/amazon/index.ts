@@ -16,6 +16,7 @@ import type {
   CategoryOption,
   ChannelConnector,
   ListingRef,
+  ListingSnapshotValue,
   RawWebhookRequest,
   WebhookVerification,
 } from "../contract";
@@ -273,7 +274,11 @@ export class AmazonConnector implements ChannelConnector {
     if (res.kind !== "ok") return res;
     return {
       kind: "ok",
-      value: { externalListingId: d.sku, externalIds: { sku: d.sku, asin, productType: productType || "PRODUCT" } },
+      value: {
+        externalListingId: d.sku,
+        externalIds: { sku: d.sku, asin, productType: productType || "PRODUCT" },
+        processing: true,
+      },
     };
   }
 
@@ -300,10 +305,7 @@ export class AmazonConnector implements ChannelConnector {
     });
   }
 
-  async snapshotListing(
-    account: AccountContext,
-    listing: ListingRef,
-  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>> {
+  async snapshotListing(account: AccountContext, listing: ListingRef): Promise<PushResult<ListingSnapshotValue>> {
     const sellerId = sellerIdOf(account);
     if (!sellerId) return NO_SELLER as PushResult<never>;
     const t = target(listing);
@@ -314,7 +316,17 @@ export class AmazonConnector implements ChannelConnector {
     if (r.kind !== "ok") return r;
     return {
       kind: "ok",
-      value: { available: r.value.available, priceMinor: r.value.priceMinor, title: r.value.title, status: "active" },
+      value: {
+        available: r.value.available,
+        priceMinor: r.value.priceMinor,
+        title: r.value.title,
+        status: "active",
+        review: r.value.problem
+          ? { state: "problem", message: r.value.problem }
+          : r.value.processed
+            ? { state: "live" }
+            : { state: "processing" },
+      },
     };
   }
 

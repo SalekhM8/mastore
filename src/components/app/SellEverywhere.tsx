@@ -24,7 +24,12 @@ export interface PlanView {
   values: Record<string, string>;
   missing: string[];
   problems: string[];
-  listing: { status: string; externalId: string; error?: string } | null;
+  listing: {
+    status: string;
+    externalId: string;
+    error?: string;
+    review?: { state: "processing" | "problem"; message?: string };
+  } | null;
   ready: boolean;
   unavailable?: string;
   priceMinor: number;
@@ -199,6 +204,15 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
         </span>
         {p.listing?.status === "error" && p.listing.error ? (
           <span className="t-small text-bad-ink">{p.listing.error}</span>
+        ) : null}
+        {p.listing?.review?.state === "processing" ? (
+          <span className="t-small text-ink-2">
+            {p.label} checks every new listing before buyers can see it, usually 15 to 60 minutes. This updates by
+            itself.
+          </span>
+        ) : null}
+        {p.listing?.review?.state === "problem" && p.listing.review.message ? (
+          <span className="t-small text-bad-ink">{p.listing.review.message}</span>
         ) : null}
       </div>
       {p.unavailable ? (

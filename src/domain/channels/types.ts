@@ -80,6 +80,8 @@ export type PushResult<T = undefined> =
 export interface RemoteListingRef {
   readonly externalListingId: string;
   readonly externalIds: Readonly<Record<string, string>>;
+  /** The marketplace still has to process the new listing before buyers can see it (Amazon). */
+  readonly processing?: boolean;
 }
 
 /** What a webhook or poll turns into before it touches the ledger. */

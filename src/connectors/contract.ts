@@ -59,6 +59,23 @@ export interface WebhookVerification {
  * Every channel implements exactly this. A connector never touches the ledger, the database,
  * or another connector. It translates. See docs/engineering-standards.md section 3.
  */
+/**
+ * A marketplace's own check of a new listing, where it has one (Amazon processes every offer before
+ * buyers can see it). "processing" until it decides; "problem" carries the marketplace's reason.
+ */
+export interface ListingReview {
+  readonly state: "processing" | "live" | "problem";
+  readonly message?: string;
+}
+
+export interface ListingSnapshotValue {
+  available: number;
+  priceMinor: number;
+  title: string;
+  status: "active" | "ended";
+  review?: ListingReview;
+}
+
 export interface ChannelConnector {
   readonly channel: Channel;
   capabilities(): ChannelCapabilities;
@@ -87,10 +104,7 @@ export interface ChannelConnector {
 
   verifyWebhook(request: RawWebhookRequest): Promise<WebhookVerification>;
   /** Read one listing's live quantity, price and status. Used after a channel says a listing changed. */
-  snapshotListing?(
-    account: AccountContext,
-    listing: ListingRef,
-  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>>;
+  snapshotListing?(account: AccountContext, listing: ListingRef): Promise<PushResult<ListingSnapshotValue>>;
   /**
    * Categories for a product, best first. Channels with a suggestion service use it; others match
    * the text against their category tree. `searchCategories` backs the seller's "change" picker.

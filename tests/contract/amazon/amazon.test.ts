@@ -303,6 +303,7 @@ describe("Amazon listing creation", () => {
       value: {
         externalListingId: "MAS-TEE-001",
         externalIds: { sku: "MAS-TEE-001", asin: "B08N5WRWNW", productType: "SHIRT" },
+        processing: true,
       },
     });
     const put = calls.find((r) => r.method === "PUT");
@@ -404,7 +405,13 @@ describe("Amazon listing edits and reads", () => {
     const res = await c.snapshotListing(account, tee);
     expect(res).toEqual({
       kind: "ok",
-      value: { available: 4, priceMinor: 1250, title: "Mastore Test Tee, Medium, Navy", status: "active" },
+      value: {
+        available: 4,
+        priceMinor: 1250,
+        title: "Mastore Test Tee, Medium, Navy",
+        status: "active",
+        review: { state: "live" },
+      },
     });
     expect(calls[0]?.url).toContain("includedData=summaries,offers,fulfillmentAvailability,issues");
     const gone = connector({ [`GET ${ITEM}`]: () => json("{}", 404) });
@@ -674,5 +681,33 @@ describe("Amazon returns report", () => {
     if (r.kind === "ok" && r.value.state === "done") expect(r.value.items).toHaveLength(1);
     else throw new Error("expected a finished report");
     expect(calls[2]?.headers["x-amz-access-token"]).toBeUndefined();
+  });
+});
+
+describe("Amazon's processing of a new offer", () => {
+  const tee = { externalListingId: "MAS-TEE-001", externalIds: { sku: "MAS-TEE-001", productType: "SHIRT" } };
+  it("reads no summary as still processing, and an ERROR issue as a problem in Amazon's words", async () => {
+    const waiting = connector({
+      [`GET ${ITEM}`]: () =>
+        json(
+          JSON.stringify({ sku: "MAS-TEE-001", summaries: [], offers: [], fulfillmentAvailability: [], issues: [] }),
+        ),
+    });
+    const w = await waiting.c.snapshotListing(account, tee);
+    expect(w.kind === "ok" && w.value.review).toEqual({ state: "processing" });
+    const bad = connector({
+      [`GET ${ITEM}`]: () =>
+        json(
+          JSON.stringify({
+            sku: "MAS-TEE-001",
+            summaries: [],
+            offers: [],
+            fulfillmentAvailability: [],
+            issues: [{ code: "90220", message: "condition_type is required", severity: "ERROR" }],
+          }),
+        ),
+    });
+    const b = await bad.c.snapshotListing(account, tee);
+    expect(b.kind === "ok" && b.value.review).toEqual({ state: "problem", message: "condition_type is required" });
   });
 });

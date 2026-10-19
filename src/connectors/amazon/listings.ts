@@ -262,6 +262,10 @@ export interface ListingSnapshot {
   readonly priceMinor: number;
   readonly buyable: boolean;
   readonly photoUrl?: string;
+  /** Amazon has attached the offer to a catalogue item (a summary exists). */
+  readonly processed: boolean;
+  /** The first error Amazon reports, in its words. */
+  readonly problem?: string;
 }
 
 function toSnapshot(item: ReturnType<typeof ListingItem.parse>): ListingSnapshot {
@@ -278,6 +282,10 @@ function toSnapshot(item: ReturnType<typeof ListingItem.parse>): ListingSnapshot
     priceMinor: offer ? toMinor(offer.price.amount) : 0,
     buyable: summary?.status.includes("BUYABLE") ?? false,
     ...(summary?.mainImage?.link ? { photoUrl: summary.mainImage.link } : {}),
+    processed: summary !== undefined,
+    ...(item.issues.find((i) => i.severity === "ERROR")?.message
+      ? { problem: item.issues.find((i) => i.severity === "ERROR")?.message as string }
+      : {}),
   };
 }
 

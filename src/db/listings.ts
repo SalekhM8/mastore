@@ -3,6 +3,8 @@ import { db, json } from "./client";
 
 export interface ChannelListingRow {
   id: string;
+  /** Per-channel extras; `review` holds a marketplace's check of a new listing. */
+  channel_payload?: Record<string, unknown> | null;
   workspace_id: string;
   channel_account_id: string;
   sku_id: string | null;
@@ -197,4 +199,27 @@ export async function listingsWithDetailPushPending(channelAccountId: string): P
     where channel_account_id = ${channelAccountId} and kind in ('price','listing_update','listing_create')
       and status in ('queued','running','failed')`;
   return new Set(rows.map((r) => r.id));
+}
+
+/** The marketplace's own check of a new listing, shown on the product until it is live. Null clears it. */
+export async function recordListingReview(
+  listingId: string,
+  review: { state: "processing" | "live" | "problem"; message?: string } | null,
+): Promise<void> {
+  const sql = db();
+  await sql`
+    update public.channel_listings
+    set channel_payload = case when ${review === null} then channel_payload - 'review'
+                               else channel_payload || ${json(sql, { review: { ...review, checked_at: new Date().toISOString() } })} end
+    where id = ${listingId}`;
+}
+
+/** New listings a marketplace is still processing, oldest first. */
+export async function listingsInReview(): Promise<{ id: string; channel_account_id: string; channel: string }[]> {
+  return db()<{ id: string; channel_account_id: string; channel: string }[]>`
+    select l.id, l.channel_account_id, a.channel from public.channel_listings l
+    join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null and a.status = 'healthy'
+    where l.status = 'active' and l.channel_payload->'review'->>'state' in ('processing', 'problem')
+      and l.created_at > now() - interval '3 days'
+    order by l.created_at limit 100`;
 }

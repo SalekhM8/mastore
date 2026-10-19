@@ -3,6 +3,7 @@ import { importListings, makeListingDiscovery } from "./import";
 import { lifecycleEmails } from "./lifecycle";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
+import { listingReviewCheck } from "./review";
 import { webhookIngest } from "./webhook-ingest";
 import { weeklyEmails } from "./weekly";
 
@@ -12,6 +13,7 @@ export const functions = [
   importListings,
   lifecycleEmails,
   weeklyEmails,
+  listingReviewCheck,
   ...CHANNELS.flatMap((c) => [
     makePushFunction(c),
     makePushSweeper(c),
