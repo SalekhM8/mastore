@@ -228,10 +228,10 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                           <div className="mt-1 t-small text-ink-2">Title here: {l.title_snapshot}</div>
                         ) : null}
                         {l.status === "active" && !l.external_listing_id?.startsWith("pending:") ? (
-                          <details className="group mt-2">
-                            <summary className="w-fit cursor-pointer list-none t-small font-semibold text-orange-600 underline-offset-4 hover:underline">
-                              Set a different price or title for{" "}
-                              {l.channel_accounts ? channelName(l.channel_accounts.channel) : "this marketplace"}
+                          <details className="group mt-3" open={l.channel_payload?.review?.state === "problem"}>
+                            <summary className="btn btn-secondary btn-sm w-fit cursor-pointer list-none">
+                              Change {l.channel_accounts?.channel === "amazon" ? "price" : "price or title"} on{" "}
+                              {l.channel_accounts ? channelName(l.channel_accounts.channel) : "this marketplace"} only
                             </summary>
                             <form
                               action={setListingOwn}
@@ -250,15 +250,20 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                                   className="field"
                                 />
                               </label>
-                              <label className="flex flex-col gap-1 t-small font-medium text-ink">
-                                Title
-                                <input
-                                  name="title"
-                                  maxLength={80}
-                                  defaultValue={l.title_snapshot ?? ""}
-                                  className="field"
-                                />
-                              </label>
+                              {/* Amazon titles belong to Amazon's catalogue product; a seller cannot change them. */}
+                              {l.channel_accounts?.channel === "amazon" ? (
+                                <span />
+                              ) : (
+                                <label className="flex flex-col gap-1 t-small font-medium text-ink">
+                                  Title
+                                  <input
+                                    name="title"
+                                    maxLength={500}
+                                    defaultValue={l.title_snapshot ?? ""}
+                                    className="field"
+                                  />
+                                </label>
+                              )}
                               <Button type="submit" size="sm" pending="Saving…">
                                 Save for this marketplace
                               </Button>

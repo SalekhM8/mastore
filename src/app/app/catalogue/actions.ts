@@ -345,7 +345,8 @@ const OwnForm = z.object({
   productId: z.string().uuid(),
   listingId: z.string().uuid(),
   price: z.string().trim().optional(),
-  title: z.string().trim().max(80).optional(),
+  // Marketplace titles can be longer than Mastore's own (Amazon catalogue titles); length is checked only when changed.
+  title: z.string().trim().max(500).optional(),
   current_price: z.string().optional(),
   current_title: z.string().optional(),
 });
@@ -354,7 +355,12 @@ const OwnForm = z.object({
 export async function setListingOwn(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const parsed = OwnForm.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  if (!parsed.success) {
+    const pid = String(formData.get("productId") ?? "");
+    redirect(
+      `${/^[0-9a-f-]{36}$/.test(pid) ? `/app/catalogue/${pid}` : "/app/catalogue"}?error=${encodeURIComponent("That change could not be saved. Check the price and title and try again.")}#listed-on`,
+    );
+  }
   const f = parsed.data;
   const back = `/app/catalogue/${f.productId}`;
   const price = f.price ? Number(f.price.replace(/[£,\s]/g, "")) : undefined;
@@ -364,7 +370,7 @@ export async function setListingOwn(formData: FormData): Promise<void> {
   const priceMinor = price !== undefined ? Math.round(price * 100) : undefined;
   const values = {
     ...(priceMinor !== undefined && String(priceMinor) !== f.current_price ? { priceMinor } : {}),
-    ...(f.title && f.title !== f.current_title ? { title: f.title } : {}),
+    ...(f.title && f.title !== (f.current_title ?? "").trim() ? { title: f.title } : {}),
   };
   if (Object.keys(values).length === 0) redirect(`${back}#listed-on`);
   let label: string;
