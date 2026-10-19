@@ -92,7 +92,10 @@ export async function createPendingListing(input: {
     values
       (${input.workspaceId}, ${input.channelAccountId}, ${input.skuId}, ${`pending:${crypto.randomUUID()}`}, 'pending', true,
        ${input.priceMinor}, ${input.quantity}, ${input.titleSnapshot.slice(0, 300)})
-    on conflict (channel_account_id, sku_id) where sku_id is not null do update set status = public.channel_listings.status
+    on conflict (channel_account_id, sku_id) where sku_id is not null do update set
+      -- Publishing again after a failure starts over: the row shows Publishing and the old reason is cleared.
+      status = case when public.channel_listings.status = 'error' then 'pending' else public.channel_listings.status end,
+      last_error = case when public.channel_listings.status = 'error' then null else public.channel_listings.last_error end
     returning id`;
   const row = rows[0];
   if (!row) throw new Error("pending listing insert returned no row");
