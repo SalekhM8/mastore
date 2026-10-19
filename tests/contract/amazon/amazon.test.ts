@@ -685,7 +685,6 @@ describe("Amazon returns report", () => {
 });
 
 describe("Amazon's processing of a new offer", () => {
-  const tee = { externalListingId: "MAS-TEE-001", externalIds: { sku: "MAS-TEE-001", productType: "SHIRT" } };
   it("reads no summary as still processing, and an ERROR issue as a problem in Amazon's words", async () => {
     const waiting = connector({
       [`GET ${ITEM}`]: () =>
