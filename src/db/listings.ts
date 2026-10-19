@@ -189,3 +189,12 @@ export async function mastoreValuesForListing(listingId: string): Promise<{
     accountDefaults: r.defaults ?? {},
   };
 }
+
+/** Listings of an account with a Mastore price or details change still queued or running. */
+export async function listingsWithDetailPushPending(channelAccountId: string): Promise<Set<string>> {
+  const rows = await db()<{ id: string }[]>`
+    select distinct channel_listing_id as id from public.push_jobs
+    where channel_account_id = ${channelAccountId} and kind in ('price','listing_update','listing_create')
+      and status in ('queued','running','failed')`;
+  return new Set(rows.map((r) => r.id));
+}

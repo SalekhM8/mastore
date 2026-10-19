@@ -441,3 +441,22 @@ describe("a publish that can never finish", () => {
     expect(row?.status).toBe("error");
   });
 });
+
+describe("price edits made on a marketplace that sends no message for them", () => {
+  it("the regular listing check marks the price as the marketplace's own and shows the live price", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, `store-price-${randomUUID().slice(0, 6)}`);
+    const listing = await listingOn(wsA, acct, f.skuId, "price-1", "Book C");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 2, key: `base:${f.skuId}` });
+    await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id = ${listing}`;
+    await sql`update public.channel_listings set price_minor = 5200, applied_ledger_seq = (select last_event_seq from public.sku_stock where sku_id = ${f.skuId}), desired_quantity = 2, pushed_quantity = 2 where id = ${listing}`;
+    fake.seedRemote("price-1", 2);
+    fake.editOnMarketplace("price-1", { priceMinor: 4500, title: "Book C" });
+
+    await reconcileListingsForAccount(await accountRow(acct));
+    const [l] = await sql<{ own_fields: string[]; price_minor: string }[]>`
+      select own_fields, price_minor from public.channel_listings where id = ${listing}`;
+    expect(l?.own_fields).toEqual(["price"]);
+    expect(Number(l?.price_minor)).toBe(4500);
+  });
+});

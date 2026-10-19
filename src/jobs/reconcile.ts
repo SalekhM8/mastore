@@ -2,7 +2,13 @@ import type { AccountContext } from "@/connectors/contract";
 import { type ChannelAccountRow, listAccountsForPull } from "@/db/channel-accounts";
 import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { listManagedListings, recordChannelEditFollowed, recordRemoteQuantity, toListingRef } from "@/db/listings";
+import {
+  listingsWithDetailPushPending,
+  listManagedListings,
+  recordChannelEditFollowed,
+  recordRemoteQuantity,
+  toListingRef,
+} from "@/db/listings";
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
@@ -10,6 +16,7 @@ import { withContext } from "@/lib/log";
 import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
+import { followListingDetails } from "./follow-details";
 import { processInbound } from "./inbound";
 import { requestPushesOrRun } from "./push";
 
@@ -179,6 +186,26 @@ export async function reconcileListingsForAccount(
   }
   if (followJobs.length) await requestPushesOrRun(followJobs);
 
+  // Price and title edits made on the marketplace. TikTok, Amazon and Etsy send no message for them,
+  // so each live listing is read here; an edit becomes that listing's own (shown in Mastore, never
+  // overwritten). Listings with a Mastore edit on its way are skipped until it lands.
+  if (DETAILS_CHECK.has(channel) && connector.snapshotListing) {
+    const busy = await listingsWithDetailPushPending(row.id);
+    const due = listings.filter((l) => l.status === "active" && !busy.has(l.id)).slice(0, DETAILS_PER_RUN);
+    for (const l of due) {
+      const snap = await connector.snapshotListing(loaded.context, toListingRef(l));
+      if (snap.kind !== "ok") continue;
+      await followListingDetails({
+        workspaceId: row.workspace_id,
+        accountId: row.id,
+        channel,
+        listing: l,
+        live: { priceMinor: snap.value.priceMinor, title: snap.value.title },
+        source: "listing_poll",
+      });
+    }
+  }
+
   if (drifted.length / listings.length > MAX_DRIFT_RATIO && drifted.length > 2) {
     await raiseIncident({
       workspaceId: row.workspace_id,
@@ -235,13 +262,19 @@ const ORDER_POLL_CRON: Record<Channel, string> = {
   vinted: "*/10 * * * *",
   storefront: "*/10 * * * *",
 };
+/** Channels whose price and title edits are only seen by reading the listing. */
+const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront"]);
+/** Listings read per account per run; the rest are read on the next run. */
+const DETAILS_PER_RUN = 60;
+
 const LISTING_POLL_CRON: Record<Channel, string> = {
   // eBay's ItemRevised notifications are not reliable enough to carry seller edits alone.
   ebay: "*/10 * * * *",
-  amazon: "0 */6 * * *",
-  tiktok: "0 */6 * * *",
+  // Every 30 minutes: also how price and title edits on these marketplaces are noticed.
+  amazon: "7,37 * * * *",
+  tiktok: "*/30 * * * *",
   depop: "0 */6 * * *",
-  etsy: "0 */12 * * *",
+  etsy: "13,43 * * * *",
   onbuy: "0 */12 * * *",
   vinted: "0 */6 * * *",
   storefront: "0 */6 * * *",
