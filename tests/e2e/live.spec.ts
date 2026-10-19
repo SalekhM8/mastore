@@ -14,7 +14,7 @@ test("an open product page updates without a reload when stock changes elsewhere
     realtime.push(`ws open ${new URL(ws.url()).host}`);
     ws.on("framereceived", (f) => {
       const t = typeof f.payload === "string" ? f.payload : "";
-      if (/postgres_changes|phx_reply|system/.test(t)) realtime.push(`recv ${t.slice(0, 160)}`);
+      if (/postgres_changes|phx_reply|system/.test(t)) realtime.push(`recv ${t.slice(0, 900)}`);
     });
     ws.on("close", () => realtime.push("ws closed"));
   });

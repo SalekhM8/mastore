@@ -47,7 +47,12 @@ export function topicOf(data: Readonly<Record<string, unknown>>): string {
   if (typeof data.order_id === "string") {
     if (typeof data.cancel_status === "string" || typeof data.cancel_id === "string")
       return "CANCELLATION_STATUS_CHANGE";
-    if (typeof data.return_status === "string" || typeof data.return_id === "string") return "RETURN_STATUS_CHANGE";
+    if (
+      typeof data.return_status === "string" ||
+      typeof data.return_id === "string" ||
+      (typeof data.reverse_event_type === "string" && /RETURN/.test(data.reverse_event_type))
+    )
+      return "RETURN_STATUS_CHANGE";
     return "ORDER_STATUS_CHANGE";
   }
   if (typeof data.product_id === "string") return "PRODUCT_CHANGE";

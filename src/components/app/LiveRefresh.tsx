@@ -26,12 +26,27 @@ export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
     };
     const supabase = supabaseBrowser();
     const filter = `workspace_id=eq.${workspaceId}`;
-    const channel = supabase
-      .channel(`ws-${workspaceId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sku_stock", filter }, refresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "channel_listings", filter }, refresh)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity_log", filter }, refresh)
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let stopped = false;
+    // The live connection must carry the seller's login: without it Supabase subscribes as an anonymous
+    // visitor, RLS shows it nothing, and it rejects the workspace filter. Attach the token first, and
+    // again whenever it refreshes.
+    const { data: auth } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.access_token) void supabase.realtime.setAuth(session.access_token);
+    });
+    void (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (stopped || !data.session) return;
+      await supabase.realtime.setAuth(data.session.access_token);
+      if (stopped) return;
+      channel = supabase
+        .channel(`ws-${workspaceId}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "sku_stock", filter }, refresh)
+        .on("postgres_changes", { event: "*", schema: "public", table: "channel_listings", filter }, refresh)
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity_log", filter }, refresh)
+        .on("postgres_changes", { event: "*", schema: "public", table: "return_requests", filter }, refresh)
+        .subscribe();
+    })();
 
     async function probe() {
       if (document.visibilityState !== "visible") return;
@@ -55,7 +70,9 @@ export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
       clearInterval(slow);
       document.removeEventListener("visibilitychange", onVisible);
       if (pending.current) clearTimeout(pending.current);
-      supabase.removeChannel(channel);
+      stopped = true;
+      auth.subscription.unsubscribe();
+      if (channel) supabase.removeChannel(channel);
     };
   }, [workspaceId, router]);
   return null;

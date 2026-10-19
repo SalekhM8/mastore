@@ -108,13 +108,22 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
   if (namesOrderOnly && verification.externalOrderId && connector.pullOrder) {
     const fresh = await loadFreshAccount(channel, account.id);
     if (fresh.ok) {
-      const order = await connector.pullOrder(fresh.context, verification.externalOrderId);
-      if (order.kind === "ok") inbound = order.value;
-      else
-        log.warn(
-          { result: order.kind, orderId: verification.externalOrderId },
-          "order fetch after notification failed",
-        );
+      // A return can be announced a moment before the marketplace's returns service lists it (TikTok,
+      // 19 Oct 2026: one second). Ask again briefly rather than leave it to the next scheduled check.
+      const expectsReturn = verification.topic.includes("RETURN");
+      for (let attempt = 0; attempt < (expectsReturn ? 4 : 1); attempt++) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 3_000));
+        const order = await connector.pullOrder(fresh.context, verification.externalOrderId);
+        if (order.kind !== "ok") {
+          log.warn(
+            { result: order.kind, orderId: verification.externalOrderId },
+            "order fetch after notification failed",
+          );
+          break;
+        }
+        inbound = order.value;
+        if (!expectsReturn || inbound.some((i) => i.type === "return")) break;
+      }
     }
   }
   if (inbound.length === 0 && namesOrderOnly) {
