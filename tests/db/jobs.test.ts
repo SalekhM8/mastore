@@ -479,3 +479,32 @@ describe("removing a product", () => {
     expect(jobs.filter((j) => j.kind === "stock").every((j) => j.status === "superseded")).toBe(true);
   });
 });
+
+describe("one marketplace's own price, set from Mastore", () => {
+  it("changes only that listing, sends the price although it is the listing's own, and leaves the product alone", async () => {
+    const { setListingOwn } = await import("@/lib/operations/catalogue");
+    const f = await createListedProduct(wsA, "stocked", []);
+    const a1 = await connectedAccount(wsA, `store-own-a-${randomUUID().slice(0, 6)}`);
+    const a2 = await connectedAccount(wsA, `store-own-b-${randomUUID().slice(0, 6)}`);
+    const ext = `own-${randomUUID().slice(0, 6)}`;
+    const mine = await listingOn(wsA, a1, f.skuId, ext, "Book C");
+    const other = await listingOn(wsA, a2, f.skuId, `${ext}-b`, "Book C");
+    await sql`update public.channel_listings set price_minor = 5200 where id in (${mine}, ${other})`;
+    fake.editOnMarketplace(ext, { priceMinor: 5200, title: "Book C" });
+
+    await setListingOwn({ workspaceId: wsA, userId: userA }, f.productId, mine, { priceMinor: 4500 });
+    expect(fake.pushed).toContainEqual(expect.objectContaining({ externalListingId: ext }));
+    const rows = await sql<{ id: string; own_fields: string[]; price_minor: string }[]>`
+      select id, own_fields, price_minor from public.channel_listings where id in (${mine}, ${other})`;
+    const m = rows.find((r) => r.id === mine);
+    const o = rows.find((r) => r.id === other);
+    expect(m?.own_fields).toEqual(["price"]);
+    expect(Number(m?.price_minor)).toBe(4500);
+    expect(o?.own_fields ?? []).toEqual([]);
+    expect(Number(o?.price_minor)).toBe(5200);
+    const [p] = await sql<
+      { base_price_minor: string }[]
+    >`select base_price_minor from public.products where id = ${f.productId}`;
+    expect(Number(p?.base_price_minor)).toBe(2500);
+  });
+});

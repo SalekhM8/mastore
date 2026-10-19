@@ -341,6 +341,45 @@ export async function followMastore(formData: FormData): Promise<void> {
   redirect(`${back}?notice=${encodeURIComponent(`${label} now uses your Mastore ${FIELD_WORD[f.field]}.`)}`);
 }
 
+const OwnForm = z.object({
+  productId: z.string().uuid(),
+  listingId: z.string().uuid(),
+  price: z.string().trim().optional(),
+  title: z.string().trim().max(80).optional(),
+  current_price: z.string().optional(),
+  current_title: z.string().optional(),
+});
+
+/** Sets this one marketplace's own price and/or title; the product and other marketplaces stay put. */
+export async function setListingOwn(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const parsed = OwnForm.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  const f = parsed.data;
+  const back = `/app/catalogue/${f.productId}`;
+  const price = f.price ? Number(f.price.replace(/[£,\s]/g, "")) : undefined;
+  if (price !== undefined && !(Number.isFinite(price) && price > 0)) {
+    redirect(`${back}?error=${encodeURIComponent("Enter a price like 45 or 44.99.")}#listed-on`);
+  }
+  const priceMinor = price !== undefined ? Math.round(price * 100) : undefined;
+  const values = {
+    ...(priceMinor !== undefined && String(priceMinor) !== f.current_price ? { priceMinor } : {}),
+    ...(f.title && f.title !== f.current_title ? { title: f.title } : {}),
+  };
+  if (Object.keys(values).length === 0) redirect(`${back}#listed-on`);
+  let label: string;
+  try {
+    ({ label } = await ops.setListingOwn({ workspaceId: workspace.id, userId }, f.productId, f.listingId, values));
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${back}?error=${encodeURIComponent(e.message)}#listed-on`);
+    throw e;
+  }
+  revalidatePath(back);
+  redirect(
+    `${back}?notice=${encodeURIComponent(`Updating ${label} only. Your other marketplaces are unchanged.`)}#listed-on`,
+  );
+}
+
 const RemoveForm = z.object({ productId: z.string().uuid(), confirm: z.literal("on") });
 
 /** End the item on every channel it is live on, then archive it here. Stock history is kept. */

@@ -108,6 +108,8 @@ export function describe(state: BillingState, now: Date): string {
   const days = trial ? Math.max(0, Math.ceil((trial.getTime() - now.getTime()) / 86_400_000)) : null;
   switch (state.status) {
     case "trialing":
+      if (!state.subscriptionId && trial && trial.getTime() <= now.getTime())
+        return "Your trial has ended. Choose a plan to keep using Mastore.";
       if (!state.subscriptionId)
         return days !== null
           ? `Trial: ${days} day${days === 1 ? "" : "s"} left. Choose a plan to keep access after it ends.`

@@ -126,12 +126,17 @@ export async function runPushJob(
       result = await connector.pushPrice(account, ref, job.desired.price_minor ?? 0);
       break;
     case "listing_update": {
-      // Fields this listing keeps as its own are never sent.
-      let changes = withoutOwn((job.desired.changes ?? {}) as Record<string, unknown>, listing.own_fields ?? []);
+      // Fields this listing keeps as its own are never sent, unless the seller set this listing's own
+      // value in Mastore itself (desired.explicit): that is the value it should have.
+      const explicit = new Set(((job.desired as { explicit?: string[] }).explicit ?? []) as string[]);
+      let changes = withoutOwn(
+        (job.desired.changes ?? {}) as Record<string, unknown>,
+        (listing.own_fields ?? []).filter((f) => !explicit.has(f)),
+      );
       // A title or price the seller changed on the marketplace since Mastore last knew it becomes the
       // listing's own, rather than being overwritten. Webhooks catch most of these; this read catches
       // marketplaces without listing webhooks (Etsy, Amazon) and missed notifications.
-      const checkable: OwnField[] = fieldsTouched(changes).filter((f) => f !== "description");
+      const checkable: OwnField[] = fieldsTouched(changes).filter((f) => f !== "description" && !explicit.has(f));
       if (checkable.length > 0 && connector.snapshotListing) {
         const snap = await connector.snapshotListing(account, ref);
         if (snap.kind === "ok" && snap.value.status !== "ended") {

@@ -428,6 +428,66 @@ export async function followMastore(
   return { label };
 }
 
+/**
+ * Gives one listing its own price and/or title, set from Mastore: only that marketplace changes, the
+ * product and every other listing stay as they are. "Use Mastore's" undoes it.
+ */
+export async function setListingOwn(
+  actor: Actor,
+  productId: string,
+  listingId: string,
+  values: { priceMinor?: number; title?: string },
+): Promise<{ label: string; fields: OwnField[] }> {
+  const product = await productOrThrow(actor, productId);
+  const listing = await getListing(listingId);
+  if (!listing || listing.workspace_id !== actor.workspaceId || listing.sku_id !== product.sku_id || !listing.managed) {
+    throw new OperationError("That listing was not found.");
+  }
+  if (listing.external_listing_id.startsWith("pending:") || listing.status !== "active") {
+    throw new OperationError("That listing is not live yet. Try again once it is.");
+  }
+  const changes: Record<string, unknown> = {};
+  const fields: OwnField[] = [];
+  if (values.priceMinor !== undefined) {
+    if (!(values.priceMinor > 0)) throw new OperationError("Enter a price above £0.");
+    changes.priceMinor = values.priceMinor;
+    fields.push("price");
+  }
+  if (values.title !== undefined) {
+    const t = values.title.trim();
+    if (t.length < 1 || t.length > 80) throw new OperationError("A title needs 1 to 80 characters.");
+    changes.title = t;
+    fields.push("title");
+  }
+  if (fields.length === 0) throw new OperationError("Nothing to change.");
+  const account = await getChannelAccount(listing.channel_account_id);
+  const label = account ? CHANNEL_LABEL[account.channel] : "This marketplace";
+  await addOwnFields(listing.id, fields);
+  const jobId = await enqueueListingUpdateJob({
+    workspaceId: actor.workspaceId,
+    channelAccountId: listing.channel_account_id,
+    channelListingId: listing.id,
+    changes,
+    quantity: product.on_hand,
+    ledgerSeq: Number(product.last_event_seq),
+    explicit: fields,
+  });
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    skuId: product.sku_id,
+    channelAccountId: listing.channel_account_id,
+    message: `${product.title}: ${fields.join(" and ")} on ${label} set to ${[
+      values.priceMinor !== undefined ? `£${(values.priceMinor / 100).toFixed(2)}` : null,
+      values.title !== undefined ? `"${values.title.trim()}"` : null,
+    ]
+      .filter(Boolean)
+      .join(" and ")}. Your other marketplaces are unchanged.`,
+  });
+  await requestPushesOrRun([jobId]);
+  return { label, fields };
+}
+
 /** The seller's decision on a return. Restocking is a ledger event, so every channel gets the new quantity. */
 export async function decideReturn(
   actor: Actor,

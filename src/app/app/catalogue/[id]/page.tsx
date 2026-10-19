@@ -3,13 +3,13 @@ import { after } from "next/server";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { SellEverywhere } from "@/components/app/SellEverywhere";
-import { Badge, Button, ButtonLink, Card, ChannelChip, Notice, PageHeader, Stat } from "@/components/ui";
+import { Badge, Button, ButtonLink, Card, ChannelChip, channelName, Notice, PageHeader, Stat } from "@/components/ui";
 import { IconChevron } from "@/components/ui/icons";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { followMastore, publishToChannel, removeProduct, setStock } from "../actions";
+import { followMastore, publishToChannel, removeProduct, setListingOwn, setStock } from "../actions";
 import { publishEverywhere } from "../publish-actions";
 
 function pounds(minor: number | string | null | undefined): string {
@@ -182,7 +182,9 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
 
       {listings.some((l) => l.managed && ["active", "pending", "error"].includes(l.status)) ? (
         <>
-          <h2 className="t-h4 mt-10 mb-1 text-ink">Listed on</h2>
+          <h2 id="listed-on" className="t-h4 mt-10 mb-1 scroll-mt-6 text-ink">
+            Listed on
+          </h2>
           <p className="mb-4 text-ink-2">
             Stock is shared everywhere. Title, price and description follow this product, except where a marketplace
             keeps its own.
@@ -211,6 +213,47 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                         </div>
                         {own.includes("title") && l.title_snapshot ? (
                           <div className="mt-1 t-small text-ink-2">Title here: {l.title_snapshot}</div>
+                        ) : null}
+                        {l.status === "active" && !l.external_listing_id?.startsWith("pending:") ? (
+                          <details className="group mt-2">
+                            <summary className="w-fit cursor-pointer list-none t-small font-semibold text-orange-600 underline-offset-4 hover:underline">
+                              Set a different price or title for{" "}
+                              {l.channel_accounts ? channelName(l.channel_accounts.channel) : "this marketplace"}
+                            </summary>
+                            <form
+                              action={setListingOwn}
+                              className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[140px_1fr_auto] sm:items-end"
+                            >
+                              <input type="hidden" name="productId" value={product.id} />
+                              <input type="hidden" name="listingId" value={l.id} />
+                              <input type="hidden" name="current_price" value={l.price_minor ?? ""} />
+                              <input type="hidden" name="current_title" value={l.title_snapshot ?? ""} />
+                              <label className="flex flex-col gap-1 t-small font-medium text-ink">
+                                Price, £
+                                <input
+                                  name="price"
+                                  inputMode="decimal"
+                                  defaultValue={l.price_minor !== null ? (Number(l.price_minor) / 100).toFixed(2) : ""}
+                                  className="field"
+                                />
+                              </label>
+                              <label className="flex flex-col gap-1 t-small font-medium text-ink">
+                                Title
+                                <input
+                                  name="title"
+                                  maxLength={80}
+                                  defaultValue={l.title_snapshot ?? ""}
+                                  className="field"
+                                />
+                              </label>
+                              <Button type="submit" size="sm" pending="Saving…">
+                                Save for this marketplace
+                              </Button>
+                            </form>
+                            <p className="mt-2 t-small text-ink-3">
+                              Only this marketplace changes. Your product and other marketplaces stay as they are.
+                            </p>
+                          </details>
                         ) : null}
                       </div>
                       {own.length > 0 ? (

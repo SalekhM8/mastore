@@ -379,7 +379,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     {
       title: "Edit a product",
       description:
-        "Change a product's details. Only what changes is sent to the marketplaces. only_marketplaces limits which marketplaces get the change; the others keep their own title, price or description until use_mastore_value. Stock is changed with set_stock.",
+        "Change a product's details for every marketplace. Only what changes is sent. To give one marketplace a different price or title while the product stays the same, use set_marketplace_value instead. Stock is changed with set_stock.",
       inputSchema: z.object({
         product_id: productId,
         title: z.string().min(1).max(80).optional(),
@@ -498,6 +498,40 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             ? "Listings go live within a minute; TikTok Shop reviews new products first and Amazon can take up to 15 minutes to show them. Check with get_product."
             : undefined,
         });
+      }),
+  );
+
+  server.registerTool(
+    "set_marketplace_value",
+    {
+      title: "Set one marketplace's own price or title",
+      description:
+        "Gives a product a different price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change. use_mastore_value undoes it.",
+      inputSchema: z.object({
+        product_id: productId,
+        marketplace: z.string().min(1).describe("e.g. TikTok Shop, eBay, Etsy, Amazon, or the shop's name"),
+        price_gbp: z.number().positive().optional(),
+        title: z.string().min(1).max(80).optional(),
+      }),
+    },
+    async ({ product_id, marketplace, price_gbp, title }) =>
+      guarded(principal(), true, async (actor) => {
+        if (price_gbp === undefined && title === undefined) return problem("Give a price_gbp, a title, or both.");
+        const { ids } = await resolveMarketplaces(actor.workspaceId, [marketplace]);
+        const rows = await db()<{ id: string }[]>`
+          select l.id from public.channel_listings l join public.skus s on s.id = l.sku_id
+          where s.product_id = ${product_id} and l.workspace_id = ${actor.workspaceId}
+            and l.channel_account_id = any(${ids}::uuid[]) and l.managed and l.status = 'active'`;
+        if (!rows.length) return problem(`This product is not live on ${marketplace}.`);
+        const done: string[] = [];
+        for (const row of rows) {
+          const r = await ops.setListingOwn(actor, product_id, row.id, {
+            ...(price_gbp !== undefined ? { priceMinor: pence(price_gbp) } : {}),
+            ...(title !== undefined ? { title } : {}),
+          });
+          done.push(r.label);
+        }
+        return ok({ updated: done, other_marketplaces: "unchanged" });
       }),
   );
 

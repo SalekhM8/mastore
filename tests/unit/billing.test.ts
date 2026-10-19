@@ -68,3 +68,22 @@ describe("billing access", () => {
     expect(describeState({ ...base, exempt: true }, NOW)).toContain("Founding");
   });
 });
+
+describe("ended trial wording", () => {
+  it("says the trial has ended instead of 0 days left", () => {
+    const now = new Date("2026-10-20T12:00:00Z");
+    expect(
+      describeState(
+        {
+          status: "trialing",
+          subscriptionId: null,
+          trialEndsAt: "2026-10-19T12:00:00Z",
+          exempt: false,
+          plan: "growth",
+          interval: null,
+        },
+        now,
+      ),
+    ).toBe("Your trial has ended. Choose a plan to keep using Mastore.");
+  });
+});

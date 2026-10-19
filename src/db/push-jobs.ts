@@ -120,12 +120,19 @@ export async function enqueueListingUpdateJob(input: {
   changes: Record<string, unknown>;
   quantity: number;
   ledgerSeq: number;
+  /** Fields the seller set for this one listing in Mastore: sent even though the listing keeps them as its own. */
+  explicit?: readonly string[];
 }): Promise<string> {
   const sql = db();
+  const desired = {
+    quantity: input.quantity,
+    changes: input.changes,
+    ...(input.explicit?.length ? { explicit: input.explicit } : {}),
+  };
   const rows = await sql<{ id: string }[]>`
     insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired, ledger_seq, priority)
     values (${input.workspaceId}, ${input.channelAccountId}, ${input.channelListingId}, 'listing_update',
-            ${json(sql, { quantity: input.quantity, changes: input.changes })}, ${input.ledgerSeq}, 3)
+            ${json(sql, desired)}, ${input.ledgerSeq}, 3)
     on conflict (channel_listing_id, kind) where status = 'queued'
     do update set desired = public.push_jobs.desired || excluded.desired, next_attempt_at = now()
     returning id`;
