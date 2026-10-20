@@ -54,7 +54,7 @@ export async function checkListingsInReview(): Promise<{ checked: number; live: 
           channelAccountId: row.channel_account_id,
           skuId: listing.sku_id,
           level: "error",
-          message: `${label} needs something before ${title} can go live: ${review.message ?? "see the listing on " + label}.`,
+          message: `${label}: ${title} is hidden from buyers. ${review.message ?? `See the listing on ${label}.`}`,
         });
       }
     }
