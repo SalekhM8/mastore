@@ -133,7 +133,8 @@ export async function getListingsBatch(
   const out = new Map<string, Snapshot>();
   for (let i = 0; i < listingIds.length; i += PAGE) {
     const ids = listingIds.slice(i, i + PAGE);
-    const q = new URLSearchParams({ listing_ids: ids.join(","), includes: "Inventory" });
+    // The batch read takes no Inventory include (Etsy, 20 Oct 2026); each listing's own quantity is the stock.
+    const q = new URLSearchParams({ listing_ids: ids.join(",") });
     const res = await exchange(cfg, apiUrl(`/listings/batch?${q}`), { method: "GET", headers: headers(cfg, token) });
     if (res.kind !== "ok") return res;
     const x = res.value;
