@@ -65,6 +65,8 @@ export const SkuSummary = z.object({
   seller_sku: z.string().optional(),
   price: Price.optional(),
   inventory: z.array(Inventory).default([]),
+  /** EAN, UPC or ISBN, when the seller entered one. */
+  identifier_code: z.object({ code: z.string().optional(), type: z.string().optional() }).optional(),
 });
 
 export const PRODUCT_STATUSES = [
@@ -95,6 +97,7 @@ export const ProductSearch = z.object({
 
 export const ProductDetail = ProductSummary.extend({
   description: z.string().optional(),
+  brand: z.object({ id: z.string().optional(), name: z.string().optional() }).optional(),
   main_images: z.array(z.object({ uri: z.string().optional(), urls: z.array(z.string()).default([]) })).default([]),
   audit_failed_reasons: z
     .array(z.object({ reasons: z.array(z.string()).default([]), suggestions: z.array(z.string()).default([]) }))

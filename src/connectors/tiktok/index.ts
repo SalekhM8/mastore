@@ -239,6 +239,18 @@ export class TikTokConnector implements ChannelConnector {
     return { kind: "ok", value: products.snapshotToRemote(r.value) };
   }
 
+  /** Description, photos, brand and barcode, to complete a product that came in from TikTok. */
+  async getListingDetails(
+    account: AccountContext,
+    listing: ListingRef,
+  ): Promise<PushResult<{ description?: string; photoUrls: readonly string[]; brand?: string; barcode?: string }>> {
+    const shop = shopOf(account);
+    if (!shop) return NO_SHOP as PushResult<never>;
+    const r = await products.getProduct(this.cfg, shop, targetOf(listing).productId);
+    if (r.kind !== "ok") return r;
+    return { kind: "ok", value: { ...r.value.details, photoUrls: r.value.photoUrls } };
+  }
+
   private async resolve(shop: products.Shop, listing: ListingRef): Promise<PushResult<Required<Target>>> {
     const t = targetOf(listing);
     let skuId = t.skuId;

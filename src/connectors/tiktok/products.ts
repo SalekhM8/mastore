@@ -1,3 +1,4 @@
+import { htmlToText } from "@/domain/catalogue/text";
 import type { Page, PushResult, RemoteListing } from "@/domain/channels/types";
 import { type TikTokConfig, V } from "./config";
 import { call, fetcher, unwrap } from "./http";
@@ -24,6 +25,8 @@ export interface Snapshot {
   readonly available: number;
   readonly priceMinor: number;
   readonly photoUrls: readonly string[];
+  /** Only on a product read: the description as plain text, the brand and the barcode. */
+  readonly details?: { readonly description?: string; readonly brand?: string; readonly barcode?: string };
   /** Why TikTok's product review turned it down, and what TikTok suggests. Only on a product read. */
   readonly rejection?: { readonly reasons: readonly string[]; readonly suggestions: readonly string[] };
 }
@@ -73,6 +76,9 @@ function toSnapshot(
     : 0;
   const images = "main_images" in p ? p.main_images.flatMap((i) => i.urls.slice(0, 1)) : [];
   const failed = "audit_failed_reasons" in p ? p.audit_failed_reasons : [];
+  const text = "description" in p && p.description ? htmlToText(p.description) : "";
+  const brand = "brand" in p ? p.brand?.name?.trim() : undefined;
+  const barcode = sku?.identifier_code?.code?.replace(/\s/g, "");
   return {
     productId: p.id,
     title: p.title ?? "",
@@ -83,6 +89,15 @@ function toSnapshot(
     available,
     priceMinor: toMinor(sku?.price?.sale_price ?? sku?.price?.tax_exclusive_price),
     photoUrls: images,
+    ...("description" in p
+      ? {
+          details: {
+            ...(text ? { description: text } : {}),
+            ...(brand ? { brand } : {}),
+            ...(barcode ? { barcode } : {}),
+          },
+        }
+      : {}),
     ...(failed.length > 0
       ? {
           rejection: {

@@ -492,6 +492,21 @@ describe("TikTok Shop listing reads", () => {
     expect(r.value.review).toEqual({ state: "processing" });
   });
 
+  it("getListingDetails returns the description as plain text, with photos, brand and barcode", async () => {
+    const detail = JSON.parse(fixture("product_detail.json"));
+    detail.data.description = "<p>A simple ceramic mug.</p><p>Holds 300ml &amp; is dishwasher safe.</p>";
+    detail.data.brand = { id: "7000000000000000777", name: "Mastore Test" };
+    detail.data.skus[0].identifier_code = { code: "5012345678900", type: "EAN" };
+    const { c } = connector({ [`GET /product/202309/products/${PRODUCT}`]: () => json(JSON.stringify(detail)) });
+    const r = await c.getListingDetails(account, tee);
+    expect(r.kind).toBe("ok");
+    if (r.kind !== "ok") return;
+    expect(r.value.description).toBe("A simple ceramic mug.\nHolds 300ml & is dishwasher safe.");
+    expect(r.value.brand).toBe("Mastore Test");
+    expect(r.value.barcode).toBe("5012345678900");
+    expect(r.value.photoUrls.length).toBeGreaterThan(0);
+  });
+
   it("a product still in TikTok's review imports with its stock", async () => {
     const search = JSON.parse(fixture("product_search.json"));
     search.data.products = [{ ...search.data.products[0], status: "PENDING" }];

@@ -17,6 +17,7 @@ import { withContext } from "@/lib/log";
 import { EVENTS, inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
+import { enrichProductFromChannels } from "./enrich";
 
 /**
  * Listing import. Pages through a channel account's live listings and turns each into a product,
@@ -259,6 +260,11 @@ export async function importOneListing(
   if (r.value.status !== "active") return { skipped: "not_active" };
   const out = await importPage(row, [r.value]);
   const added = out.created + out.linked;
+  // A product the seller just made on the marketplace arrives complete: description, brand, barcode.
+  if (out.created > 0) {
+    const sku = await findSkuByCode(row.workspace_id, skuCodeFor(row.channel, r.value));
+    if (sku) await enrichProductFromChannels(row.workspace_id, sku.product_id).catch(() => undefined);
+  }
   await announceAdded(row, added);
   return { added };
 }
