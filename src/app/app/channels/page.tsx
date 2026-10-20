@@ -3,6 +3,7 @@ import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { TrackEvent } from "@/components/tracking/Pixels";
 import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
+import type { HealthState } from "@/jobs/health";
 
 import { canConnect } from "@/lib/launch";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -21,7 +22,7 @@ const CONNECT = [
 const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
   connecting: { label: "Connecting", tone: "neutral" },
   healthy: { label: "Connected", tone: "ok" },
-  degraded: { label: "Degraded", tone: "warn" },
+  degraded: { label: "Needs attention", tone: "warn" },
   auth_revoked: { label: "Reconnect needed", tone: "bad" },
   disconnected: { label: "Disconnected", tone: "bad" },
 };
@@ -123,6 +124,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
             {accounts?.map((a) => {
               const imp = ((a.account_settings ?? {}) as { import?: ImportStatus }).import;
               const st = STATUS[a.status] ?? { label: a.status, tone: "neutral" as const };
+              const health = ((a.account_settings ?? {}) as { health?: HealthState }).health;
               return (
                 <tr key={a.id}>
                   <Td>
@@ -145,6 +147,20 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                   </Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
+                    {health && !health.ok ? (
+                      <ul className="mt-2 max-w-64 t-small text-warn-ink">
+                        {health.failed.map((f) => (
+                          <li key={f.check}>
+                            Can't {f.label}: {f.message}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {health ? (
+                      <div className="mt-1 t-small tnum whitespace-nowrap text-ink-3">
+                        {health.ok ? "All checks passed" : "Retrying"} · {when(health.checked_at)}
+                      </div>
+                    ) : null}
                   </Td>
                   <Td>
                     <div className="text-ink-2">{describeImport(imp)}</div>

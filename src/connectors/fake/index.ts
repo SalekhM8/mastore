@@ -30,6 +30,9 @@ export class FakeConnector implements ChannelConnector {
     };
   }
 
+  /** While set, order reads return this instead of ok (a marketplace whose API stopped answering). */
+  failReads: PushResult | null = null;
+
   /** Make the next outbound call return this result instead of ok. */
   failOnce(result: PushResult) {
     this.failNext = result;
@@ -155,6 +158,7 @@ export class FakeConnector implements ChannelConnector {
     return (payload as { events: NormalisedInbound[] }).events ?? [];
   }
   async pullOrders(): Promise<PushResult<Page<NormalisedInbound>>> {
+    if (this.failReads) return this.failReads as PushResult<never>;
     return { kind: "ok", value: { items: [] } };
   }
   async pullListingQuantities(

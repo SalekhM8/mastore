@@ -5,6 +5,7 @@ import { upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { setConnector } from "@/jobs/connectors";
+import { checkAccountHealth } from "@/jobs/health";
 import { processInbound } from "@/jobs/inbound";
 import { runPushJob } from "@/jobs/push";
 import { reconcileListingsForAccount } from "@/jobs/reconcile";
@@ -562,5 +563,33 @@ describe("one marketplace's own price, set from Mastore", () => {
       { base_price_minor: string }[]
     >`select base_price_minor from public.products where id = ${f.productId}`;
     expect(Number(p?.base_price_minor)).toBe(2500);
+  });
+});
+
+describe("shop health", () => {
+  it("a read that starts failing marks the shop as needing attention with the reason, and it clears itself", async () => {
+    const acct = await connectedAccount(wsA, `store-health-${randomUUID().slice(0, 6)}`);
+    fake.failReads = { kind: "terminal", code: "x.http_400", messageForSeller: "Invalid value (inventory)" };
+    const bad = await checkAccountHealth(await accountRow(acct));
+    expect("ok" in bad && bad.ok).toBe(false);
+    const [a] = await sql<{ status: string }[]>`select status from public.channel_accounts where id = ${acct}`;
+    expect(a?.status).toBe("degraded");
+    const [line] = await sql<{ message: string }[]>`
+      select message from public.activity_log where channel_account_id = ${acct} and level = 'error' order by created_at desc limit 1`;
+    expect(line?.message).toContain("Mastore cannot read your orders. Invalid value (inventory)");
+
+    fake.failReads = null;
+    const good = await checkAccountHealth(await accountRow(acct));
+    expect("ok" in good && good.ok).toBe(true);
+    const [b] = await sql<{ status: string }[]>`select status from public.channel_accounts where id = ${acct}`;
+    expect(b?.status).toBe("healthy");
+  });
+
+  it("a marketplace asking Mastore to slow down is not a failure", async () => {
+    const acct = await connectedAccount(wsA, `store-busy-${randomUUID().slice(0, 6)}`);
+    fake.failReads = { kind: "rate_limited", retryAfterMs: 1000 };
+    const r = await checkAccountHealth(await accountRow(acct));
+    fake.failReads = null;
+    expect("ok" in r && r.ok).toBe(true);
   });
 });

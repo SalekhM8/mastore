@@ -7,6 +7,7 @@ import { disconnectAccount, getChannelAccount } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { checkAccountHealth } from "@/jobs/health";
 import { runImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
@@ -77,20 +78,34 @@ export async function checkOrdersNow(formData: FormData): Promise<void> {
   if (!row || row.workspace_id !== workspace.id) redirect("/app/channels?error=Account+not+found");
   const r = await pollOrdersForAccount(row);
   const l = row.sync_enabled ? await reconcileListingsForAccount(row) : null;
+  const h = await checkAccountHealth(row);
   revalidatePath("/app/channels");
   revalidatePath("/app/catalogue");
+  const why = (reason: string) =>
+    reason === "rate_limited"
+      ? "the marketplace asked Mastore to slow down for a moment; it tries again by itself"
+      : reason === "refresh_failed" || reason === "auth_revoked"
+        ? "the marketplace no longer accepts Mastore's sign-in, so reconnect it"
+        : "the marketplace did not answer; Mastore tries again by itself";
   const orders =
     "skipped" in r
-      ? `Order check skipped: ${r.skipped}.`
-      : `Checked ${r.events} order line${r.events === 1 ? "" : "s"}.`;
+      ? `Orders not checked: ${why(r.skipped)}.`
+      : `Orders checked (${r.events} recent line${r.events === 1 ? "" : "s"}).`;
   const listings =
     l === null
       ? ""
       : "skipped" in l
-        ? ` Listing check skipped: ${l.skipped}.`
-        : ` Checked ${l.checked} listing${l.checked === 1 ? "" : "s"}: ${l.followed} changed on the channel and followed, ${l.corrected} corrected.`;
-  const msg = orders + listings;
-  redirect(`/app/channels?notice=${encodeURIComponent(msg)}`);
+        ? ` Listings not checked: ${why(l.skipped)}.`
+        : ` ${l.checked} listing${l.checked === 1 ? "" : "s"} checked${l.followed ? `, ${l.followed} changed on the marketplace and followed` : ""}${l.corrected ? `, ${l.corrected} corrected` : ""}.`;
+  const health =
+    "skipped" in h
+      ? ""
+      : h.ok
+        ? " Every check passed."
+        : ` Problem: ${h.failed.map((f) => `can't ${f.label}`).join(", ")}.`;
+  redirect(
+    `/app/channels?${"ok" in h && !h.ok ? "error" : "notice"}=${encodeURIComponent(orders + listings + health)}`,
+  );
 }
 
 /** Stop syncing an account and forget its credentials. Its listings stay live on the marketplace. */

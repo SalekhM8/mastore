@@ -1,5 +1,5 @@
 import type { AccountContext } from "@/connectors/contract";
-import { type ChannelAccountRow, listAccountsForPull } from "@/db/channel-accounts";
+import { type ChannelAccountRow, listAccountsForPull, touchAccount } from "@/db/channel-accounts";
 import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import {
@@ -62,6 +62,8 @@ export async function pollOrdersForAccount(
     pages++;
   } while (cursor && pages < 50);
 
+  // Hearing from the marketplace counts, whether it pushed (webhook) or Mastore asked (this poll).
+  await touchAccount(row.id, "inbound");
   const summary = await processInbound(row, all, "poll");
   if (summary.applied > 0) {
     log.warn({ applied: summary.applied }, "order poll found sales the webhook never delivered");
