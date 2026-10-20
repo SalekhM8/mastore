@@ -616,35 +616,49 @@ describe("Etsy listing reads", () => {
 });
 
 describe("Etsy shop readiness before publishing", () => {
-  it("a shop with no delivery profile is told before publishing, with the link to make one", async () => {
-    // Shape seen on the founder's shop, 20 Oct 2026: a new shop has no delivery profile.
+  it("a brand-new shop is told everything Etsy needs at once, with where to set each up", async () => {
+    // A new shop, 20 Oct 2026: no delivery profile, no return policy, no processing profile.
+    const none = () => json('{"count":0,"results":[]}');
     const empty = connector({
-      "GET /v3/application/shops/44556677/shipping-profiles": () => json('{"count":0,"results":[]}'),
+      "GET /v3/application/shops/44556677/shipping-profiles": none,
+      "GET /v3/application/shops/44556677/policies/return": none,
+      "GET /v3/application/shops/44556677/readiness-state-definitions": none,
     });
+    const items = await empty.c.shopReadiness(account);
+    expect(items.kind === "ok" && items.value.map((i) => [i.key, i.ok])).toEqual([
+      ["delivery_profile", false],
+      ["return_policy", false],
+      ["processing_profile", false],
+    ]);
     const r = await empty.c.listingRestriction(account);
-    expect(r).toEqual({
-      kind: "ok",
-      value: {
-        message: expect.stringMatching(/^Your Etsy shop has no delivery profile/),
-        action: {
-          label: "Create a delivery profile on Etsy",
-          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
-        },
-        badge: "Needs delivery setup",
-      },
-    });
-    // Etsy, 20 Oct 2026: "There was a problem with /return/policy: cannot be null".
+    expect(r.kind === "ok" && r.value?.badge).toBe("Needs shop setup");
+    expect(r.kind === "ok" && r.value?.message).toMatch(/^Etsy needs 3 things set up on your shop/);
+
+    // Only the return policy missing (Etsy: "There was a problem with /return/policy: cannot be null").
     const noReturns = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
-      "GET /v3/application/shops/44556677/policies/return": () => json('{"count":0,"results":[]}'),
+      "GET /v3/application/shops/44556677/policies/return": none,
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () => json('{"count":1,"results":[{}]}'),
     });
     const nr = await noReturns.c.listingRestriction(account);
-    expect(nr.kind === "ok" && nr.value?.badge).toBe("Needs a return policy");
+    expect(nr.kind === "ok" && nr.value?.badge).toBe("Needs return policy");
+
     const ready = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
       "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () => json('{"count":1,"results":[{}]}'),
     });
     expect(await ready.c.listingRestriction(account)).toEqual({ kind: "ok", value: null });
+  });
+
+  it("with permission to make one, a missing processing profile is not a blocker: Mastore makes it", async () => {
+    const withShopsW = { ...account, credentials: { ...account.credentials, scopes: ["shops_w"] } };
+    const { c } = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () => json('{"count":0,"results":[]}'),
+    });
+    expect(await c.listingRestriction(withShopsW)).toEqual({ kind: "ok", value: null });
   });
 });
 

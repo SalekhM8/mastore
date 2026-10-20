@@ -67,7 +67,12 @@ export async function checkAccountHealth(row: ChannelAccountRow): Promise<Health
   const state: HealthState = { checked_at: new Date().toISOString(), ok: failed.length === 0, failed };
   const label = CHANNEL_LABEL[row.channel];
   const before = (row.account_settings.health ?? null) as HealthState | null;
-  await mergeAccountSettings(row.id, { health: state });
+  // What the marketplace needs set up before a first listing, kept so Marketplaces can show it.
+  const readiness = connector.shopReadiness ? await connector.shopReadiness(ctx) : null;
+  await mergeAccountSettings(row.id, {
+    health: state,
+    ...(readiness?.kind === "ok" ? { readiness: { checked_at: state.checked_at, items: readiness.value } } : {}),
+  });
 
   if (!state.ok && row.status === "healthy") {
     const what = failed.map((f) => f.label).join(", ");

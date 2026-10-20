@@ -216,6 +216,9 @@ export async function runImport(row: ChannelAccountRow, maxPages = 200): Promise
     context: { ...total },
   });
   log.info(total, "import finished");
+  // A shop just connected: check straight away what it needs before a first listing.
+  const { checkAccountHealth } = await import("./health");
+  await checkAccountHealth(row).catch(() => undefined);
   return total;
 }
 

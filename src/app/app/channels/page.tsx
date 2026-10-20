@@ -1,8 +1,21 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { TrackEvent } from "@/components/tracking/Pixels";
-import { Badge, Button, ChannelChip, Empty, Notice, PageHeader, SectionTitle, Table, Td, Th } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  ChannelChip,
+  channelName,
+  Empty,
+  Notice,
+  PageHeader,
+  SectionTitle,
+  Table,
+  Td,
+  Th,
+} from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
+import type { ReadinessItem } from "@/connectors/contract";
 import type { HealthState } from "@/jobs/health";
 
 import { canConnect } from "@/lib/launch";
@@ -125,6 +138,9 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
               const imp = ((a.account_settings ?? {}) as { import?: ImportStatus }).import;
               const st = STATUS[a.status] ?? { label: a.status, tone: "neutral" as const };
               const health = ((a.account_settings ?? {}) as { health?: HealthState }).health;
+              const missing = (
+                ((a.account_settings ?? {}) as { readiness?: { items: ReadinessItem[] } }).readiness?.items ?? []
+              ).filter((i) => !i.ok);
               return (
                 <tr key={a.id}>
                   <Td>
@@ -155,6 +171,31 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                           </li>
                         ))}
                       </ul>
+                    ) : null}
+                    {missing.length > 0 ? (
+                      <div className="mt-2 max-w-72 rounded-[var(--radius-field)] bg-warn-tint px-3 py-2">
+                        <div className="t-small font-semibold text-ink">
+                          Before your first listing, {channelName(a.channel)} needs:
+                        </div>
+                        <ul className="mt-1 flex flex-col gap-1.5">
+                          {missing.map((m) => (
+                            <li key={m.key} className="t-small text-ink-2">
+                              <span className="font-medium text-ink">{m.label}.</span> {m.message}
+                              {m.action ? (
+                                <a
+                                  href={m.action.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="ml-1 font-semibold text-orange-600 underline-offset-4 hover:underline"
+                                >
+                                  {m.action.label} ↗
+                                </a>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="mt-1.5 t-small text-ink-3">Done it? Press Check now.</div>
+                      </div>
                     ) : null}
                     {health ? (
                       <div className="mt-1 t-small tnum whitespace-nowrap text-ink-3">

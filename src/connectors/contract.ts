@@ -77,6 +77,17 @@ export interface ListingReview {
   readonly action?: SellerAction;
 }
 
+/** One thing a marketplace needs set up on the shop, and whether it is. */
+export interface ReadinessItem {
+  readonly key: string;
+  /** What it is, e.g. "Delivery profile". */
+  readonly label: string;
+  readonly ok: boolean;
+  /** When missing: why the marketplace needs it and what to do, in plain words. */
+  readonly message?: string;
+  readonly action?: SellerAction;
+}
+
 /** A link to the one place a seller resolves something only the marketplace can resolve. */
 export interface SellerAction {
   readonly label: string;
@@ -136,6 +147,12 @@ export interface ChannelConnector {
     account: AccountContext,
     item: { categoryId: string; condition?: string },
   ): Promise<PushResult<{ message: string; action?: SellerAction; badge?: string } | null>>;
+  /**
+   * Everything the marketplace needs set up on the seller's shop before it accepts a first listing
+   * (Etsy: delivery profile, return policy, processing profile). All of it at once, so the seller
+   * fixes it in one go rather than meeting one refusal per publish.
+   */
+  shopReadiness?(account: AccountContext): Promise<PushResult<readonly ReadinessItem[]>>;
   /** Channel questions that do not depend on the category (Etsy: who made it, when). */
   listingQuestions?(account: AccountContext): readonly Requirement[];
   /** One live listing by its marketplace id, to import a listing the channel just announced. */

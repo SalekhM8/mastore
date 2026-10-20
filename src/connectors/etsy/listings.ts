@@ -349,6 +349,21 @@ export async function replaceImages(
   return { kind: "ok", value: undefined };
 }
 
+/** How many processing profiles the shop has. */
+export async function processingProfileCount(
+  cfg: EtsyConfig,
+  token: string,
+  shopId: string,
+): Promise<PushResult<number>> {
+  const res = await exchange(cfg, apiUrl(`/shops/${encodeURIComponent(shopId)}/readiness-state-definitions`), {
+    method: "GET",
+    headers: headers(cfg, token),
+  });
+  if (res.kind !== "ok") return res;
+  if (res.value.status < 200 || res.value.status >= 300) return classify(res.value, "processing profile lookup");
+  return { kind: "ok", value: ((res.value.json as { results?: unknown[] }).results ?? []).length };
+}
+
 /**
  * The shop's processing profile for this dispatch time: the one that matches, or a new one. A new
  * Etsy shop has none, and Etsy refuses a physical listing without one ("readiness_state_id is required").

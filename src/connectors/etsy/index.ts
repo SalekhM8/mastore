@@ -17,6 +17,7 @@ import type {
   ChannelConnector,
   ListingRef,
   RawWebhookRequest,
+  ReadinessItem,
   WebhookVerification,
 } from "../contract";
 import * as auth from "./auth";
@@ -355,38 +356,83 @@ export class EtsyConnector implements ChannelConnector {
   async listingRestriction(
     account: AccountContext,
   ): Promise<PushResult<{ message: string; action?: { label: string; url: string }; badge?: string } | null>> {
+    const r = await this.shopReadiness(account);
+    if (r.kind !== "ok") return { kind: "ok", value: null };
+    const missing = r.value.filter((i) => !i.ok);
+    const first = missing[0];
+    if (!first) return { kind: "ok", value: null };
+    if (missing.length === 1) {
+      return {
+        kind: "ok",
+        value: {
+          message: first.message ?? `${first.label} is missing.`,
+          ...(first.action ? { action: first.action } : {}),
+          badge: `Needs ${first.label.toLowerCase()}`,
+        },
+      };
+    }
+    return {
+      kind: "ok",
+      value: {
+        message: `Etsy needs ${missing.length} things set up on your shop before it accepts a listing: ${missing
+          .map((m, i) => `${i + 1}. ${m.message ?? m.label}`)
+          .join(" ")} Then come back and publish.`,
+        ...(first.action ? { action: first.action } : {}),
+        badge: "Needs shop setup",
+      },
+    };
+  }
+
+  /**
+   * What Etsy refuses a first listing without, every one of them found on a brand-new shop
+   * (20 Oct 2026): a delivery profile, a return policy ("/return/policy cannot be null") and a
+   * processing profile ("readiness_state_id is required"), which Mastore makes itself when allowed.
+   */
+  async shopReadiness(account: AccountContext): Promise<PushResult<readonly ReadinessItem[]>> {
     const shopId = account.externalAccountId;
-    if (!shopId) return { kind: "ok", value: null };
+    if (!shopId) return { kind: "ok", value: [] };
     const token = account.credentials.accessToken;
-    const delivery = await listings.firstShippingProfile(this.cfg, token, shopId);
-    if (delivery.kind === "ok" && delivery.value === null) {
-      return {
-        kind: "ok",
-        value: {
-          message:
-            "Your Etsy shop has no delivery profile, and Etsy needs one on every listing. Create one on Etsy (where you post from, how long it takes, the price), then come back and publish.",
-          action: {
-            label: "Create a delivery profile on Etsy",
-            url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
-          },
-          badge: "Needs delivery setup",
+    const [delivery, returns, processing] = await Promise.all([
+      listings.firstShippingProfile(this.cfg, token, shopId),
+      listings.firstReturnPolicy(this.cfg, token, shopId),
+      listings.processingProfileCount(this.cfg, token, shopId),
+    ]);
+    if (delivery.kind !== "ok") return delivery as PushResult<never>;
+    if (returns.kind !== "ok") return returns as PushResult<never>;
+    const canMakeProcessing = account.credentials.scopes.includes("shops_w");
+    const items: ReadinessItem[] = [
+      {
+        key: "delivery_profile",
+        label: "Delivery profile",
+        ok: delivery.value !== null,
+        message:
+          "A delivery profile: where you post from, how long delivery takes and what it costs. On Etsy: Settings, Delivery settings, Delivery profiles, Create profile.",
+        action: {
+          label: "Create a delivery profile on Etsy",
+          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
         },
-      };
-    }
-    // Etsy refuses a listing without one: "There was a problem with /return/policy: cannot be null".
-    const returns = await listings.firstReturnPolicy(this.cfg, token, shopId);
-    if (returns.kind === "ok" && returns.value === null) {
-      return {
-        kind: "ok",
-        value: {
-          message:
-            "Your Etsy shop has no return and exchange policy, and Etsy needs one before a listing can go live. On Etsy: Settings, Policy settings, Return and exchange policies, create one (for example returns and exchanges within 14 days). Then come back and publish.",
-          action: { label: "Open Etsy Shop Manager", url: "https://www.etsy.com/your/shops/me/dashboard" },
-          badge: "Needs a return policy",
+      },
+      {
+        key: "return_policy",
+        label: "Return policy",
+        ok: returns.value !== null,
+        message:
+          "A return and exchange policy. On Etsy: Settings, Policy settings, Return and exchange policies; the simple policy is fine.",
+        action: { label: "Open Etsy Shop Manager", url: "https://www.etsy.com/your/shops/me/dashboard" },
+      },
+      {
+        key: "processing_profile",
+        label: "Processing profile",
+        ok: canMakeProcessing || (processing.kind === "ok" && processing.value > 0),
+        message:
+          "A processing profile: how soon you dispatch. On Etsy: Settings, Delivery settings, Your processing profiles, Create new.",
+        action: {
+          label: "Create a processing profile on Etsy",
+          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
         },
-      };
-    }
-    return { kind: "ok", value: null };
+      },
+    ];
+    return { kind: "ok", value: items };
   }
 
   pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {

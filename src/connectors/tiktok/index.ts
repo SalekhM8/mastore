@@ -18,6 +18,7 @@ import type {
   ListingRef,
   ListingSnapshotValue,
   RawWebhookRequest,
+  ReadinessItem,
   WebhookVerification,
 } from "../contract";
 import * as auth from "./auth";
@@ -225,6 +226,27 @@ export class TikTokConnector implements ChannelConnector {
     const shop = shopOf(account);
     if (!shop) return Promise.resolve(NO_SHOP as PushResult<never>);
     return products.searchProducts(this.cfg, shop, cursor);
+  }
+
+  /** TikTok sends stock from a warehouse (the shop's pickup address); a shop without one cannot list. */
+  async shopReadiness(account: AccountContext): Promise<PushResult<readonly ReadinessItem[]>> {
+    const shop = shopOf(account);
+    if (!shop) return NO_SHOP as PushResult<never>;
+    const w = await products.defaultWarehouse(this.cfg, shop);
+    if (w.kind !== "ok" && !(w.kind === "terminal" && w.code === "tiktok.no_warehouse")) return w as PushResult<never>;
+    return {
+      kind: "ok",
+      value: [
+        {
+          key: "warehouse",
+          label: "Warehouse",
+          ok: w.kind === "ok",
+          message:
+            "A warehouse: the address TikTok collects from. In TikTok Seller Center: My Account, Account settings, Warehouse, add your pickup address.",
+          action: { label: "Open TikTok Seller Center", url: "https://seller-uk.tiktok.com/" },
+        },
+      ],
+    };
   }
 
   /**
