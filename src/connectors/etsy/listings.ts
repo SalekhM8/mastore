@@ -422,7 +422,11 @@ export async function firstShippingProfile(
   return { kind: "ok", value: parsed.data.results.find((p) => !p.is_deleted)?.shipping_profile_id ?? null };
 }
 
-async function firstReturnPolicy(cfg: EtsyConfig, token: string, shopId: string): Promise<PushResult<number | null>> {
+export async function firstReturnPolicy(
+  cfg: EtsyConfig,
+  token: string,
+  shopId: string,
+): Promise<PushResult<number | null>> {
   const res = await exchange(cfg, apiUrl(`/shops/${encodeURIComponent(shopId)}/policies/return`), {
     method: "GET",
     headers: headers(cfg, token),

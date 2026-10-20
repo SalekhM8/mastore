@@ -633,8 +633,16 @@ describe("Etsy shop readiness before publishing", () => {
         badge: "Needs delivery setup",
       },
     });
+    // Etsy, 20 Oct 2026: "There was a problem with /return/policy: cannot be null".
+    const noReturns = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json('{"count":0,"results":[]}'),
+    });
+    const nr = await noReturns.c.listingRestriction(account);
+    expect(nr.kind === "ok" && nr.value?.badge).toBe("Needs a return policy");
     const ready = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
     });
     expect(await ready.c.listingRestriction(account)).toEqual({ kind: "ok", value: null });
   });

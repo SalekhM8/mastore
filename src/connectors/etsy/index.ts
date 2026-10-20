@@ -357,21 +357,36 @@ export class EtsyConnector implements ChannelConnector {
   ): Promise<PushResult<{ message: string; action?: { label: string; url: string }; badge?: string } | null>> {
     const shopId = account.externalAccountId;
     if (!shopId) return { kind: "ok", value: null };
-    const r = await listings.firstShippingProfile(this.cfg, account.credentials.accessToken, shopId);
-    if (r.kind !== "ok") return { kind: "ok", value: null };
-    if (r.value !== null) return { kind: "ok", value: null };
-    return {
-      kind: "ok",
-      value: {
-        message:
-          "Your Etsy shop has no delivery profile, and Etsy needs one on every listing. Create one on Etsy (where you post from, how long it takes, the price), then come back and publish.",
-        action: {
-          label: "Create a delivery profile on Etsy",
-          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
+    const token = account.credentials.accessToken;
+    const delivery = await listings.firstShippingProfile(this.cfg, token, shopId);
+    if (delivery.kind === "ok" && delivery.value === null) {
+      return {
+        kind: "ok",
+        value: {
+          message:
+            "Your Etsy shop has no delivery profile, and Etsy needs one on every listing. Create one on Etsy (where you post from, how long it takes, the price), then come back and publish.",
+          action: {
+            label: "Create a delivery profile on Etsy",
+            url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
+          },
+          badge: "Needs delivery setup",
         },
-        badge: "Needs delivery setup",
-      },
-    };
+      };
+    }
+    // Etsy refuses a listing without one: "There was a problem with /return/policy: cannot be null".
+    const returns = await listings.firstReturnPolicy(this.cfg, token, shopId);
+    if (returns.kind === "ok" && returns.value === null) {
+      return {
+        kind: "ok",
+        value: {
+          message:
+            "Your Etsy shop has no return and exchange policy, and Etsy needs one before a listing can go live. On Etsy: Settings, Policy settings, Return and exchange policies, create one (for example returns and exchanges within 14 days). Then come back and publish.",
+          action: { label: "Open Etsy Shop Manager", url: "https://www.etsy.com/your/shops/me/dashboard" },
+          badge: "Needs a return policy",
+        },
+      };
+    }
+    return { kind: "ok", value: null };
   }
 
   pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
