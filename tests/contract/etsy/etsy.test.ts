@@ -460,15 +460,17 @@ describe("Etsy listing reads", () => {
     expect(u.searchParams.get("limit")).toBe("100");
   });
 
-  it("pullListingQuantities reads each listing and treats a missing one as zero", async () => {
-    const { c } = connector({
-      "GET /v3/application/listings/1706001234?": () => json(fixture("listing.json")),
-      "GET /v3/application/listings/999?": () => json("{}", 404),
+  it("pullListingQuantities reads up to 100 listings per request and treats one Etsy leaves out as zero", async () => {
+    const one = JSON.parse(fixture("listing.json"));
+    const { c, calls } = connector({
+      "GET /v3/application/listings/batch?": () => json(JSON.stringify({ count: 1, results: [one] })),
     });
     const res = await c.pullListingQuantities(account, [
       tee,
       { channelListingId: "cl-2", externalListingId: "999", externalIds: {} },
     ]);
+    expect(calls).toHaveLength(1);
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("listing_ids")).toBe("1706001234,999");
     expect(res.kind).toBe("ok");
     if (res.kind === "ok")
       expect([...res.value.entries()]).toEqual([

@@ -114,6 +114,36 @@ export async function getListing(cfg: EtsyConfig, token: string, listingId: stri
 
 const PAGE = 100;
 
+/**
+ * Up to 100 listings in one request (getListingsByListingIds). Stock is read this way every five
+ * minutes, so a shop of any size costs one request per hundred listings, not one per listing.
+ * A listing Etsy leaves out of the answer no longer exists.
+ */
+export async function getListingsBatch(
+  cfg: EtsyConfig,
+  token: string,
+  listingIds: readonly string[],
+): Promise<PushResult<ReadonlyMap<string, Snapshot>>> {
+  const out = new Map<string, Snapshot>();
+  for (let i = 0; i < listingIds.length; i += PAGE) {
+    const ids = listingIds.slice(i, i + PAGE);
+    const q = new URLSearchParams({ listing_ids: ids.join(","), includes: "Inventory" });
+    const res = await exchange(cfg, apiUrl(`/listings/batch?${q}`), { method: "GET", headers: headers(cfg, token) });
+    if (res.kind !== "ok") return res;
+    const x = res.value;
+    if (x.status < 200 || x.status >= 300) return classify(x, "listing lookup");
+    const parsed = Listings.safeParse(x.json);
+    if (!parsed.success) {
+      return { kind: "terminal", code: "etsy.listing.shape", messageForSeller: "Etsy returned unexpected listings." };
+    }
+    for (const l of parsed.data.results) {
+      const s = toSnapshot(l);
+      out.set(String(s.listingId), s);
+    }
+  }
+  return { kind: "ok", value: out };
+}
+
 /** One page of the shop's listings in every state Etsy shows a seller, newest first. */
 export async function listShopListings(
   cfg: EtsyConfig,

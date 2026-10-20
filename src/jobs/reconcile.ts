@@ -264,7 +264,7 @@ const ORDER_POLL_CRON: Record<Channel, string> = {
   storefront: "*/10 * * * *",
 };
 /** Channels read more often than their price and title need: details are read on the half hour only. */
-const DETAILS_HALF_HOURLY = new Set<Channel>(["amazon"]);
+const DETAILS_HALF_HOURLY = new Set<Channel>(["amazon", "etsy"]);
 /** Channels whose price and title edits are only seen by reading the listing. */
 const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront"]);
 /** Listings read per account per run; the rest are read on the next run. */
@@ -278,7 +278,8 @@ const LISTING_POLL_CRON: Record<Channel, string> = {
   amazon: "*/5 * * * *",
   tiktok: "*/30 * * * *",
   depop: "0 */6 * * *",
-  etsy: "13,43 * * * *",
+  // Every 5 minutes, one request per hundred listings: Etsy sends nothing when the seller edits stock.
+  etsy: "*/5 * * * *",
   onbuy: "0 */12 * * *",
   vinted: "0 */6 * * *",
   storefront: "0 */6 * * *",

@@ -341,14 +341,11 @@ export class EtsyConnector implements ChannelConnector {
     refs: readonly ListingRef[],
   ): Promise<PushResult<ReadonlyMap<string, number>>> {
     const out = new Map<string, number>();
+    const r = await listings.getListingsBatch(this.cfg, account.credentials.accessToken, refs.map(idOf));
+    if (r.kind !== "ok") return r;
     for (const ref of refs) {
-      const r = await listings.getListing(this.cfg, account.credentials.accessToken, idOf(ref));
-      if (r.kind === "terminal" && r.code === "etsy.not_found") {
-        out.set(ref.externalListingId, 0);
-        continue;
-      }
-      if (r.kind !== "ok") return r;
-      out.set(ref.externalListingId, r.value.available);
+      // Left out of Etsy's answer: the listing is gone, as a 404 on a single read would say.
+      out.set(ref.externalListingId, r.value.get(idOf(ref))?.available ?? 0);
     }
     return { kind: "ok", value: out };
   }
