@@ -10,7 +10,7 @@
       ]
     },
     {
-      "receipt_id": 3300445566, "status": "canceled", "is_paid": true,
+      "receipt_id": 3300445566, "status": "Canceled", "is_paid": true,
       "created_timestamp": 1790330000, "updated_timestamp": 1790408000,
       "transactions": [
         { "transaction_id": 4400445566, "listing_id": 1706005678, "sku": "MAS-A2102D", "quantity": 1, "price": { "amount": 4000, "divisor": 100, "currency_code": "GBP" }, "paid_timestamp": 1790330000 }

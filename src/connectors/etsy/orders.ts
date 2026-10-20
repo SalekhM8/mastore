@@ -21,7 +21,8 @@ function iso(epochSeconds: number | null | undefined, fallback: number): string 
 }
 
 export function receiptToInbound(r: ReceiptT): NormalisedInbound[] {
-  const cancelled = r.status === "canceled";
+  // Etsy writes "Canceled" (a real order, 20 Oct 2026); compare without case.
+  const cancelled = r.status.toLowerCase() === "canceled";
   if (!cancelled && !r.is_paid) return [];
   // Fully refunded after dispatch: the sale stands and a return waits for the seller's decision.
   const returned = /fully refunded/i.test(r.status) && r.is_shipped === true;
