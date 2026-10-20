@@ -1,7 +1,7 @@
 import type { CategoryOption, SellerAction } from "@/connectors/contract";
 import { getProductForListing, type ProductForListing } from "@/db/catalogue";
 import { db, json } from "@/db/client";
-import { type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
+import { isIsbn, type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
 import type { Channel, ListingDraft } from "@/domain/channels/types";
 import { describeRule, priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
@@ -15,7 +15,7 @@ import { loadFreshAccount } from "./credentials";
  */
 
 /** Saved per product, per channel account, under products.attributes.channels[accountId]. */
-const SUGGEST_VERSION = "v4";
+const SUGGEST_VERSION = "v5";
 
 export interface ChannelChoice {
   category_id?: string;
@@ -74,7 +74,38 @@ export function sharedDetails(p: ProductForListing): SharedDetails {
     ...(s("material") ? { material: s("material") as string } : {}),
     ...(p.barcode ? { barcode: p.barcode } : {}),
     ...(p.condition ? { condition: p.condition } : {}),
+    ...(book(p).author ? { author: book(p).author as string } : {}),
+    ...(book(p).language ? { language: book(p).language as string } : {}),
   };
+}
+
+/** The book record behind the product's ISBN, once looked up (products.attributes.book). */
+function book(p: ProductForListing): { author?: string; language?: string; title?: string } {
+  const b = (p.attributes as Record<string, unknown>).book;
+  return b && typeof b === "object" ? (b as { author?: string; language?: string }) : {};
+}
+
+/**
+ * A book's author and language come from its ISBN, looked up once through a connected shop that
+ * can (Amazon's catalogue) and kept on the product, so no marketplace asks the seller for them.
+ */
+async function learnBook(p: ProductForListing, accounts: readonly AccountRow[]): Promise<ProductForListing> {
+  const a = p.attributes as Record<string, unknown>;
+  if (!isIsbn(p.barcode ?? undefined) || a.book) return p;
+  for (const acct of accounts) {
+    const connector = getConnector(acct.channel);
+    if (!connector?.lookupBook) continue;
+    const loaded = await loadFreshAccount(acct.channel, acct.id);
+    if (!loaded.ok) continue;
+    const r = await connector.lookupBook(loaded.context, p.barcode as string);
+    if (r.kind !== "ok") continue;
+    // Remembered even when not found, so the lookup is not repeated on every page view.
+    const found = { ...(r.value ?? {}), looked_up_at: new Date().toISOString() };
+    const sql = db();
+    await sql`update public.products set attributes = attributes || ${json(sql, { book: found })} where id = ${p.id}`;
+    return { ...p, attributes: { ...a, book: found } };
+  }
+  return p;
 }
 
 function choices(p: ProductForListing): Record<string, ChannelChoice> {
@@ -209,13 +240,14 @@ export async function planProduct(
   workspaceId: string,
   productId: string,
 ): Promise<{ product: ProductForListing; plans: ChannelPlan[] } | null> {
-  const product = await getProductForListing(workspaceId, productId);
-  if (!product) return null;
+  const found = await getProductForListing(workspaceId, productId);
+  if (!found) return null;
   const sql = db();
   const accounts = await sql<AccountRow[]>`
     select id, channel, display_name, account_settings from public.channel_accounts
     where workspace_id = ${workspaceId} and deleted_at is null and status in ('healthy','degraded')
     order by created_at`;
+  const product = await learnBook(found, accounts);
   const listings = await sql<
     {
       channel_account_id: string;

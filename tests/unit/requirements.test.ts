@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchValue, resolveAll, resolveRequirement } from "@/domain/catalogue/requirements";
+import { isIsbn, matchValue, resolveAll, resolveRequirement } from "@/domain/catalogue/requirements";
 
 const mug = { title: "V&A William Morris Wild Tulip Fine Bone China Mugs, Set of 2", colour: "White", brand: "V&A" };
 
@@ -52,5 +52,36 @@ describe("filling marketplace requirements from one product", () => {
     );
     expect(r.values).toEqual({ Type: "Mug", Colour: "White" });
     expect(r.missing.map((m) => m.name)).toEqual(["Pattern"]);
+  });
+
+  it("a book's author, title and language fill eBay's book details without asking (20 Oct 2026)", () => {
+    const book = {
+      title: "Allah and Me-Autumn Edition",
+      barcode: "9781036979959",
+      author: "Sumiyyah Farooq",
+      language: "English",
+    };
+    const r = resolveAll(
+      [
+        { name: "Author", required: true },
+        { name: "Book Title", required: true },
+        { name: "Language", required: true, values: ["English", "Arabic"] },
+      ],
+      book,
+    );
+    expect(r.values).toEqual({
+      Author: "Sumiyyah Farooq",
+      "Book Title": "Allah and Me-Autumn Edition",
+      Language: "English",
+    });
+    expect(r.missing).toEqual([]);
+  });
+
+  it("knows an ISBN", () => {
+    expect(isIsbn("9781036979959")).toBe(true);
+    expect(isIsbn("978-1-0369-7995-9")).toBe(true);
+    expect(isIsbn("0141036141")).toBe(true);
+    expect(isIsbn("5012345678900")).toBe(false);
+    expect(isIsbn(undefined)).toBe(false);
   });
 });

@@ -338,6 +338,10 @@ export class AmazonConnector implements ChannelConnector {
     return subscribeSeller(this.cfg, account.credentials.accessToken, this.cfg.notificationDestinationId);
   }
 
+  lookupBook(account: AccountContext, isbn: string) {
+    return catalog.lookupBook(this.cfg, account.credentials.accessToken, isbn);
+  }
+
   async listingRestriction(
     account: AccountContext,
     item: { categoryId: string; condition?: string },

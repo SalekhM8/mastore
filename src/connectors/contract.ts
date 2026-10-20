@@ -153,6 +153,11 @@ export interface ChannelConnector {
    * fixes it in one go rather than meeting one refusal per publish.
    */
   shopReadiness?(account: AccountContext): Promise<PushResult<readonly ReadinessItem[]>>;
+  /** The book record behind an ISBN (title, author, language), so no marketplace asks the seller for them. */
+  lookupBook?(
+    account: AccountContext,
+    isbn: string,
+  ): Promise<PushResult<{ title?: string; author?: string; language?: string } | null>>;
   /** Channel questions that do not depend on the category (Etsy: who made it, when). */
   listingQuestions?(account: AccountContext): readonly Requirement[];
   /** One live listing by its marketplace id, to import a listing the channel just announced. */

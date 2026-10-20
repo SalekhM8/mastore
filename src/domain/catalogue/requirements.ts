@@ -17,10 +17,19 @@ export interface SharedDetails {
   readonly material?: string;
   readonly barcode?: string;
   readonly condition?: string;
+  /** Books: known from the ISBN (the catalogue record), never typed by the seller. */
+  readonly author?: string;
+  readonly language?: string;
 }
 
 export const SHARED_DETAIL_KEYS = ["brand", "colour", "size", "material"] as const;
-export type SharedDetailKey = (typeof SHARED_DETAIL_KEYS)[number];
+export type SharedDetailKey = (typeof SHARED_DETAIL_KEYS)[number] | "author" | "language" | "title";
+
+/** ISBN-13 (978/979) or ISBN-10: the product is a book. */
+export function isIsbn(barcode: string | undefined): boolean {
+  const b = (barcode ?? "").replace(/[\s-]/g, "");
+  return /^97[89]\d{10}$/.test(b) || /^\d{9}[\dXx]$/.test(b);
+}
 
 export interface Requirement {
   /** The marketplace's own name for the field, e.g. eBay "Colour", Etsy "who_made". */
@@ -57,6 +66,10 @@ const NAME_TO_SHARED: Record<string, SharedDetailKey | "barcode"> = {
   upc: "barcode",
   isbn: "barcode",
   gtin: "barcode",
+  author: "author",
+  "author name": "author",
+  language: "language",
+  "book title": "title",
 };
 
 /**

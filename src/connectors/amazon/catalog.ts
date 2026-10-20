@@ -108,3 +108,59 @@ export async function searchCatalog(
     }),
   };
 }
+
+export interface BookFacts {
+  readonly title?: string;
+  readonly author?: string;
+  readonly language?: string;
+}
+
+/** "Farooq, Sumiyyah" as written on the cover: "Sumiyyah Farooq". */
+function displayName(catalogued: string): string {
+  const [last, first] = catalogued.split(",").map((s) => s.trim());
+  return first && last ? `${first} ${last}` : catalogued.trim();
+}
+
+/**
+ * What the book record behind an ISBN says (Amazon's catalogue, from the UK ISBN registry): title,
+ * author and language. So a seller never types them for marketplaces that ask (eBay's Author,
+ * Book Title, Language). Shapes as Amazon returned them for a real ISBN on 21 Oct 2026.
+ */
+export async function lookupBook(
+  cfg: AmazonConfig,
+  token: string,
+  isbn: string,
+): Promise<PushResult<BookFacts | null>> {
+  const q = new URLSearchParams({
+    identifiers: isbn.replace(/[\s-]/g, ""),
+    identifiersType: "ISBN",
+    marketplaceIds: UK_MARKETPLACE_ID,
+    includedData: "summaries,attributes",
+  });
+  const res = await exchange(cfg, apiUrl(cfg, `/catalog/2022-04-01/items?${q}`), {
+    method: "GET",
+    headers: apiHeaders(token),
+  });
+  if (res.kind !== "ok") return res;
+  if (res.value.status < 200 || res.value.status >= 300) return classify(res.value, "book lookup");
+  const item = (
+    res.value.json as {
+      items?: {
+        summaries?: { itemName?: string; contributors?: { role?: { value?: string }; value?: string }[] }[];
+        attributes?: { language?: { type?: string; value?: string }[] };
+      }[];
+    }
+  ).items?.[0];
+  if (!item) return { kind: "ok", value: null };
+  const summary = item.summaries?.[0];
+  const author = summary?.contributors?.find((c) => c.role?.value === "author")?.value;
+  const lang = (item.attributes?.language ?? []).find((l) => l.type === "published") ?? item.attributes?.language?.[0];
+  return {
+    kind: "ok",
+    value: {
+      ...(summary?.itemName ? { title: summary.itemName } : {}),
+      ...(author ? { author: displayName(author) } : {}),
+      ...(lang?.value ? { language: lang.value.charAt(0).toUpperCase() + lang.value.slice(1) } : {}),
+    },
+  };
+}

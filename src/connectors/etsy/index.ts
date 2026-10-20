@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Requirement, SharedDetails } from "@/domain/catalogue/requirements";
+import { isIsbn, type Requirement, type SharedDetails } from "@/domain/catalogue/requirements";
 import type {
   ChannelCapabilities,
   CredentialBundle,
@@ -97,8 +97,20 @@ const DISPATCH = [
 export class EtsyConnector implements ChannelConnector {
   readonly channel = "etsy" as const;
 
-  suggestCategories(_account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
-    return taxonomy.match(this.cfg, [product.title, product.material].filter(Boolean).join(" "));
+  async suggestCategories(_account: AccountContext, product: SharedDetails): Promise<PushResult<CategoryOption[]>> {
+    // An ISBN says it is a book even when the title does not ("Allah and Me-Autumn Edition" found no
+    // category on 20 Oct 2026); a children's book says so in its description.
+    const isBook = isIsbn(product.barcode);
+    const forChildren = /\b(child|children|kids?|aged|ages \d|toddlers?|baby|babies|nursery)\b/i.test(
+      `${product.title} ${product.description ?? ""}`,
+    );
+    const bookWords = isBook ? (forChildren ? "children's books" : "books") : "";
+    const r = await taxonomy.match(this.cfg, [product.title, product.material, bookWords].filter(Boolean).join(" "));
+    // "Books" alone narrows it to Etsy's book shelves but not which one (humour, poetry, history...):
+    // offered, never picked for the seller.
+    if (r.kind === "ok" && isBook && !forChildren)
+      return { kind: "ok", value: r.value.map((c) => ({ ...c, confident: false })) };
+    return r;
   }
 
   searchCategories(_account: AccountContext, query: string): Promise<PushResult<CategoryOption[]>> {

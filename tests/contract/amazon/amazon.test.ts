@@ -737,6 +737,41 @@ describe("Amazon orders", () => {
   });
 });
 
+describe("Amazon book lookup", () => {
+  it("reads title, author (as on the cover) and published language for an ISBN", async () => {
+    // Shape Amazon returned for ISBN 9781036979959 on 21 Oct 2026.
+    const item = {
+      items: [
+        {
+          asin: "1036979954",
+          summaries: [
+            {
+              marketplaceId: MP,
+              itemName: "Allah & Me - Autumn Edition",
+              contributors: [{ role: { displayName: "Author", value: "author" }, value: "Farooq, Sumiyyah" }],
+            },
+          ],
+          attributes: {
+            language: [
+              { type: "published", value: "english", marketplace_id: MP },
+              { type: "original", value: "english", marketplace_id: MP },
+            ],
+          },
+        },
+      ],
+    };
+    const { c, calls } = connector({ "GET /catalog/2022-04-01/items": () => json(JSON.stringify(item)) });
+    expect(await c.lookupBook(account, "978-1-0369-7995-9")).toEqual({
+      kind: "ok",
+      value: { title: "Allah & Me - Autumn Edition", author: "Sumiyyah Farooq", language: "English" },
+    });
+    const q = new URL(calls[0]?.url ?? "").searchParams;
+    expect([q.get("identifiers"), q.get("identifiersType")]).toEqual(["9781036979959", "ISBN"]);
+    const none = connector({ "GET /catalog/2022-04-01/items": () => json('{"items":[]}') });
+    expect(await none.c.lookupBook(account, "9780000000000")).toEqual({ kind: "ok", value: null });
+  });
+});
+
 describe("Amazon notification subscription", () => {
   it("subscribes the seller to ORDER_CHANGE with the order filter Amazon requires; already subscribed is fine", async () => {
     const { c, calls } = connector(
