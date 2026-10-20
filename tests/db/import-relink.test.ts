@@ -95,4 +95,14 @@ describe("import into a shop Mastore already publishes to", () => {
       await sql`select 1 from public.channel_listings where channel_account_id = ${account} and external_listing_id = 'LAMP-1'`;
     expect(lamp).toHaveLength(1);
   });
+  it("a listing still in the marketplace's review shows as waiting from the first import", async () => {
+    const row = await getChannelAccount(account);
+    if (!row) throw new Error("no account");
+    await importPage(row, [{ ...remote("PEND-1", "PEND-1", "Test Mug"), review: { state: "processing" } }]);
+    const [l] = await sql<{ status: string; review: { state: string } | null }[]>`
+      select status, channel_payload->'review' as review from public.channel_listings
+      where channel_account_id = ${account} and external_listing_id = 'PEND-1'`;
+    expect(l?.status).toBe("active");
+    expect(l?.review?.state).toBe("processing");
+  });
 });

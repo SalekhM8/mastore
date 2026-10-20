@@ -41,13 +41,19 @@ export function MarketplaceProblem({
   );
 }
 
+/** How long each marketplace's own check usually takes, as each one states it. */
+const TYPICAL_WAIT: Record<string, string> = {
+  Amazon: "usually within 15 minutes",
+  "TikTok Shop": "usually within a few hours, sometimes up to a day",
+};
+
 export function MarketplaceWaiting({ label }: { label: string }) {
   return (
     <p className="flex items-start gap-2.5 t-small text-ink-2">
       <IconSync size={18} className="mt-0.5 flex-none text-orange-600" />
       <span>
-        {label} checks every new listing and change before buyers see it, usually within 15 minutes. This page updates
-        by itself.
+        {label} checks every new listing before buyers see it, {TYPICAL_WAIT[label] ?? "usually within a few hours"}.
+        Mastore checks every 2 minutes and this page updates by itself.
       </span>
     </p>
   );

@@ -49,7 +49,7 @@ export interface ChannelPlan {
     error?: string;
     ownPriceMinor?: number;
     /** The marketplace is still processing the new listing, or reported a problem with it. */
-    review?: { state: "processing" | "problem"; message?: string; action?: SellerAction };
+    review?: { state: "processing" | "problem"; message?: string; badge?: string; action?: SellerAction };
   } | null;
   readonly ready: boolean;
   /** This channel cannot be planned yet (connector or account problem). */
@@ -216,7 +216,7 @@ export async function planProduct(
       own_fields: string[] | null;
       price_minor: string | null;
       channel_payload: {
-        review?: { state?: "processing" | "problem" | "live"; message?: string; action?: SellerAction };
+        review?: { state?: "processing" | "problem" | "live"; message?: string; badge?: string; action?: SellerAction };
       } | null;
     }[]
   >`
@@ -242,6 +242,7 @@ export async function planProduct(
                     review: {
                       state: l.channel_payload.review.state,
                       ...(l.channel_payload.review.message ? { message: l.channel_payload.review.message } : {}),
+                      ...(l.channel_payload.review.badge ? { badge: l.channel_payload.review.badge } : {}),
                       ...(l.channel_payload.review.action ? { action: l.channel_payload.review.action } : {}),
                     },
                   }

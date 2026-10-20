@@ -71,6 +71,8 @@ export interface WebhookVerification {
 export interface ListingReview {
   readonly state: "processing" | "live" | "problem";
   readonly message?: string;
+  /** The status pill's words when "Hidden from buyers" is not the right ones (TikTok: "Rejected by TikTok"). */
+  readonly badge?: string;
   /** Where the seller fixes the problem, when it is fixed on the marketplace (Amazon brand approval). */
   readonly action?: SellerAction;
 }

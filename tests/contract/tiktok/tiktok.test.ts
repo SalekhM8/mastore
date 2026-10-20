@@ -335,6 +335,7 @@ describe("TikTok Shop listing creation and edits", () => {
       value: {
         externalListingId: PRODUCT,
         externalIds: { productId: PRODUCT, skuId: SKU, warehouseId: WH, sellerSku: "MAS-TEE-001" },
+        processing: true,
       },
     });
     const upload = calls.find((r) => r.url.includes("/images/upload")) as Recorded;
@@ -433,7 +434,13 @@ describe("TikTok Shop listing reads", () => {
     });
     expect(await c.snapshotListing(account, tee)).toEqual({
       kind: "ok",
-      value: { available: 4, priceMinor: 1250, title: "Mastore Test Tee, Medium, Navy", status: "active" },
+      value: {
+        available: 4,
+        priceMinor: 1250,
+        title: "Mastore Test Tee, Medium, Navy",
+        status: "active",
+        review: { state: "live" },
+      },
     });
     const off = JSON.parse(fixture("product_detail.json"));
     off.data.status = "PLATFORM_DEACTIVATED";
@@ -445,6 +452,35 @@ describe("TikTok Shop listing reads", () => {
     }
   });
 
+  it("TikTok's product review: in review is waiting; turned down carries TikTok's reasons and suggestions", async () => {
+    const pending = JSON.parse(fixture("product_detail.json"));
+    pending.data.status = "PENDING";
+    const p = connector({ [`GET /product/202309/products/${PRODUCT}`]: () => json(JSON.stringify(pending)) });
+    const pr = await p.c.snapshotListing(account, tee);
+    expect(pr.kind === "ok" && pr.value.review).toEqual({ state: "processing" });
+    if (pr.kind === "ok") expect(pr.value.available).toBe(4);
+
+    const failed = JSON.parse(fixture("product_detail.json"));
+    failed.data.status = "FAILED";
+    failed.data.audit_failed_reasons = [
+      {
+        position: "product",
+        reasons: ["The main image does not show the product clearly"],
+        suggestions: ["Use a clear photo of the product on a plain background"],
+      },
+    ];
+    const f = connector({ [`GET /product/202309/products/${PRODUCT}`]: () => json(JSON.stringify(failed)) });
+    const fr = await f.c.snapshotListing(account, tee);
+    expect(fr.kind).toBe("ok");
+    if (fr.kind !== "ok") return;
+    expect(fr.value.status).toBe("active");
+    expect(fr.value.review?.state).toBe("problem");
+    expect(fr.value.review?.badge).toBe("Rejected by TikTok");
+    expect(fr.value.review?.message).toBe(
+      "TikTok turned this listing down, so buyers cannot see it. The main image does not show the product clearly. TikTok suggests: Use a clear photo of the product on a plain background. Change it in Mastore and save: TikTok checks it again, and this page updates by itself.",
+    );
+  });
+
   it("a product still in TikTok's review imports with its stock", async () => {
     const search = JSON.parse(fixture("product_search.json"));
     search.data.products = [{ ...search.data.products[0], status: "PENDING" }];
@@ -452,7 +488,10 @@ describe("TikTok Shop listing reads", () => {
     const { c } = connector({ "POST /product/202309/products/search": () => json(JSON.stringify(search)) });
     const res = await c.listRemoteListings(account);
     expect(res.kind).toBe("ok");
-    if (res.kind === "ok") expect(res.value.items.map((x) => [x.status, x.quantity])).toEqual([["active", 4]]);
+    if (res.kind === "ok") {
+      expect(res.value.items.map((x) => [x.status, x.quantity])).toEqual([["active", 4]]);
+      expect(res.value.items[0]?.review).toEqual({ state: "processing" });
+    }
   });
 
   it("listRemoteListings pages products/search and maps SKU, warehouse, price and quantity", async () => {

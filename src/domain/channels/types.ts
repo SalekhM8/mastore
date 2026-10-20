@@ -58,6 +58,8 @@ export interface RemoteListing {
   readonly price: Money;
   readonly status: "active" | "ended" | "draft";
   readonly photoUrls: readonly string[];
+  /** The marketplace is still checking this listing, or turned it down (TikTok's product review). */
+  readonly review?: { readonly state: "processing" | "problem"; readonly message?: string; readonly badge?: string };
   readonly raw?: unknown;
 }
 

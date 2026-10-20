@@ -54,6 +54,11 @@ export async function upsertImportedListing(input: {
   const r = input.remote;
   const model = typeof r.externalIds.listingModel === "string" ? r.externalIds.listingModel : null;
   const status = r.status === "active" ? "active" : r.status === "ended" ? "ended" : "draft";
+  // The marketplace's own review travels with the listing, so the product shows it from the first import.
+  const payload = {
+    ...((r.raw ?? {}) as Record<string, unknown>),
+    ...(r.review ? { review: { ...r.review, checked_at: new Date().toISOString() } } : {}),
+  };
   // One listing per SKU per account. A row Mastore made for this SKU under another id (a publish that
   // was retried, a product the marketplace recreated) takes the marketplace's current id, unless that
   // row is still live elsewhere on the account: then this is a second listing of the same SKU, left out.
@@ -77,7 +82,7 @@ export async function upsertImportedListing(input: {
     values
       (${input.workspaceId}, ${input.channelAccountId}, ${input.skuId}, ${r.externalListingId}, ${json(sql, r.externalIds)},
        ${model === "inventory" || model === "trading" ? model : null}, ${status}, false,
-       ${r.price.amountMinor}, ${Math.max(r.quantity, 0)}, ${r.quantity}, now(), ${r.title.slice(0, 300)}, ${json(sql, r.raw ?? {})})
+       ${r.price.amountMinor}, ${Math.max(r.quantity, 0)}, ${r.quantity}, now(), ${r.title.slice(0, 300)}, ${json(sql, payload)})
     on conflict (channel_account_id, external_listing_id) do update set
       sku_id = coalesce(public.channel_listings.sku_id, excluded.sku_id),
       external_ids = excluded.external_ids,

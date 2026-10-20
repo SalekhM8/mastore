@@ -16,6 +16,7 @@ import type {
   CategoryOption,
   ChannelConnector,
   ListingRef,
+  ListingSnapshotValue,
   RawWebhookRequest,
   WebhookVerification,
 } from "../contract";
@@ -358,6 +359,8 @@ export class TikTokConnector implements ChannelConnector {
           warehouseId: warehouse.value,
           sellerSku: d.sku,
         },
+        // TikTok reviews every new product before buyers see it; the review check reads back its decision.
+        processing: true,
       },
     };
   }
@@ -392,10 +395,7 @@ export class TikTokConnector implements ChannelConnector {
     });
   }
 
-  async snapshotListing(
-    account: AccountContext,
-    listing: ListingRef,
-  ): Promise<PushResult<{ available: number; priceMinor: number; title: string; status: "active" | "ended" }>> {
+  async snapshotListing(account: AccountContext, listing: ListingRef): Promise<PushResult<ListingSnapshotValue>> {
     const shop = shopOf(account);
     if (!shop) return NO_SHOP as PushResult<never>;
     const r = await products.getProduct(this.cfg, shop, targetOf(listing).productId);
@@ -411,6 +411,7 @@ export class TikTokConnector implements ChannelConnector {
         priceMinor: r.value.priceMinor,
         title: r.value.title,
         status: ended ? "ended" : "active",
+        ...(ended ? {} : { review: products.reviewOf(r.value) }),
       },
     };
   }

@@ -32,6 +32,8 @@ Responses are `{code, message, request_id, data}`. `code !== 0` is a failure reg
 
 A product needs a leaf category id (`tiktok_category_id` on the product), and every submission goes through TikTok's audit: a 200 means accepted for review. `PRODUCT_STATUS_CHANGE` webhooks and the six-hourly reconcile read back the result.
 
+Review states: `PENDING` shows as "Waiting for TikTok Shop" and `FAILED` as "Rejected by TikTok" with `audit_failed_reasons` (reasons and suggestions) in the seller's words. A new publish starts as processing and the two-minute review check reads the decision back; a listing imported while in review carries its state from the first import. Stock on `PENDING` and `FAILED` products is the seller's inventory, since TikTok still holds it.
+
 ## Orders
 
 `POST /order/202309/orders/search?page_size=100&sort_field=update_time&sort_order=ASC&page_token=…` with body `{update_time_ge}`. TikTok commits stock when an order is placed, so every status except `CANCELLED` is a sale, including `UNPAID`; `CANCELLED`, or a line whose `display_status` is `CANCELLED`, is a cancellation. A line item is one unit, keyed by its own id. Unit price is `sale_price` in pence. `GET /order/202309/orders?ids=…` fetches one order for the webhook path. The order payload carries a recipient address and buyer email; the schema never reads them.

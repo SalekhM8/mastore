@@ -30,7 +30,12 @@ export interface PlanView {
     status: string;
     externalId: string;
     error?: string;
-    review?: { state: "processing" | "problem"; message?: string; action?: { label: string; url: string } };
+    review?: {
+      state: "processing" | "problem";
+      message?: string;
+      badge?: string;
+      action?: { label: string; url: string };
+    };
   } | null;
   ready: boolean;
   unavailable?: string;
@@ -45,7 +50,7 @@ function StatusPill({ p }: { p: PlanView }) {
   if (l?.status === "active" && l.review?.state === "processing")
     return <Badge tone="orange">Waiting for {p.label}</Badge>;
   if (l?.status === "active" && l.review?.state === "problem")
-    return <Badge tone="warn">{l.review.action ? "Needs approval" : "Hidden from buyers"}</Badge>;
+    return <Badge tone="warn">{l.review.badge ?? (l.review.action ? "Needs approval" : "Hidden from buyers")}</Badge>;
   if (l?.status === "active" && !l.externalId.startsWith("pending:")) return <Badge tone="ok">Live</Badge>;
   if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
   if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;

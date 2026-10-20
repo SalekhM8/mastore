@@ -85,7 +85,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       price_minor: number | string | null;
       title_snapshot: string | null;
       channel_payload?: {
-        review?: { state?: string; message?: string; action?: { label: string; url: string } };
+        review?: { state?: string; message?: string; badge?: string; action?: { label: string; url: string } };
       } | null;
       own_fields: string[] | null;
       channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
@@ -215,7 +215,8 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                             </Badge>
                           ) : l.status === "active" && l.channel_payload?.review?.state === "problem" ? (
                             <Badge tone="warn">
-                              {l.channel_payload.review.action ? "Needs approval" : "Hidden from buyers"}
+                              {l.channel_payload.review.badge ??
+                                (l.channel_payload.review.action ? "Needs approval" : "Hidden from buyers")}
                             </Badge>
                           ) : (
                             <Badge tone={l.status === "active" ? "ok" : l.status === "error" ? "bad" : "neutral"}>

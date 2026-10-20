@@ -24,6 +24,36 @@ export interface Snapshot {
   readonly available: number;
   readonly priceMinor: number;
   readonly photoUrls: readonly string[];
+  /** Why TikTok's product review turned it down, and what TikTok suggests. Only on a product read. */
+  readonly rejection?: { readonly reasons: readonly string[]; readonly suggestions: readonly string[] };
+}
+
+const REJECTED_BADGE = "Rejected by TikTok";
+
+/**
+ * TikTok's product review in Mastore's words. Every new product and every edit is reviewed; PENDING
+ * means in review, FAILED means turned down, with TikTok's reasons when the product was read in full.
+ */
+export function reviewOf(s: Pick<Snapshot, "status" | "rejection">): {
+  state: "processing" | "live" | "problem";
+  message?: string;
+  badge?: string;
+} {
+  if (s.status === "PENDING") return { state: "processing" };
+  if (s.status !== "FAILED") return { state: "live" };
+  const sentence = (t: string) => {
+    const x = t.trim();
+    return /[.!?]$/.test(x) ? x : `${x}.`;
+  };
+  const reasons = [...new Set(s.rejection?.reasons ?? [])].map(sentence);
+  const suggestions = [...new Set(s.rejection?.suggestions ?? [])].map(sentence);
+  const why = reasons.length > 0 ? ` ${reasons.join(" ")}` : "";
+  const fix = suggestions.length > 0 ? ` TikTok suggests: ${suggestions.join(" ")}` : "";
+  return {
+    state: "problem",
+    badge: REJECTED_BADGE,
+    message: `TikTok turned this listing down, so buyers cannot see it.${why}${fix} Change it in Mastore and save: TikTok checks it again, and this page updates by itself.`,
+  };
 }
 
 function toMinor(s: string | undefined): number {
@@ -36,10 +66,13 @@ function toSnapshot(
 ): Snapshot {
   const sku = p.skus[0];
   const inv = sku?.inventory ?? [];
-  // A product in TikTok's review (PENDING) still holds the seller's stock; only switched-off products have none to sell.
-  const available =
-    p.status === "ACTIVATE" || p.status === "PENDING" ? inv.reduce((sum, i) => sum + (i.quantity ?? 0), 0) : 0;
+  // A product in TikTok's review, or turned down by it, still holds the seller's stock; only switched-off
+  // products have none to sell.
+  const available = ["ACTIVATE", "PENDING", "FAILED"].includes(p.status ?? "")
+    ? inv.reduce((sum, i) => sum + (i.quantity ?? 0), 0)
+    : 0;
   const images = "main_images" in p ? p.main_images.flatMap((i) => i.urls.slice(0, 1)) : [];
+  const failed = "audit_failed_reasons" in p ? p.audit_failed_reasons : [];
   return {
     productId: p.id,
     title: p.title ?? "",
@@ -50,6 +83,14 @@ function toSnapshot(
     available,
     priceMinor: toMinor(sku?.price?.sale_price ?? sku?.price?.tax_exclusive_price),
     photoUrls: images,
+    ...(failed.length > 0
+      ? {
+          rejection: {
+            reasons: failed.flatMap((f) => f.reasons),
+            suggestions: failed.flatMap((f) => f.suggestions),
+          },
+        }
+      : {}),
   };
 }
 
@@ -66,8 +107,11 @@ export function snapshotToRemote(s: Snapshot): RemoteListing {
     ...(s.sellerSku ? { sku: s.sellerSku } : {}),
     quantity: s.available,
     price: { amountMinor: s.priceMinor, currency: "GBP" },
+    ...(s.status === "PENDING" || s.status === "FAILED"
+      ? { review: reviewOf(s) as { state: "processing" | "problem"; message?: string; badge?: string } }
+      : {}),
     status:
-      s.status === "ACTIVATE" || s.status === "PENDING"
+      s.status === "ACTIVATE" || s.status === "PENDING" || s.status === "FAILED"
         ? "active"
         : s.status === "DRAFT"
           ? "draft"
