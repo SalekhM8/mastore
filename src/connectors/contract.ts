@@ -71,6 +71,14 @@ export interface WebhookVerification {
 export interface ListingReview {
   readonly state: "processing" | "live" | "problem";
   readonly message?: string;
+  /** Where the seller fixes the problem, when it is fixed on the marketplace (Amazon brand approval). */
+  readonly action?: SellerAction;
+}
+
+/** A link to the one place a seller resolves something only the marketplace can resolve. */
+export interface SellerAction {
+  readonly label: string;
+  readonly url: string;
 }
 
 export interface ListingSnapshotValue {
@@ -118,6 +126,14 @@ export interface ChannelConnector {
   searchCategories?(account: AccountContext, query: string): Promise<PushResult<readonly CategoryOption[]>>;
   /** What a category requires beyond the shared product fields (eBay item specifics and the like). */
   categoryRequirements?(account: AccountContext, categoryId: string): Promise<PushResult<readonly Requirement[]>>;
+  /**
+   * Whether this seller may list this item at all (Amazon gates brands and categories per account).
+   * Null means nothing stops it. Asked before publishing, so the seller never publishes into a wall.
+   */
+  listingRestriction?(
+    account: AccountContext,
+    item: { categoryId: string; condition?: string },
+  ): Promise<PushResult<{ message: string; action?: SellerAction } | null>>;
   /** Channel questions that do not depend on the category (Etsy: who made it, when). */
   listingQuestions?(account: AccountContext): readonly Requirement[];
   /** One live listing by its marketplace id, to import a listing the channel just announced. */

@@ -1,4 +1,4 @@
-import type { CategoryOption } from "@/connectors/contract";
+import type { CategoryOption, SellerAction } from "@/connectors/contract";
 import { getProductForListing, type ProductForListing } from "@/db/catalogue";
 import { db, json } from "@/db/client";
 import { type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
@@ -41,13 +41,15 @@ export interface ChannelPlan {
   readonly missing: readonly Requirement[];
   /** Things the seller must fix on the product itself (photo, price), in plain words. */
   readonly problems: readonly string[];
+  /** Something only the marketplace can clear (Amazon brand approval), with where to clear it. */
+  readonly blocker?: { message: string; action?: SellerAction };
   readonly listing: {
     status: string;
     externalId: string;
     error?: string;
     ownPriceMinor?: number;
     /** The marketplace is still processing the new listing, or reported a problem with it. */
-    review?: { state: "processing" | "problem"; message?: string };
+    review?: { state: "processing" | "problem"; message?: string; action?: SellerAction };
   } | null;
   readonly ready: boolean;
   /** This channel cannot be planned yet (connector or account problem). */
@@ -170,8 +172,19 @@ async function planOne(
   if (p.on_hand <= 0) problems.push("Add stock first.");
   if (!category) problems.push(a.channel === "amazon" ? "Pick the matching Amazon product." : "Pick a category.");
 
+  // Asked only before the first publish: a gated item would be accepted, then hidden from buyers.
+  let blocker: ChannelPlan["blocker"];
+  if (category && connector.listingRestriction && (!listing || listing.status === "error")) {
+    const r = await connector.listingRestriction(loaded.context, {
+      categoryId: category.id,
+      ...(p.condition ? { condition: p.condition } : {}),
+    });
+    if (r.kind === "ok" && r.value) blocker = r.value;
+  }
+
   return {
     ...base,
+    ...(blocker ? { blocker } : {}),
     category,
     suggestions,
     canSearch: Boolean(connector.searchCategories),
@@ -179,7 +192,7 @@ async function planOne(
     values: resolved.values,
     missing: resolved.missing,
     problems,
-    ready: problems.length === 0 && resolved.missing.length === 0,
+    ready: problems.length === 0 && resolved.missing.length === 0 && !blocker,
   };
 }
 
@@ -202,7 +215,9 @@ export async function planProduct(
       last_error: { message?: string; messageForSeller?: string } | null;
       own_fields: string[] | null;
       price_minor: string | null;
-      channel_payload: { review?: { state?: string; message?: string } } | null;
+      channel_payload: {
+        review?: { state?: "processing" | "problem" | "live"; message?: string; action?: SellerAction };
+      } | null;
     }[]
   >`
     select channel_account_id, status, external_listing_id, last_error, own_fields, price_minor, channel_payload
@@ -221,6 +236,15 @@ export async function planProduct(
               externalId: l.external_listing_id,
               ...((l.last_error?.messageForSeller ?? l.last_error?.message)
                 ? { error: (l.last_error?.messageForSeller ?? l.last_error?.message) as string }
+                : {}),
+              ...(l.channel_payload?.review?.state === "processing" || l.channel_payload?.review?.state === "problem"
+                ? {
+                    review: {
+                      state: l.channel_payload.review.state,
+                      ...(l.channel_payload.review.message ? { message: l.channel_payload.review.message } : {}),
+                      ...(l.channel_payload.review.action ? { action: l.channel_payload.review.action } : {}),
+                    },
+                  }
                 : {}),
               ...(l.own_fields?.includes("price") && l.price_minor !== null
                 ? { ownPriceMinor: Number(l.price_minor) }

@@ -382,7 +382,12 @@ export async function setListingOwn(formData: FormData): Promise<void> {
   }
   revalidatePath(back);
   redirect(
-    `${back}?notice=${encodeURIComponent(`Updating ${label} only. Your other marketplaces are unchanged.`)}#listed-on`,
+    `${back}?notice=${encodeURIComponent(
+      `${label} only: ${[
+        ...(values.priceMinor !== undefined ? [`price set to £${(values.priceMinor / 100).toFixed(2)}`] : []),
+        ...(values.title ? ["title changed"] : []),
+      ].join(", ")}. Your product and other marketplaces are unchanged.`,
+    )}#listed-on`,
   );
 }
 

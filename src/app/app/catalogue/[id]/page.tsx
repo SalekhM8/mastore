@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { after } from "next/server";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { MarketplaceProblem, MarketplaceWaiting } from "@/components/app/MarketplaceStatus";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
 import { SellEverywhere } from "@/components/app/SellEverywhere";
 import { Badge, Button, ButtonLink, Card, ChannelChip, channelName, Notice, PageHeader, Stat } from "@/components/ui";
@@ -83,7 +84,9 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       channel_account_id: string;
       price_minor: number | string | null;
       title_snapshot: string | null;
-      channel_payload?: { review?: { state?: string; message?: string } } | null;
+      channel_payload?: {
+        review?: { state?: string; message?: string; action?: { label: string; url: string } };
+      } | null;
       own_fields: string[] | null;
       channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
     }>;
@@ -211,7 +214,9 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                               {l.channel_accounts ? channelName(l.channel_accounts.channel) : "the marketplace"}
                             </Badge>
                           ) : l.status === "active" && l.channel_payload?.review?.state === "problem" ? (
-                            <Badge tone="bad">Needs something</Badge>
+                            <Badge tone="warn">
+                              {l.channel_payload.review.action ? "Needs approval" : "Hidden from buyers"}
+                            </Badge>
                           ) : (
                             <Badge tone={l.status === "active" ? "ok" : l.status === "error" ? "bad" : "neutral"}>
                               {LISTING_LABEL[l.status] ?? l.status}
@@ -221,14 +226,34 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                         <div className="mt-2 t-small text-ink-2">
                           {name} · <span className="tnum">{pounds(l.price_minor)}</span>
                         </div>
-                        {l.channel_payload?.review?.state === "problem" && l.channel_payload.review.message ? (
-                          <div className="mt-1 t-small text-bad-ink">{l.channel_payload.review.message}</div>
+                        {l.status === "active" &&
+                        l.channel_payload?.review?.state === "problem" &&
+                        l.channel_payload.review.message ? (
+                          <div className="mt-3">
+                            <MarketplaceProblem
+                              label={l.channel_accounts ? channelName(l.channel_accounts.channel) : "The marketplace"}
+                              message={l.channel_payload.review.message}
+                              action={l.channel_payload.review.action}
+                            />
+                          </div>
+                        ) : l.status === "active" && l.channel_payload?.review?.state === "processing" ? (
+                          <div className="mt-2">
+                            <MarketplaceWaiting
+                              label={l.channel_accounts ? channelName(l.channel_accounts.channel) : "The marketplace"}
+                            />
+                          </div>
                         ) : null}
                         {own.includes("title") && l.title_snapshot ? (
                           <div className="mt-1 t-small text-ink-2">Title here: {l.title_snapshot}</div>
                         ) : null}
                         {l.status === "active" && !l.external_listing_id?.startsWith("pending:") ? (
-                          <details className="group mt-3" open={l.channel_payload?.review?.state === "problem"}>
+                          <details
+                            className="group mt-3"
+                            open={
+                              l.channel_payload?.review?.state === "problem" &&
+                              /price/i.test(l.channel_payload.review.message ?? "")
+                            }
+                          >
                             <summary className="btn btn-secondary btn-sm w-fit cursor-pointer list-none">
                               Change {l.channel_accounts?.channel === "amazon" ? "price" : "price or title"} on{" "}
                               {l.channel_accounts ? channelName(l.channel_accounts.channel) : "this marketplace"} only
@@ -244,6 +269,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                               <label className="flex flex-col gap-1 t-small font-medium text-ink">
                                 Price, £
                                 <input
+                                  key={l.price_minor ?? ""}
                                   name="price"
                                   inputMode="decimal"
                                   defaultValue={l.price_minor !== null ? (Number(l.price_minor) / 100).toFixed(2) : ""}
@@ -281,7 +307,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                               <input type="hidden" name="productId" value={product.id} />
                               <input type="hidden" name="listingId" value={l.id} />
                               <input type="hidden" name="field" value={field} />
-                              <span className="t-small text-ink-2">Own {field}</span>
+                              <span className="whitespace-nowrap t-small text-ink-2">Own {field}</span>
                               <Button type="submit" tone="tertiary" size="sm">
                                 Use Mastore's {field}
                               </Button>
@@ -332,6 +358,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
             values: { ...p.values },
             missing: p.missing.map((m) => m.name),
             problems: [...p.problems],
+            ...(p.blocker ? { blocker: p.blocker } : {}),
             listing: p.listing,
             ready: p.ready,
             priceMinor: p.priceMinor,

@@ -142,7 +142,7 @@ export async function getSellerIdentity(
   }
   const res = await ukListingsProbe(cfg, bundle.accessToken, sellerId);
   if (res.kind !== "ok") return res;
-  return { kind: "ok", value: { sellerId, storeName: sellerId, marketplaceId: UK_MARKETPLACE_ID } };
+  return { kind: "ok", value: { sellerId, storeName: "amazon.co.uk", marketplaceId: UK_MARKETPLACE_ID } };
 }
 
 /** The cheapest call the Product Listing role allows: one listing of this seller on amazon.co.uk. */

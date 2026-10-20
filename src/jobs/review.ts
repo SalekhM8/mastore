@@ -24,7 +24,9 @@ export async function checkListingsInReview(): Promise<{ checked: number; live: 
     if (!loaded.ok) continue;
     const snap = await connector.snapshotListing(loaded.context, toListingRef(listing));
     if (snap.kind !== "ok" || !snap.value.review) continue;
-    const before = (listing.channel_payload as { review?: { state?: string; message?: string } } | null)?.review;
+    const before = (
+      listing.channel_payload as { review?: { state?: string; message?: string; action?: { url: string } } } | null
+    )?.review;
     const review = snap.value.review;
     const label = CHANNEL_LABEL[channel];
     const title = listing.title_snapshot ?? listing.external_listing_id;
@@ -37,9 +39,15 @@ export async function checkListingsInReview(): Promise<{ checked: number; live: 
         skuId: listing.sku_id,
         message: `${label}: ${title} is now live for buyers.`,
       });
+    } else if (review.state === "processing") {
+      if (before?.state !== "processing") await recordListingReview(row.id, review);
     } else if (review.state === "problem") {
       problems++;
-      if (before?.state !== "problem" || before.message !== review.message) {
+      if (
+        before?.state !== "problem" ||
+        before.message !== review.message ||
+        before.action?.url !== review.action?.url
+      ) {
         await recordListingReview(row.id, review);
         await logActivity({
           workspaceId: listing.workspace_id,

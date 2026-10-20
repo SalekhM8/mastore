@@ -170,6 +170,11 @@ export const IconExit = (p: P) => (
     <path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" />
   </Svg>
 );
+export const IconExternal = (p: P) => (
+  <Svg {...p}>
+    <path d="M14 5h5v5M19 5l-8 8M17 13.5V18a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4.5" />
+  </Svg>
+);
 export const IconAlert = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="8.5" />

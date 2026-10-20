@@ -204,7 +204,11 @@ export async function listingsWithDetailPushPending(channelAccountId: string): P
 /** The marketplace's own check of a new listing, shown on the product until it is live. Null clears it. */
 export async function recordListingReview(
   listingId: string,
-  review: { state: "processing" | "live" | "problem"; message?: string } | null,
+  review: {
+    state: "processing" | "live" | "problem";
+    message?: string;
+    action?: { label: string; url: string };
+  } | null,
 ): Promise<void> {
   const sql = db();
   await sql`
@@ -220,6 +224,7 @@ export async function listingsInReview(): Promise<{ id: string; channel_account_
     select l.id, l.channel_account_id, a.channel from public.channel_listings l
     join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null and a.status = 'healthy'
     where l.status = 'active' and l.channel_payload->'review'->>'state' in ('processing', 'problem')
-      and l.created_at > now() - interval '3 days'
+      -- Brand approval can take Amazon days; a flagged listing is watched for a month.
+      and l.created_at > now() - interval '30 days'
     order by l.created_at limit 100`;
 }

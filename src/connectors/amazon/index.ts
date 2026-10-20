@@ -322,12 +322,27 @@ export class AmazonConnector implements ChannelConnector {
         title: r.value.title,
         status: "active",
         review: r.value.problem
-          ? { state: "problem", message: r.value.problem }
+          ? { state: "problem", message: r.value.problem, ...(r.value.action ? { action: r.value.action } : {}) }
           : r.value.processed
             ? { state: "live" }
             : { state: "processing" },
       },
     };
+  }
+
+  async listingRestriction(
+    account: AccountContext,
+    item: { categoryId: string; condition?: string },
+  ): Promise<PushResult<{ message: string; action?: { label: string; url: string } } | null>> {
+    const sellerId = sellerIdOf(account);
+    if (!sellerId) return NO_SELLER as PushResult<never>;
+    return listings.getRestriction(
+      this.cfg,
+      account.credentials.accessToken,
+      sellerId,
+      item.categoryId,
+      listings.CONDITION_MAP[item.condition ?? ""] ?? "used_good",
+    );
   }
 
   delist(account: AccountContext, listing: ListingRef): Promise<PushResult> {

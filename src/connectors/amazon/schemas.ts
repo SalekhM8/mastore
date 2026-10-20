@@ -57,6 +57,28 @@ export const Issue = z.object({
   message: z.string(),
   severity: z.enum(["ERROR", "WARNING", "INFO"]),
   attributeNames: z.array(z.string()).optional(),
+  categories: z.array(z.string()).optional(),
+});
+
+// Listings Restrictions API
+
+export const Restrictions = z.object({
+  restrictions: z
+    .array(
+      z.object({
+        conditionType: z.string().optional(),
+        reasons: z
+          .array(
+            z.object({
+              reasonCode: z.string().optional(),
+              message: z.string(),
+              links: z.array(z.object({ resource: z.string(), title: z.string().optional() })).optional(),
+            }),
+          )
+          .default([]),
+      }),
+    )
+    .default([]),
 });
 
 export const SubmissionResponse = z.object({
@@ -93,6 +115,23 @@ export const ListingItem = z.object({
     .array(z.object({ fulfillmentChannelCode: z.string(), quantity: z.number().int().optional() }))
     .default([]),
   issues: z.array(Issue).default([]),
+  /** The seller's own submitted values. Only the price is read. */
+  attributes: z
+    .object({
+      purchasable_offer: z
+        .array(
+          z.object({
+            marketplace_id: z.string().optional(),
+            audience: z.string().optional(),
+            our_price: z
+              .array(z.object({ schedule: z.array(z.object({ value_with_tax: z.number() })).default([]) }))
+              .default([]),
+          }),
+        )
+        .optional(),
+    })
+    .passthrough()
+    .optional(),
 });
 
 export const ListingSearchResults = z.object({

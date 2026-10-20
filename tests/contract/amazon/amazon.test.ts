@@ -157,7 +157,10 @@ describe("Amazon OAuth", () => {
       [`GET /listings/2021-08-01/items/${SELLER}`]: () => json(JSON.stringify({ numberOfResults: 0, items: [] })),
     });
     const res = await c.identify(account.credentials);
-    expect(res).toEqual({ kind: "ok", value: { externalAccountId: SELLER, displayName: SELLER, marketplace: MP } });
+    expect(res).toEqual({
+      kind: "ok",
+      value: { externalAccountId: SELLER, displayName: "amazon.co.uk", marketplace: MP },
+    });
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe(
       `https://sandbox.sellingpartnerapi-eu.amazon.com/listings/2021-08-01/items/${SELLER}?marketplaceIds=${MP}&pageSize=1`,
@@ -413,11 +416,111 @@ describe("Amazon listing edits and reads", () => {
         review: { state: "live" },
       },
     });
-    expect(calls[0]?.url).toContain("includedData=summaries,offers,fulfillmentAvailability,issues");
+    expect(calls[0]?.url).toContain("includedData=summaries,attributes,offers,fulfillmentAvailability,issues");
     const gone = connector({ [`GET ${ITEM}`]: () => json("{}", 404) });
     const g = await gone.c.snapshotListing(account, tee);
     expect(g.kind).toBe("ok");
     if (g.kind === "ok") expect(g.value.status).toBe("ended");
+  });
+
+  it("a hidden offer reports the price the seller set, and brand approval first with Amazon's approval link", async () => {
+    // Shape seen on amazon.co.uk, 20 Oct 2026: price lowered after a high-price block, brand still gated.
+    const item = {
+      sku: "MAS-TEE-001",
+      summaries: [
+        { marketplaceId: MP, asin: "0141036141", productType: "ABIS_BOOK", status: ["DISCOVERABLE"], itemName: "1984" },
+      ],
+      attributes: {
+        purchasable_offer: [
+          {
+            currency: "GBP",
+            audience: "ALL",
+            our_price: [{ schedule: [{ value_with_tax: 12.99 }] }],
+            marketplace_id: MP,
+          },
+        ],
+      },
+      offers: [
+        { marketplaceId: MP, offerType: "B2C", price: { currency: "GBP", currencyCode: "GBP", amount: "49.99" } },
+      ],
+      fulfillmentAvailability: [{ fulfillmentChannelCode: "DEFAULT", quantity: 5 }],
+      issues: [
+        {
+          code: "18555",
+          message: "Your selling price appears to be higher than expected.",
+          severity: "ERROR",
+          categories: ["INVALID_PRICE"],
+        },
+        {
+          code: "18299",
+          message: "You need approval to list this brand.",
+          severity: "ERROR",
+          categories: ["QUALIFICATION_REQUIRED", "LISTING"],
+        },
+      ],
+    };
+    const { c } = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(item)) });
+    const res = await c.snapshotListing(account, tee);
+    expect(res.kind).toBe("ok");
+    if (res.kind !== "ok") return;
+    expect(res.value.priceMinor).toBe(1299);
+    expect(res.value.review?.state).toBe("problem");
+    expect(res.value.review?.message).toMatch(/^Amazon needs to approve your account for this brand/);
+    expect(res.value.review?.message).toContain("price is too high");
+    expect(res.value.review?.action).toEqual({
+      label: "Request approval on Amazon",
+      url: "https://sellercentral.amazon.co.uk/hz/approvalrequest/restrictions/approve?asin=0141036141",
+    });
+  });
+
+  it("listingRestriction turns APPROVAL_REQUIRED into a plain message with Amazon's link, and nothing into null", async () => {
+    const gated = connector({
+      "GET /listings/2021-08-01/restrictions": () =>
+        json(
+          JSON.stringify({
+            restrictions: [
+              {
+                marketplaceId: MP,
+                conditionType: "used_very_good",
+                reasons: [
+                  {
+                    reasonCode: "APPROVAL_REQUIRED",
+                    message: "You need approval to list this brand.",
+                    links: [
+                      {
+                        resource:
+                          "https://sellercentral.amazon.co.uk/hz/approvalrequest/restrictions/approve?asin=0141036141",
+                        verb: "GET",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+        ),
+    });
+    const r = await gated.c.listingRestriction(account, { categoryId: "0141036141", condition: "used_very_good" });
+    expect(r).toEqual({
+      kind: "ok",
+      value: {
+        message: expect.stringMatching(
+          /^Amazon needs to approve your account for this brand before you can sell this item/,
+        ),
+        action: {
+          label: "Request approval on Amazon",
+          url: "https://sellercentral.amazon.co.uk/hz/approvalrequest/restrictions/approve?asin=0141036141",
+        },
+      },
+    });
+    const q = new URL(gated.calls[0]?.url ?? "").searchParams;
+    expect([q.get("asin"), q.get("sellerId"), q.get("conditionType")]).toEqual([
+      "0141036141",
+      SELLER,
+      "used_very_good",
+    ]);
+    const open = connector({ "GET /listings/2021-08-01/restrictions": () => json('{"restrictions":[]}') });
+    expect(await open.c.listingRestriction(account, { categoryId: "B000TEST01" })).toEqual({ kind: "ok", value: null });
   });
 
   it("pullListingQuantities reads each listing and treats a missing one as zero", async () => {

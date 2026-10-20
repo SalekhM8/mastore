@@ -290,7 +290,11 @@ export async function publish(
       continue;
     }
     if (!plan.ready) {
-      const why = [...plan.problems, ...plan.missing.map((m) => `${m.label ?? m.name} is needed`)];
+      const why = [
+        ...(plan.blocker ? [plan.blocker.message] : []),
+        ...plan.problems,
+        ...plan.missing.map((m) => `${m.label ?? m.name} is needed`),
+      ];
       blocked.push(`${plan.label}: ${why.join(", ") || plan.unavailable || "not ready"}`);
       continue;
     }

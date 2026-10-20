@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { MarketplaceProblem, MarketplaceWaiting } from "@/components/app/MarketplaceStatus";
 import { Badge } from "@/components/ui";
 import { IconArrowRight } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -24,11 +25,12 @@ export interface PlanView {
   values: Record<string, string>;
   missing: string[];
   problems: string[];
+  blocker?: { message: string; action?: { label: string; url: string } };
   listing: {
     status: string;
     externalId: string;
     error?: string;
-    review?: { state: "processing" | "problem"; message?: string };
+    review?: { state: "processing" | "problem"; message?: string; action?: { label: string; url: string } };
   } | null;
   ready: boolean;
   unavailable?: string;
@@ -40,10 +42,15 @@ const input = "field";
 
 function StatusPill({ p }: { p: PlanView }) {
   const l = p.listing;
+  if (l?.status === "active" && l.review?.state === "processing")
+    return <Badge tone="orange">Waiting for {p.label}</Badge>;
+  if (l?.status === "active" && l.review?.state === "problem")
+    return <Badge tone="warn">{l.review.action ? "Needs approval" : "Hidden from buyers"}</Badge>;
   if (l?.status === "active" && !l.externalId.startsWith("pending:")) return <Badge tone="ok">Live</Badge>;
   if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
   if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;
   if (p.unavailable) return <Badge tone="muted">Coming next</Badge>;
+  if (p.blocker) return <Badge tone="warn">{p.blocker.action ? "Needs approval" : "Not allowed"}</Badge>;
   if (p.ready) return <Badge tone="ok">Ready</Badge>;
   const n = p.missing.length + p.problems.length;
   return (
@@ -179,7 +186,7 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
   const [showAll, setShowAll] = useState(false);
   const live = p.listing?.status === "active" && !p.listing.externalId.startsWith("pending:");
   const pending = p.listing?.status === "pending";
-  const selectable = !p.unavailable && !live && !pending;
+  const selectable = !p.unavailable && !live && !pending && !p.blocker;
   const filled = p.requirements.filter((r) => p.values[r.name] && !p.missing.includes(r.name));
   const missingReqs = p.requirements.filter((r) => p.missing.includes(r.name));
   return (
@@ -205,16 +212,22 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
         {p.listing?.status === "error" && p.listing.error ? (
           <span className="t-small text-bad-ink">{p.listing.error}</span>
         ) : null}
-        {p.listing?.review?.state === "processing" ? (
-          <span className="t-small text-ink-2">
-            {p.label} checks every new listing before buyers can see it, usually 15 to 60 minutes. This updates by
-            itself.
-          </span>
-        ) : null}
-        {p.listing?.review?.state === "problem" && p.listing.review.message ? (
-          <span className="t-small text-bad-ink">{p.listing.review.message}</span>
-        ) : null}
       </div>
+      {live && p.listing?.review?.state === "processing" ? (
+        <div className="pl-7">
+          <MarketplaceWaiting label={p.label} />
+        </div>
+      ) : null}
+      {live && p.listing?.review?.state === "problem" && p.listing.review.message ? (
+        <div className="pl-7">
+          <MarketplaceProblem label={p.label} message={p.listing.review.message} action={p.listing.review.action} />
+        </div>
+      ) : null}
+      {!live && !pending && p.blocker ? (
+        <div className="pl-7">
+          <MarketplaceProblem label={p.label} message={p.blocker.message} action={p.blocker.action} watching={false} />
+        </div>
+      ) : null}
       {p.unavailable ? (
         <p className="pl-7 t-small text-ink-2">{p.unavailable}</p>
       ) : live ? null : (

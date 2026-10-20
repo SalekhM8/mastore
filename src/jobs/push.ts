@@ -175,11 +175,15 @@ export async function runPushJob(
         break;
       }
       result = await connector.updateListing(account, ref, changes);
-      if (result.kind === "ok")
+      if (result.kind === "ok") {
         await recordListingDetails(listing.id, {
           ...(typeof changes.title === "string" ? { title: changes.title } : {}),
           ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
         });
+        // The marketplace re-checks a listing it had flagged; its old reason no longer applies.
+        if ((listing.channel_payload as { review?: { state?: string } } | null)?.review?.state === "problem")
+          await recordListingReview(listing.id, { state: "processing" });
+      }
       break;
     }
     case "listing_create": {
