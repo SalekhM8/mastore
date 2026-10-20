@@ -89,7 +89,11 @@ export async function saveChoice(productId: string, accountId: string, choice: C
     set attributes = jsonb_set(
       jsonb_set(attributes, '{channels}', coalesce(attributes->'channels', '{}'::jsonb), true),
       ${["channels", accountId]}::text[],
-      coalesce(attributes->'channels'->${accountId}, '{}'::jsonb) || ${json(sql, choice)},
+      -- Answers merge: a form that sends only the category (the answers were already filled, so not
+      -- shown as fields) must not wipe them.
+      coalesce(attributes->'channels'->${accountId}, '{}'::jsonb) || ${json(sql, choice)}
+        || jsonb_build_object('values',
+             coalesce(attributes->'channels'->${accountId}->'values', '{}'::jsonb) || ${json(sql, choice.values ?? {})}),
       true)
     where id = ${productId}`;
 }
@@ -273,7 +277,7 @@ export function draftFor(p: ProductForListing, plan: ChannelPlan): ListingDraft 
   }
   if (plan.channel === "etsy" && plan.category) {
     hints.etsy_taxonomy_id = plan.category.id;
-    for (const k of ["etsy_who_made", "etsy_is_supply", "etsy_when_made"])
+    for (const k of ["etsy_who_made", "etsy_is_supply", "etsy_when_made", "etsy_dispatch"])
       if (plan.values[k]) hints[k] = plan.values[k] as string;
   }
   if (plan.channel === "amazon" && plan.category) hints.asin = plan.category.id;

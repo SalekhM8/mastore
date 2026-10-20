@@ -286,6 +286,21 @@ describe("Etsy listing creation and edits", () => {
     const { c, calls } = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
       "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json(
+          JSON.stringify({
+            count: 1,
+            results: [
+              {
+                readiness_state_id: 550033,
+                readiness_state: "ready_to_ship",
+                min_processing_time: 1,
+                max_processing_time: 3,
+                processing_time_unit: "days",
+              },
+            ],
+          }),
+        ),
       "POST /v3/application/shops/44556677/listings": () => json(fixture("listing_draft_created.json"), 201),
       "GET /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
       "PUT /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
@@ -309,6 +324,7 @@ describe("Etsy listing creation and edits", () => {
     expect(form.get("taxonomy_id")).toBe("1207");
     expect(form.get("shipping_profile_id")).toBe("220011");
     expect(form.get("return_policy_id")).toBe("330022");
+    expect(form.get("readiness_state_id")).toBe("550033");
     expect(form.get("type")).toBe("physical");
     expect(form.get("is_supply")).toBe("false");
     expect(form.getAll("tags")).toEqual(["Mastore"]);
@@ -322,10 +338,61 @@ describe("Etsy listing creation and edits", () => {
     expect(new URLSearchParams(activate?.body).get("state")).toBe("active");
   });
 
+  it("a shop with no processing profile gets one made for the dispatch time the seller chose", async () => {
+    // Etsy, 20 Oct 2026: "A readiness_state_id is required for physical listings." A new shop has none.
+    const { c, calls } = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () => json('{"count":0,"results":[]}'),
+      "POST /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json(
+          JSON.stringify({
+            readiness_state_id: 770044,
+            readiness_state: "ready_to_ship",
+            min_processing_time: 1,
+            max_processing_time: 2,
+          }),
+          201,
+        ),
+      "POST /v3/application/shops/44556677/listings": () => json(fixture("listing_draft_created.json"), 201),
+      "GET /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
+      "PUT /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
+      "GET /tee.jpg": () => new Response("jpegbytes", { status: 200 }),
+      "POST /v3/application/shops/44556677/listings/1706009999/images": () => json("{}", 201),
+      "PATCH /v3/application/shops/44556677/listings/1706009999": () => json(fixture("listing.json")),
+    });
+    const withDispatch = { ...draft, attributes: { ...draft.attributes, etsy_dispatch: "1-2" } };
+    expect((await c.createListing(account, withDispatch)).kind).toBe("ok");
+    const made = calls.find((r) => r.method === "POST" && r.url.endsWith("/readiness-state-definitions"));
+    expect(Object.fromEntries(new URLSearchParams(made?.body))).toEqual({
+      readiness_state: "ready_to_ship",
+      min_processing_time: "1",
+      max_processing_time: "2",
+      processing_time_unit: "days",
+    });
+    const create = calls.find((r) => r.method === "POST" && r.url.endsWith("/listings"));
+    expect(new URLSearchParams(create?.body).get("readiness_state_id")).toBe("770044");
+  });
+
   it("a new item defaults to when_made 2020_2026 and honours explicit Etsy hints", async () => {
     const { c, calls } = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
       "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json(
+          JSON.stringify({
+            count: 1,
+            results: [
+              {
+                readiness_state_id: 550033,
+                readiness_state: "ready_to_ship",
+                min_processing_time: 1,
+                max_processing_time: 3,
+                processing_time_unit: "days",
+              },
+            ],
+          }),
+        ),
       "POST /v3/application/shops/44556677/listings": () => json(fixture("listing_draft_created.json"), 201),
       "GET /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
       "PUT /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
@@ -369,6 +436,21 @@ describe("Etsy listing creation and edits", () => {
     const { c } = connector({
       "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
       "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json(
+          JSON.stringify({
+            count: 1,
+            results: [
+              {
+                readiness_state_id: 550033,
+                readiness_state: "ready_to_ship",
+                min_processing_time: 1,
+                max_processing_time: 3,
+                processing_time_unit: "days",
+              },
+            ],
+          }),
+        ),
       "POST /v3/application/shops/44556677/listings": () =>
         json(JSON.stringify({ error: "taxonomy_id: This is not a leaf category." }), 400),
     });

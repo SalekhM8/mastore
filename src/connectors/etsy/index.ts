@@ -85,6 +85,14 @@ function idOf(listing: ListingRef): string {
  * those as attributes. Sales arrive by webhook (order.paid) with a receipt fetch, and by poll.
  * See README.md in this folder.
  */
+/** How soon the seller dispatches, as Etsy processing profiles express it. */
+const DISPATCH = [
+  { value: "1-2", label: "1–2 days", processing: { readiness: "ready_to_ship", min: 1, max: 2 } },
+  { value: "1-3", label: "1–3 days", processing: { readiness: "ready_to_ship", min: 1, max: 3 } },
+  { value: "3-5", label: "3–5 days", processing: { readiness: "ready_to_ship", min: 3, max: 5 } },
+  { value: "5-10", label: "1–2 weeks (made to order)", processing: { readiness: "made_to_order", min: 5, max: 10 } },
+] as const;
+
 export class EtsyConnector implements ChannelConnector {
   readonly channel = "etsy" as const;
 
@@ -134,6 +142,16 @@ export class EtsyConnector implements ChannelConnector {
                 : w.replace("_", " to "),
         ),
         ...(d.etsy_when_made ? { defaultValue: d.etsy_when_made } : {}),
+      },
+      {
+        // Etsy needs a processing profile on every physical listing; Mastore finds or makes the matching one.
+        name: "etsy_dispatch",
+        label: "Dispatched within",
+        required: true,
+        selectionOnly: true,
+        values: [...DISPATCH.map((x) => x.value)],
+        valueLabels: DISPATCH.map((x) => x.label),
+        ...(d.etsy_dispatch ? { defaultValue: d.etsy_dispatch } : {}),
       },
     ];
   }
@@ -260,6 +278,7 @@ export class EtsyConnector implements ChannelConnector {
     }
     const whoMade: listings.WhoMade = whoMadeRaw;
     const isSupply = pick("etsyIsSupply", "etsy_is_supply") === "true";
+    const dispatch = DISPATCH.find((x) => x.value === pick("etsyDispatch", "etsy_dispatch")) ?? DISPATCH[1];
     const res = await listings.createListing(this.cfg, account.credentials.accessToken, account.externalAccountId, {
       sku: d.sku,
       title: d.title,
@@ -271,6 +290,7 @@ export class EtsyConnector implements ChannelConnector {
       whoMade,
       whenMade,
       isSupply,
+      processing: dispatch.processing,
       ...(d.brand ? { tags: [d.brand.slice(0, 20)] } : {}),
     });
     if (res.kind !== "ok") return res;

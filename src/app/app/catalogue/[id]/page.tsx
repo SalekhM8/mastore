@@ -130,7 +130,12 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
         />
       </div>
       <ClearMessageParams />
-      {notice ? <Notice>{notice}</Notice> : null}
+      {/* "Publishing to …" is only true while a listing is still on its way; after that the marketplace row says what happened. */}
+      {notice && !(notice.startsWith("Publishing to") && !listings.some((l) => l.status === "pending")) ? (
+        <Notice>
+          {notice.startsWith("Publishing to") ? `${notice} The marketplace's row below updates by itself.` : notice}
+        </Notice>
+      ) : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

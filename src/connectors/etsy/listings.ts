@@ -46,6 +46,12 @@ export interface ListingDraft {
   readonly materials?: readonly string[];
   readonly shippingProfileId?: number;
   readonly returnPolicyId?: number;
+  /** How soon it is dispatched. Etsy needs a processing profile (readiness state) on every physical listing. */
+  readonly processing?: {
+    readonly readiness: "ready_to_ship" | "made_to_order";
+    readonly min: number;
+    readonly max: number;
+  };
 }
 
 export interface ListingChanges {
@@ -339,6 +345,53 @@ export async function replaceImages(
   return { kind: "ok", value: undefined };
 }
 
+/**
+ * The shop's processing profile for this dispatch time: the one that matches, or a new one. A new
+ * Etsy shop has none, and Etsy refuses a physical listing without one ("readiness_state_id is required").
+ */
+export async function ensureProcessingProfile(
+  cfg: EtsyConfig,
+  token: string,
+  shopId: string,
+  p: { readiness: "ready_to_ship" | "made_to_order"; min: number; max: number },
+): Promise<PushResult<number>> {
+  const path = apiUrl(`/shops/${encodeURIComponent(shopId)}/readiness-state-definitions`);
+  const list = await exchange(cfg, path, { method: "GET", headers: headers(cfg, token) });
+  if (list.kind !== "ok") return list;
+  if (list.value.status < 200 || list.value.status >= 300) return classify(list.value, "processing profile lookup");
+  const found = (
+    (
+      list.value.json as {
+        results?: {
+          readiness_state_id: number;
+          readiness_state?: string;
+          min_processing_time?: number;
+          max_processing_time?: number;
+        }[];
+      }
+    ).results ?? []
+  ).find(
+    (d) => d.readiness_state === p.readiness && d.min_processing_time === p.min && d.max_processing_time === p.max,
+  );
+  if (found) return { kind: "ok", value: found.readiness_state_id };
+  const made = await exchange(cfg, path, {
+    method: "POST",
+    headers: formHeaders(cfg, token),
+    body: form({
+      readiness_state: p.readiness,
+      min_processing_time: p.min,
+      max_processing_time: p.max,
+      processing_time_unit: "days",
+    }),
+  });
+  if (made.kind !== "ok") return made;
+  if (made.value.status < 200 || made.value.status >= 300) return classify(made.value, "processing profile");
+  const id = (made.value.json as { readiness_state_id?: number }).readiness_state_id;
+  return typeof id === "number"
+    ? { kind: "ok", value: id }
+    : { kind: "terminal", code: "etsy.processing.shape", messageForSeller: "Etsy returned no processing profile." };
+}
+
 export async function firstShippingProfile(
   cfg: EtsyConfig,
   token: string,
@@ -398,6 +451,14 @@ export async function createListing(
     returnPolicyId = rp.value;
   }
 
+  const readiness = await ensureProcessingProfile(
+    cfg,
+    token,
+    shopId,
+    draft.processing ?? { readiness: "ready_to_ship", min: 1, max: 3 },
+  );
+  if (readiness.kind !== "ok") return readiness;
+
   const created = await exchange(cfg, apiUrl(`/shops/${encodeURIComponent(shopId)}/listings`), {
     method: "POST",
     headers: formHeaders(cfg, token),
@@ -410,6 +471,7 @@ export async function createListing(
       when_made: draft.whenMade,
       taxonomy_id: draft.taxonomyId,
       shipping_profile_id: shippingProfileId,
+      readiness_state_id: readiness.value,
       return_policy_id: returnPolicyId ?? undefined,
       is_supply: draft.isSupply,
       type: "physical",
