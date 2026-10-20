@@ -119,6 +119,7 @@ async function collectReportReturns(
 
 export async function reconcileListingsForAccount(
   row: ChannelAccountRow,
+  opts: { details?: boolean } = {},
 ): Promise<{ checked: number; drift: number; corrected: number; followed: number } | { skipped: string }> {
   const channel = row.channel;
   const label = CHANNEL_LABEL[channel];
@@ -189,7 +190,7 @@ export async function reconcileListingsForAccount(
   // Price and title edits made on the marketplace. TikTok, Amazon and Etsy send no message for them,
   // so each live listing is read here; an edit becomes that listing's own (shown in Mastore, never
   // overwritten). Listings with a Mastore edit on its way are skipped until it lands.
-  if (DETAILS_CHECK.has(channel) && connector.snapshotListing) {
+  if (DETAILS_CHECK.has(channel) && connector.snapshotListing && opts.details !== false) {
     const busy = await listingsWithDetailPushPending(row.id);
     const due = listings.filter((l) => l.status === "active" && !busy.has(l.id)).slice(0, DETAILS_PER_RUN);
     for (const l of due) {
@@ -262,6 +263,8 @@ const ORDER_POLL_CRON: Record<Channel, string> = {
   vinted: "*/10 * * * *",
   storefront: "*/10 * * * *",
 };
+/** Channels read more often than their price and title need: details are read on the half hour only. */
+const DETAILS_HALF_HOURLY = new Set<Channel>(["amazon"]);
 /** Channels whose price and title edits are only seen by reading the listing. */
 const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront"]);
 /** Listings read per account per run; the rest are read on the next run. */
@@ -270,8 +273,9 @@ const DETAILS_PER_RUN = 60;
 const LISTING_POLL_CRON: Record<Channel, string> = {
   // eBay's ItemRevised notifications are not reliable enough to carry seller edits alone.
   ebay: "*/10 * * * *",
-  // Every 30 minutes: also how price and title edits on these marketplaces are noticed.
-  amazon: "7,37 * * * *",
+  // Every 5 minutes: Amazon sends Mastore nothing when the seller changes stock in Seller Central (its
+  // notifications need an AWS forwarder that is not set up yet), so reading is the only way to see it.
+  amazon: "*/5 * * * *",
   tiktok: "*/30 * * * *",
   depop: "0 */6 * * *",
   etsy: "13,43 * * * *",
@@ -313,9 +317,16 @@ export function makeListingReconcile(channel: Channel) {
       const sw = await step.run("switch", () => getConnectorSwitch(channel));
       if (!sw.pull_enabled) return { skipped: "kill_switch" };
       const accounts = await step.run("accounts", () => listAccountsForPull(channel));
+      // Price and title are read on the half hour; stock on every run.
+      const details = await step.run(
+        "details-due",
+        () => !DETAILS_HALF_HOURLY.has(channel) || new Date().getUTCMinutes() % 30 < 5,
+      );
       const results: Record<string, unknown> = {};
       for (const a of accounts) {
-        results[a.id] = await step.run(`reconcile-${a.id}`, () => reconcileListingsForAccount(a as ChannelAccountRow));
+        results[a.id] = await step.run(`reconcile-${a.id}`, () =>
+          reconcileListingsForAccount(a as ChannelAccountRow, { details }),
+        );
       }
       return results;
     },

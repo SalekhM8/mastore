@@ -64,7 +64,7 @@ Amazon delivers notifications to an SQS queue or an EventBridge bus, never to a 
 
 `verifyWebhook` checks that HMAC (constant time), accepts the raw notification, an SQS envelope (`Body`) or an EventBridge envelope (`detail`), returns `topic: ORDER_CHANGE`, `externalAccountId` = `SellerId`, and `externalOrderId` = `AmazonOrderId`. The ingest job then calls `pullOrder` for that order, because ORDER_CHANGE carries quantities but no prices. Cancellations need no price and `parseInbound` emits them directly.
 
-Until the AWS forwarder exists, the two-minute poll is the only inbound path.
+Until the AWS forwarder exists, the two-minute poll is the only inbound path. Stock the seller changes in Seller Central is read every five minutes (paced at four reads a second, inside Amazon's five), price and title on the half hour. Not built yet, and the only way to real time: the forwarder above, subscribed to `ORDER_CHANGE` and `LISTINGS_ITEM_MFN_QUANTITY_CHANGE`.
 
 ## Fixtures
 

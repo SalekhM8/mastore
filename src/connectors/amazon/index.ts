@@ -378,7 +378,9 @@ export class AmazonConnector implements ChannelConnector {
     const sellerId = sellerIdOf(account);
     if (!sellerId) return NO_SELLER as PushResult<never>;
     const out = new Map<string, number>();
-    for (const ref of refs) {
+    for (const [i, ref] of refs.entries()) {
+      // Amazon allows 5 listing reads a second per seller; this check runs every 5 minutes, so pace it.
+      if (i > 0 && this.cfg.paceMs !== 0) await new Promise((res) => setTimeout(res, this.cfg.paceMs ?? 250));
       const r = await listings.getListing(this.cfg, account.credentials.accessToken, sellerId, target(ref).sku);
       if (r.kind === "terminal" && r.code === "amazon.not_found") {
         out.set(ref.externalListingId, 0);

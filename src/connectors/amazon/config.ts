@@ -19,6 +19,8 @@ export interface AmazonConfig {
   readonly forwardSecret?: string;
   /** Injected for tests. Defaults to global fetch. */
   readonly fetch?: typeof fetch;
+  /** Pause between listing reads in one check, to stay under Amazon's rate. Tests set 0. Default 250. */
+  readonly paceMs?: number;
   /** Injected for tests. Defaults to `() => new Date()`. */
   readonly now?: () => Date;
 }
