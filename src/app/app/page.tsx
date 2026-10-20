@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { CancelRequests } from "@/components/app/CancelRequests";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { ButtonLink, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
@@ -65,6 +66,7 @@ export default async function OverviewPage(props: PageProps<"/app">) {
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       <ReviewPrompt workspaceId={workspace.id} />
+      <CancelRequests workspaceId={workspace.id} />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
         <Stat label="Active listings" value={listings.count ?? 0} href="/app/catalogue" icon={<IconTag size={24} />} />

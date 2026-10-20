@@ -98,6 +98,30 @@ export async function salesSummary(workspaceId: string, from: Date, to: Date): P
   };
 }
 
+/**
+ * Orders whose buyer asked to cancel and the marketplace has not confirmed yet (no cancellation in
+ * the ledger for that line): the seller should not post them. Last 5 days: past the ship-by date a
+ * request Amazon turned down is moot.
+ */
+export async function pendingCancelRequests(
+  workspaceId: string,
+): Promise<{ channel: string; orderId: string; title: string | null; at: string }[]> {
+  const rows = await db()<{ channel: string; order_id: string; title: string | null; at: Date }[]>`
+    select a.channel, l.context->>'cancel_requested_order' as order_id, p.title, l.created_at as at
+    from public.activity_log l
+    join public.channel_accounts a on a.id = l.channel_account_id
+    left join public.skus s on s.id = l.sku_id
+    left join public.products p on p.id = s.product_id
+    where l.workspace_id = ${workspaceId} and l.context ? 'cancel_requested_line'
+      and l.created_at > now() - interval '5 days'
+      and not exists (
+        select 1 from public.ledger_events c
+        where c.workspace_id = l.workspace_id and c.kind = 'cancellation'
+          and c.metadata->>'external_line_id' = l.context->>'cancel_requested_line')
+    order by l.created_at desc limit 20`;
+  return rows.map((r) => ({ channel: r.channel, orderId: r.order_id, title: r.title, at: r.at.toISOString() }));
+}
+
 /** Items at or below this many in stock that are listed somewhere, for the weekly email. */
 export async function lowStock(
   workspaceId: string,

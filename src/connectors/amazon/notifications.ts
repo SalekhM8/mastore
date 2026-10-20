@@ -87,8 +87,16 @@ export function parseOrderChange(payload: unknown): readonly NormalisedInbound[]
   const parsed = OrderChangeNotification.safeParse(unwrap(payload));
   if (!parsed.success) return [];
   const n = parsed.data.Payload.OrderChangeNotification;
-  if (n.Summary.OrderStatus !== "Canceled") return [];
   const at = n.OrderChangeTrigger.TimeOfOrderChange ?? parsed.data.EventTime;
+  if (n.Summary.OrderStatus !== "Canceled") {
+    // A buyer's cancellation request arrives before Amazon decides: say so at once.
+    return n.Summary.OrderItems.filter((item) => item.IsBuyerRequestedCancel).map((item) => ({
+      type: "cancel_requested" as const,
+      externalOrderId: n.AmazonOrderId,
+      externalLineId: item.OrderItemId,
+      occurredAt: at,
+    }));
+  }
   return n.Summary.OrderItems.map((item) => ({
     type: "cancellation" as const,
     externalOrderId: n.AmazonOrderId,

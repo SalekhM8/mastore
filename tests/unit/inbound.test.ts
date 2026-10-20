@@ -98,4 +98,18 @@ describe("planInbound", () => {
       type: "auth_revoked",
     });
   });
+  it("a buyer's cancellation request is a warning, not a stock change", () => {
+    expect(
+      planInbound({
+        ...base,
+        inbound: {
+          type: "cancel_requested",
+          externalOrderId: "o1",
+          externalLineId: "l1",
+          occurredAt: "t",
+          reason: "r",
+        },
+      }),
+    ).toEqual({ type: "cancel_requested", externalOrderId: "o1", externalLineId: "l1", reason: "r" });
+  });
 });

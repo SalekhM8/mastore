@@ -28,6 +28,12 @@ export type InboundPlan =
       readonly detailsOnly?: boolean;
     }
   | { readonly type: "auth_revoked" }
+  | {
+      readonly type: "cancel_requested";
+      readonly externalOrderId: string;
+      readonly externalLineId: string;
+      readonly reason?: string;
+    }
   | { readonly type: "ignore"; readonly reason: string };
 
 export function planInbound(input: {
@@ -91,5 +97,12 @@ export function planInbound(input: {
       };
     case "auth_revoked":
       return { type: "auth_revoked" };
+    case "cancel_requested":
+      return {
+        type: "cancel_requested",
+        externalOrderId: inbound.externalOrderId,
+        externalLineId: inbound.externalLineId,
+        ...(inbound.reason ? { reason: inbound.reason } : {}),
+      };
   }
 }

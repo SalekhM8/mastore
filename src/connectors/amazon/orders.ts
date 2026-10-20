@@ -34,6 +34,18 @@ export function orderToInbound(order: OrderT, items: readonly OrderItemT[]): Nor
       });
       continue;
     }
+    const asked = line.BuyerRequestedCancel?.IsBuyerRequestedCancel;
+    if (asked === true || asked === "true") {
+      out.push({
+        type: "cancel_requested",
+        externalOrderId: order.AmazonOrderId,
+        externalLineId: line.OrderItemId,
+        occurredAt: order.LastUpdateDate,
+        ...(line.BuyerRequestedCancel?.BuyerCancelReason
+          ? { reason: line.BuyerRequestedCancel.BuyerCancelReason }
+          : {}),
+      });
+    }
     const totalMinor = line.ItemPrice ? toMinor(line.ItemPrice.Amount) : 0;
     const unit =
       line.QuantityOrdered > 0 && Number.isFinite(totalMinor) ? Math.round(totalMinor / line.QuantityOrdered) : 0;

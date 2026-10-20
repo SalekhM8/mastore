@@ -118,7 +118,18 @@ export type NormalisedInbound =
        */
       readonly detailsOnly?: boolean;
     }
-  | { readonly type: "auth_revoked"; readonly occurredAt: string };
+  | { readonly type: "auth_revoked"; readonly occurredAt: string }
+  | {
+      /**
+       * The buyer asked to cancel and the marketplace has not decided yet. Stock waits for the decision
+       * (a cancellation, or not); the seller is told now so the parcel is not posted.
+       */
+      readonly type: "cancel_requested";
+      readonly externalOrderId: string;
+      readonly externalLineId: string;
+      readonly occurredAt: string;
+      readonly reason?: string;
+    };
 
 /**
  * What a seller fills in once to list an item. Connectors map this onto their marketplace;

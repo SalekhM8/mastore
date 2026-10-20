@@ -735,6 +735,27 @@ describe("Amazon orders", () => {
       expect(res.value[0]?.type).toBe("sale");
     }
   });
+
+  it("a buyer's cancellation request is flagged alongside the sale, which still holds the stock", async () => {
+    const items = JSON.parse(fixture("order_items_sale.json"));
+    items.payload.OrderItems[0].BuyerRequestedCancel = {
+      IsBuyerRequestedCancel: "true",
+      BuyerCancelReason: "Ordered by mistake",
+    };
+    const { c } = connector({
+      "GET /orders/v0/orders/203-1234567-1234567/orderItems": () => json(JSON.stringify(items)),
+      "GET /orders/v0/orders/203-1234567-1234567": () => json(fixture("order.json")),
+    });
+    const res = await c.pullOrder(account, "203-1234567-1234567");
+    expect(res.kind).toBe("ok");
+    if (res.kind !== "ok") return;
+    expect(res.value.map((i) => i.type)).toEqual(["cancel_requested", "sale"]);
+    expect(res.value[0]).toMatchObject({
+      externalOrderId: "203-1234567-1234567",
+      externalLineId: "58888888888888",
+      reason: "Ordered by mistake",
+    });
+  });
 });
 
 describe("Amazon book lookup", () => {
@@ -867,6 +888,21 @@ describe("Amazon notifications (forwarded from SQS)", () => {
       },
     ]);
     expect(await c.parseInbound({}, "SOMETHING_ELSE")).toEqual([]);
+  });
+
+  it("parseInbound flags a buyer's cancellation request on an order Amazon has not cancelled yet", async () => {
+    const { c } = connector({});
+    const n = JSON.parse(fixture("order_change.json"));
+    n.Payload.OrderChangeNotification.OrderChangeType = "BuyerRequestedChange";
+    n.Payload.OrderChangeNotification.Summary.OrderItems[0].IsBuyerRequestedCancel = true;
+    expect(await c.parseInbound(n, "ORDER_CHANGE")).toEqual([
+      {
+        type: "cancel_requested",
+        externalOrderId: "203-1234567-1234567",
+        externalLineId: "58888888888888",
+        occurredAt: "2026-09-26T11:20:09.284Z",
+      },
+    ]);
   });
 });
 

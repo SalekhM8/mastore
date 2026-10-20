@@ -89,6 +89,32 @@ export async function processInbound(
       case "ignore":
         summary.ignored++;
         continue;
+      case "cancel_requested": {
+        // Told once per order line, however many times the poll and the notification repeat it.
+        const seen = await db()`
+          select 1 from public.activity_log
+          where channel_account_id = ${account.id} and context->>'cancel_requested_line' = ${plan.externalLineId}
+          limit 1`;
+        if (seen.length) {
+          summary.duplicates++;
+          continue;
+        }
+        const saleKey = `${channel}:${account.external_account_id}:orderline:${plan.externalOrderId}/${plan.externalLineId}:sale`;
+        const skuId = await skuForOrderLine(account.workspace_id, saleKey);
+        await logActivity({
+          workspaceId: account.workspace_id,
+          channelAccountId: account.id,
+          ...(skuId ? { skuId } : {}),
+          level: "warn",
+          message: `${label}: the buyer asked to cancel order ${plan.externalOrderId}${plan.reason ? ` (${plan.reason})` : ""}. Don't post it. ${label} confirms the cancellation shortly, and Mastore then puts the stock back.`,
+          context: {
+            cancel_requested_order: plan.externalOrderId,
+            cancel_requested_line: plan.externalLineId,
+          },
+        });
+        summary.applied++;
+        continue;
+      }
       case "auth_revoked":
         await setAccountStatus(account.id, "auth_revoked", "channel reported revocation");
         await raiseIncident({

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeConnector } from "@/connectors/fake";
 import { upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
+import { pendingCancelRequests } from "@/db/sales";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { setConnector } from "@/jobs/connectors";
 import { checkAccountHealth } from "@/jobs/health";
@@ -184,6 +185,44 @@ describe("inbound sale through to push", () => {
     const stray = { ...cancel, externalOrderId: "cx-o2", externalLineId: "cx-l9" };
     expect((await processInbound(await accountRow(source), [stray], "poll")).applied).toBe(0);
     expect(await onHand()).toBe(20);
+  });
+
+  it("a buyer's cancellation request warns once, leaves stock alone, and clears when the cancellation lands", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const source = await connectedAccount(wsA, `store-cr-${randomUUID().slice(0, 6)}`);
+    await listingOn(wsA, source, f.skuId, "cr-1", "Mug");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 5, key: `base:${f.skuId}` });
+    const at = new Date().toISOString();
+    const order = `cr-o-${randomUUID().slice(0, 6)}`;
+    const line = `cr-l-${randomUUID().slice(0, 6)}`;
+    const sale = {
+      type: "sale" as const,
+      externalOrderId: order,
+      externalLineId: line,
+      externalListingId: "cr-1",
+      quantity: 1,
+      unitPrice: { amountMinor: 500, currency: "GBP" as const },
+      occurredAt: at,
+    };
+    const asked = { type: "cancel_requested" as const, externalOrderId: order, externalLineId: line, occurredAt: at };
+    await processInbound(await accountRow(source), [sale, asked], "poll");
+    expect(await processInbound(await accountRow(source), [asked], "webhook")).toMatchObject({ duplicates: 1 });
+    const onHand = async () =>
+      Number((await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`)[0]?.on_hand);
+    expect(await onHand()).toBe(4);
+    const warned = await sql`select sku_id from public.activity_log
+      where channel_account_id = ${source} and context->>'cancel_requested_line' = ${line}`;
+    expect(warned).toHaveLength(1);
+    expect(warned[0]?.sku_id).toBe(f.skuId);
+    const mine = async () => (await pendingCancelRequests(wsA)).filter((p) => p.orderId === order);
+    expect(await mine()).toHaveLength(1);
+    await processInbound(
+      await accountRow(source),
+      [{ type: "cancellation", externalOrderId: order, externalLineId: line, quantity: 1, occurredAt: at }],
+      "poll",
+    );
+    expect(await onHand()).toBe(5);
+    expect(await mine()).toHaveLength(0);
   });
 
   it("a sale for an unknown listing raises an unmatched_sale incident and touches no stock", async () => {

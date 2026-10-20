@@ -195,6 +195,13 @@ export const OrderItem = z.object({
   QuantityOrdered: z.number().int(),
   QuantityShipped: z.number().int().optional(),
   ItemPrice: OrdersMoney.optional(),
+  /** The buyer asked to cancel; Amazon has not decided yet. */
+  BuyerRequestedCancel: z
+    .object({
+      IsBuyerRequestedCancel: z.union([z.boolean(), z.string()]).optional(),
+      BuyerCancelReason: z.string().optional(),
+    })
+    .optional(),
 });
 
 export const OrderItemsResponse = z.object({
