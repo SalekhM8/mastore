@@ -52,54 +52,85 @@ export async function importPage(
       out.skipped++;
       continue;
     }
-    const code = skuCodeFor(channel, r);
-    let skuId: string;
-    const existing = await findSkuByCode(row.workspace_id, code);
-    if (existing) {
-      skuId = existing.id;
-      out.linked++;
-    } else {
-      const created = await createProductWithSku({
-        workspaceId: row.workspace_id,
-        title: r.title,
-        itemType: r.quantity <= 1 ? "unique" : "stocked",
-        priceMinor: r.price.amountMinor,
-        sku: code,
-      });
-      skuId = created.skuId;
-      out.created++;
-      // The seller recognises an item by its photo; keep the marketplace's photos from the start.
-      for (const [i, url] of r.photoUrls.slice(0, 12).entries()) {
-        if (!/^https:\/\//.test(url)) continue;
-        await db()`insert into public.product_photos (workspace_id, product_id, position, storage_path)
-                   values (${row.workspace_id}, ${created.productId}, ${i}, ${url})`;
+    // One listing that cannot be imported never stops the rest.
+    try {
+      const done = await importOne(row, r);
+      if (done === "skipped") out.skipped++;
+      else {
+        if (done.created) out.created++;
+        else out.linked++;
+        if (done.baselined) out.baselined++;
       }
-    }
-    await upsertImportedListing({ workspaceId: row.workspace_id, channelAccountId: row.id, skuId, remote: r });
-
-    // Baseline stock only for a SKU the ledger has never seen. A SKU already on another channel keeps its
-    // ledger quantity; any disagreement shows up as drift for the seller to resolve.
-    if ((await skuLastEventSeq(skuId)) === 0 && r.quantity > 0) {
-      await applyLedgerEvent({
-        workspaceId: row.workspace_id,
-        skuId,
-        kind: "import_baseline",
-        quantityDelta: r.quantity,
-        idempotencyKey: inboundKey({
-          channel,
-          externalAccountId: row.external_account_id,
-          resource: "listing",
-          resourceId: r.externalListingId,
-          action: "baseline",
-        }),
-        actor: `system:${channel}_import`,
-        sourceChannelAccountId: row.id,
-        metadata: { external_listing_id: r.externalListingId },
-      });
-      out.baselined++;
+    } catch (e) {
+      out.skipped++;
+      withContext({ workspaceId: row.workspace_id, channel, channelAccountId: row.id }).error(
+        { err: e, externalListingId: r.externalListingId },
+        "import listing failed",
+      );
     }
   }
   return out;
+}
+
+async function importOne(
+  row: ChannelAccountRow,
+  r: RemoteListing,
+): Promise<"skipped" | { created: boolean; baselined: boolean }> {
+  const channel = row.channel;
+  const code = skuCodeFor(channel, r);
+  let skuId: string;
+  let created = false;
+  let baselined = false;
+  const existing = await findSkuByCode(row.workspace_id, code);
+  if (existing) {
+    skuId = existing.id;
+  } else {
+    const made = await createProductWithSku({
+      workspaceId: row.workspace_id,
+      title: r.title,
+      itemType: r.quantity <= 1 ? "unique" : "stocked",
+      priceMinor: r.price.amountMinor,
+      sku: code,
+    });
+    skuId = made.skuId;
+    created = true;
+    // The seller recognises an item by its photo; keep the marketplace's photos from the start.
+    for (const [i, url] of r.photoUrls.slice(0, 12).entries()) {
+      if (!/^https:\/\//.test(url)) continue;
+      await db()`insert into public.product_photos (workspace_id, product_id, position, storage_path)
+                 values (${row.workspace_id}, ${made.productId}, ${i}, ${url})`;
+    }
+  }
+  const listing = await upsertImportedListing({
+    workspaceId: row.workspace_id,
+    channelAccountId: row.id,
+    skuId,
+    remote: r,
+  });
+  if (!listing) return "skipped";
+
+  // Baseline stock only for a SKU the ledger has never seen. A SKU already on another channel keeps its
+  // ledger quantity; any disagreement shows up as drift for the seller to resolve.
+  if ((await skuLastEventSeq(skuId)) === 0 && r.quantity > 0) {
+    await applyLedgerEvent({
+      workspaceId: row.workspace_id,
+      skuId,
+      kind: "import_baseline",
+      quantityDelta: r.quantity,
+      idempotencyKey: inboundKey({
+        channel,
+        externalAccountId: row.external_account_id,
+        resource: "listing",
+        resourceId: r.externalListingId,
+        action: "baseline",
+      }),
+      actor: `system:${channel}_import`,
+      sourceChannelAccountId: row.id,
+      metadata: { external_listing_id: r.externalListingId },
+    });
+    baselined = true;
+  }
+  return { created, baselined };
 }
 
 /** Whole import, synchronous. Used by the Inngest function step by step and by the inline fallback. */
@@ -153,7 +184,12 @@ export async function runImport(row: ChannelAccountRow, maxPages = 200): Promise
       cursor = page.value.nextCursor;
     } while (cursor && total.pages < maxPages);
   } catch (e) {
-    await setImportStatus(row.id, { state: "failed", started_at: startedAt, error: "unexpected error", ...total });
+    await setImportStatus(row.id, {
+      state: "failed",
+      started_at: startedAt,
+      error: "it stopped part-way. Press Import again; anything already imported is kept",
+      ...total,
+    });
     log.error({ err: e }, "import crashed");
     throw e;
   }

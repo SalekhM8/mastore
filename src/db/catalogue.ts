@@ -42,11 +42,27 @@ export async function upsertImportedListing(input: {
   channelAccountId: string;
   skuId: string;
   remote: RemoteListing;
-}): Promise<{ id: string; created: boolean }> {
+}): Promise<{ id: string; created: boolean } | null> {
   const sql = db();
   const r = input.remote;
   const model = typeof r.externalIds.listingModel === "string" ? r.externalIds.listingModel : null;
   const status = r.status === "active" ? "active" : r.status === "ended" ? "ended" : "draft";
+  // One listing per SKU per account. A row Mastore made for this SKU under another id (a publish that
+  // was retried, a product the marketplace recreated) takes the marketplace's current id, unless that
+  // row is still live elsewhere on the account: then this is a second listing of the same SKU, left out.
+  const [other] = await sql<{ id: string; external_listing_id: string; status: string }[]>`
+    select id, external_listing_id, status from public.channel_listings
+    where channel_account_id = ${input.channelAccountId} and sku_id = ${input.skuId}
+      and external_listing_id <> ${r.externalListingId}`;
+  if (other) {
+    const stale = other.external_listing_id.startsWith("pending:") || other.status !== "active";
+    if (!stale) return null;
+    const [taken] = await sql<{ id: string }[]>`
+      select id from public.channel_listings
+      where channel_account_id = ${input.channelAccountId} and external_listing_id = ${r.externalListingId}`;
+    if (taken) return null;
+    await sql`update public.channel_listings set external_listing_id = ${r.externalListingId} where id = ${other.id}`;
+  }
   const rows = await sql<{ id: string; created: boolean }[]>`
     insert into public.channel_listings
       (workspace_id, channel_account_id, sku_id, external_listing_id, external_ids, listing_model, status, managed,
