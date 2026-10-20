@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { getChannelAccount } from "@/db/channel-accounts";
+import { bufferFor } from "@/domain/ledger/buffer";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { requireWorkspace } from "@/lib/workspace";
 import { saveShopDefaults } from "./actions";
@@ -280,6 +281,29 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
                 <option value="none">Keep the price as it is</option>
                 <option value="99">Round up to end in .99</option>
               </select>,
+            )}
+          </div>
+          <div className="flex flex-col gap-4 border-t border-line pt-5">
+            <p className="text-sm text-ink-2">
+              Stock on {label}. Hold some back so your last items sell on shops that update straight away, and the same
+              item is never sold twice.
+            </p>
+            {field(
+              "stock_buffer",
+              "Hold back",
+              <input
+                id="stock_buffer"
+                name="stock_buffer"
+                type="number"
+                min={0}
+                max={50}
+                inputMode="numeric"
+                defaultValue={String(bufferFor(row.channel, d))}
+                className={inputClass}
+              />,
+              row.channel === "amazon"
+                ? "Amazon takes 5 to 15 minutes to show a new number, so it holds back 1 by default: with 3 in stock, Amazon shows 2. One-off items are never held back."
+                : "With 3 in stock and 1 held back, this shop shows 2. One-off items are never held back. 0 shows everything.",
             )}
           </div>
           <div>

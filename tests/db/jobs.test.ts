@@ -593,3 +593,32 @@ describe("shop health", () => {
     expect("ok" in r && r.ok).toBe(true);
   });
 });
+
+describe("hold back", () => {
+  it("a shop is sent the real count less its hold-back, the check leaves that alone, and an edit there maps back", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acct = await connectedAccount(wsA, `store-hold-${randomUUID().slice(0, 6)}`);
+    await sql`update public.channel_accounts set account_settings = account_settings || ${sql.json({ defaults: { stock_buffer: "1" } })} where id = ${acct}`;
+    const listing = await listingOn(wsA, acct, f.skuId, "hold-1", "Book");
+    await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id = ${listing}`;
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 5, key: `base:${f.skuId}` });
+    const [job] = await sql<{ id: string }[]>`
+      select id from public.push_jobs where channel_listing_id = ${listing} and status = 'queued' and kind = 'stock' order by created_at desc limit 1`;
+    expect(await runPushJob("storefront", job?.id as string)).toEqual({ outcome: "succeeded" });
+    // 5 in stock, 1 held back: the shop shows 4.
+    expect(fake.pushed.filter((p) => p.externalListingId === "hold-1").at(-1)?.value).toBe(4);
+
+    await reconcileListingsForAccount(await accountRow(acct));
+    const onHand = async () =>
+      Number((await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`)[0]?.on_hand);
+    expect(await onHand()).toBe(5);
+    const corrections =
+      await sql`select 1 from public.activity_log where channel_account_id = ${acct} and message like ${"%Correcting%"}`;
+    expect(corrections).toHaveLength(0);
+
+    // The seller types 6 on that shop: with 1 held back, that means 7 in stock.
+    fake.seedRemote("hold-1", 6);
+    await reconcileListingsForAccount(await accountRow(acct));
+    expect(await onHand()).toBe(7);
+  });
+});

@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import {
   addOwnFields,
   getListing,
+  itemTypeForSku,
   recordListingDetails,
   recordListingReview,
   recordPushApplied,
@@ -14,6 +15,7 @@ import {
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { claimPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
 import type { Channel, PushResult } from "@/domain/channels/types";
+import { bufferFor, shownQuantity } from "@/domain/ledger/buffer";
 import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
 import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
@@ -114,7 +116,10 @@ export async function runPushJob(
   let result: PushResult<unknown>;
   const account = loaded.context;
   const ref = toListingRef(listing);
-  const quantity = job.desired.quantity ?? 0;
+  // Mastore's real count, and what this shop is sent once its hold-back is taken off.
+  const real = job.desired.quantity ?? 0;
+  const held = bufferFor(channel, account.settings.defaults as Record<string, unknown> | undefined);
+  const quantity = shownQuantity(real, held, await itemTypeForSku(listing.sku_id));
   switch (job.kind) {
     case "stock":
     case "relist":
@@ -187,7 +192,11 @@ export async function runPushJob(
       break;
     }
     case "listing_create": {
-      const created = await connector.createListing(account, job.desired.draft);
+      const draft = job.desired.draft as { quantity?: number } | undefined;
+      const created = await connector.createListing(
+        account,
+        draft && typeof draft.quantity === "number" ? { ...draft, quantity } : job.desired.draft,
+      );
       if (created.kind === "ok") {
         await finalizeCreatedListing({
           listingId: listing.id,

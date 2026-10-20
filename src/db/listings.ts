@@ -1,4 +1,5 @@
 import type { ListingRef } from "@/connectors/contract";
+import type { ItemType } from "@/domain/channels/types";
 import { db, json } from "./client";
 
 export interface ChannelListingRow {
@@ -93,12 +94,25 @@ export async function listManagedListings(
  * After following a quantity change made on the channel itself: that listing already shows the new
  * number, so record it as pushed and desired at the ledger event that recorded it.
  */
-export async function recordChannelEditFollowed(listingId: string, quantity: number, eventSeq: number): Promise<void> {
+export async function recordChannelEditFollowed(
+  listingId: string,
+  quantity: number,
+  eventSeq: number,
+  /** The real count, when the shop holds some back (it shows fewer than Mastore has). */
+  realOnHand: number = quantity,
+): Promise<void> {
   await db()`
     update public.channel_listings
-    set desired_quantity = ${quantity}, pushed_quantity = ${quantity}, remote_quantity = ${quantity},
+    set desired_quantity = ${realOnHand}, pushed_quantity = ${quantity}, remote_quantity = ${quantity},
         remote_checked_at = now(), applied_ledger_seq = greatest(applied_ledger_seq, ${eventSeq})
     where id = ${listingId}`;
+}
+
+/** Stocked or one-off: decides whether a shop's hold-back applies. */
+export async function itemTypeForSku(skuId: string): Promise<ItemType> {
+  const rows = await db()<{ item_type: ItemType }[]>`
+    select p.item_type from public.skus s join public.products p on p.id = s.product_id where s.id = ${skuId}`;
+  return rows[0]?.item_type ?? "stocked";
 }
 
 export async function skuLastEventSeq(skuId: string): Promise<number> {

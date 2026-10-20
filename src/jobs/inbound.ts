@@ -2,10 +2,17 @@ import type { ChannelAccountRow } from "@/db/channel-accounts";
 import { setAccountStatus } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { findListingByExternalId, recordListingStatus, recordRemoteQuantity, toListingRef } from "@/db/listings";
+import {
+  findListingByExternalId,
+  itemTypeForSku,
+  recordListingStatus,
+  recordRemoteQuantity,
+  toListingRef,
+} from "@/db/listings";
 import { logActivity, raiseIncident } from "@/db/ops";
 import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
+import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
 import { planInbound } from "@/domain/ledger/inbound";
 import { withContext } from "@/lib/log";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
@@ -143,12 +150,15 @@ export async function processInbound(
           await recordRemoteQuantity(listing.id, quantity);
           if (listing.managed && listing.sku_id && status !== "ended") {
             const onHand = await currentOnHand(listing.sku_id);
-            if (quantity !== onHand) {
+            // This shop shows the real count less its hold-back; compare like with like.
+            const held = bufferFor(channel, account.account_settings.defaults as Record<string, unknown> | undefined);
+            const itemType = await itemTypeForSku(listing.sku_id);
+            if (quantity !== shownQuantity(onHand, held, itemType)) {
               const result = await applyLedgerEvent({
                 workspaceId: account.workspace_id,
                 skuId: listing.sku_id,
                 kind: "manual_adjust",
-                quantityDelta: quantity - onHand,
+                quantityDelta: onHandFromShown(quantity, held, itemType) - onHand,
                 idempotencyKey: `${channel}:${account.external_account_id}:listing:${plan.externalListingId}:edit:${inbound.occurredAt}`,
                 actor: `system:${channel}_edit`,
                 sourceChannelAccountId: account.id,

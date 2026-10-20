@@ -12,6 +12,7 @@ import {
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
+import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
 import { withContext } from "@/lib/log";
 import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
@@ -139,8 +140,11 @@ export async function reconcileListingsForAccount(
   // A listing whose live quantity differs from what Mastore last pushed was changed on the channel
   // (by the seller, or by a sale). Pull this account's orders first so a sale is recorded as a sale;
   // whatever difference is left after that is a seller edit, and Mastore follows it.
+  // What each listing should show: the real count less this shop's hold-back (stocked items only).
+  const held = bufferFor(channel, row.account_settings.defaults as Record<string, unknown> | undefined);
+  const expected = (l: (typeof listings)[number]) => shownQuantity(l.desired_quantity, held, l.item_type);
   const changedOnChannel = (l: (typeof listings)[number], q: number) =>
-    l.pushed_quantity !== null && q !== Number(l.pushed_quantity) && q !== l.desired_quantity;
+    l.pushed_quantity !== null && q !== Number(l.pushed_quantity) && q !== expected(l);
   if (
     listings.some((l) => {
       const q = remote.value.get(l.external_listing_id);
@@ -159,19 +163,19 @@ export async function reconcileListingsForAccount(
     if (q === undefined) continue;
     await recordRemoteQuantity(l.id, q);
     const inFlight = Number(l.applied_ledger_seq) !== Number(l.last_event_seq);
-    if (q === l.desired_quantity || inFlight || !l.sku_id) continue;
+    if (q === expected(l) || inFlight || !l.sku_id) continue;
     if (changedOnChannel(l, q)) {
       const result = await applyLedgerEvent({
         workspaceId: row.workspace_id,
         skuId: l.sku_id,
         kind: "manual_adjust",
-        quantityDelta: q - l.on_hand,
+        quantityDelta: onHandFromShown(q, held, l.item_type) - l.on_hand,
         idempotencyKey: `${channel}:${row.external_account_id}:listing:${l.external_listing_id}:poll-edit:${l.pushed_quantity}->${q}:${l.last_event_seq}`,
         actor: `system:${channel}_edit`,
         sourceChannelAccountId: row.id,
         metadata: { remote_quantity: q, previous_on_hand: l.on_hand, source: "listing_poll" },
       });
-      await recordChannelEditFollowed(l.id, q, Number(result.event_seq));
+      await recordChannelEditFollowed(l.id, q, Number(result.event_seq), Number(result.on_hand));
       if (!result.duplicate) {
         followed++;
         followJobs.push(...result.job_ids);
@@ -230,7 +234,7 @@ export async function reconcileListingsForAccount(
   const jobIds: string[] = [];
   for (const l of drifted) {
     const remoteQty = l.remote_quantity ?? 0;
-    const dangerous = remoteQty > l.desired_quantity; // marketplace can oversell
+    const dangerous = remoteQty > expected(l); // marketplace can oversell
     const id = await enqueueStockJob({
       workspaceId: row.workspace_id,
       channelAccountId: row.id,
@@ -246,7 +250,7 @@ export async function reconcileListingsForAccount(
       channelAccountId: row.id,
       skuId: l.sku_id,
       level: dangerous ? "warn" : "info",
-      message: `${label}: ${l.title_snapshot ?? l.external_listing_id} showed ${remoteQty} but should be ${l.desired_quantity}. Correcting.`,
+      message: `${label}: ${l.title_snapshot ?? l.external_listing_id} showed ${remoteQty} but should be ${expected(l)}${expected(l) !== l.desired_quantity ? ` (${l.desired_quantity} in stock, ${l.desired_quantity - expected(l)} held back on ${label})` : ""}. Correcting.`,
       context: { listing_id: l.id },
     });
   }

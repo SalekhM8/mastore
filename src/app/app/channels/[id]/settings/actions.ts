@@ -11,6 +11,7 @@ const Price = z.object({
   price_adjust_type: z.enum(["none", "percent", "fixed"]),
   price_adjust_value: z.coerce.number().min(-90).max(500).default(0),
   price_round: z.enum(["none", "99"]),
+  stock_buffer: z.coerce.number().int().min(0).max(50).default(0),
 });
 
 const Ebay = z.object({
@@ -53,6 +54,7 @@ export async function saveShopDefaults(formData: FormData): Promise<void> {
         : price.data.price_adjust_value,
     ),
     price_round: price.data.price_round,
+    stock_buffer: String(price.data.stock_buffer),
   };
   let defaults: Record<string, string>;
   if (row.channel === "ebay") {
