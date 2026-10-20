@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { MarketplaceProblem, MarketplaceWaiting } from "@/components/app/MarketplaceStatus";
+import { MarketplaceProblem } from "@/components/app/MarketplaceStatus";
 import { Badge } from "@/components/ui";
 import { IconArrowRight } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -218,16 +218,6 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
           <span className="t-small text-bad-ink">{p.listing.error}</span>
         ) : null}
       </div>
-      {live && p.listing?.review?.state === "processing" ? (
-        <div className="pl-7">
-          <MarketplaceWaiting label={p.label} />
-        </div>
-      ) : null}
-      {live && p.listing?.review?.state === "problem" && p.listing.review.message ? (
-        <div className="pl-7">
-          <MarketplaceProblem label={p.label} message={p.listing.review.message} action={p.listing.review.action} />
-        </div>
-      ) : null}
       {!live && !pending && p.blocker ? (
         <div className="pl-7">
           <MarketplaceProblem label={p.label} message={p.blocker.message} action={p.blocker.action} watching={false} />

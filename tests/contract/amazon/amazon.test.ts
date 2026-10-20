@@ -473,6 +473,43 @@ describe("Amazon listing edits and reads", () => {
     });
   });
 
+  it("while Amazon builds a new offer its quantity is unknown: never read as 0, so stock is left alone", async () => {
+    // Shape seen on amazon.co.uk, 20 Oct 2026: for about 75 minutes after publishing, Amazon reported no
+    // live quantity; Mastore read that as 0 and set the seller's stock to 0.
+    const building = {
+      sku: "MAS-TEE-001",
+      summaries: [
+        {
+          marketplaceId: MP,
+          asin: "1036979954",
+          productType: "ABIS_BOOK",
+          status: ["DISCOVERABLE"],
+          itemName: "Allah & Me",
+        },
+      ],
+      attributes: {
+        fulfillment_availability: [{ fulfillment_channel_code: "DEFAULT", quantity: 20 }],
+        purchasable_offer: [
+          {
+            currency: "GBP",
+            audience: "ALL",
+            our_price: [{ schedule: [{ value_with_tax: 7.99 }] }],
+            marketplace_id: MP,
+          },
+        ],
+      },
+      offers: [],
+      fulfillmentAvailability: [],
+      issues: [],
+    };
+    const { c } = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(building)) });
+    const q = await c.pullListingQuantities(account, [tee]);
+    expect(q.kind).toBe("ok");
+    if (q.kind === "ok") expect(q.value.has("MAS-TEE-001")).toBe(false);
+    const snap = await c.snapshotListing(account, tee);
+    expect(snap.kind === "ok" && snap.value.available).toBe(20);
+  });
+
   it("an offer attached to the catalogue page but not yet buyable is still waiting, not live", async () => {
     // Shape seen on amazon.co.uk, 20 Oct 2026: Seller Central "Missing offer" while Amazon builds it.
     const item = {

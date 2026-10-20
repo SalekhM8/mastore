@@ -385,7 +385,8 @@ export class AmazonConnector implements ChannelConnector {
         continue;
       }
       if (r.kind !== "ok") return r;
-      out.set(ref.externalListingId, r.value.available);
+      // No live quantity yet (Amazon still building the offer): leave it out, so nothing follows it.
+      if (r.value.liveQuantity !== undefined) out.set(ref.externalListingId, r.value.liveQuantity);
     }
     return { kind: "ok", value: out };
   }

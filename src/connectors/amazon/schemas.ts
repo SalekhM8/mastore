@@ -129,6 +129,9 @@ export const ListingItem = z.object({
           }),
         )
         .optional(),
+      fulfillment_availability: z
+        .array(z.object({ fulfillment_channel_code: z.string().optional(), quantity: z.number().int().optional() }))
+        .optional(),
     })
     .passthrough()
     .optional(),

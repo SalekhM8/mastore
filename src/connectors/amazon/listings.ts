@@ -259,6 +259,11 @@ export interface ListingSnapshot {
   readonly productType?: string;
   readonly title: string;
   readonly available: number;
+  /**
+   * The quantity buyers can buy, as Amazon reports it. Undefined while Amazon is still building a new
+   * offer (it reports no quantity at all then): unknown, never 0, so stock is never followed from it.
+   */
+  readonly liveQuantity?: number;
   readonly priceMinor: number;
   readonly buyable: boolean;
   readonly photoUrl?: string;
@@ -299,12 +304,17 @@ function toSnapshot(item: ReturnType<typeof ListingItem.parse>): ListingSnapshot
     (p) => (!p.marketplace_id || p.marketplace_id === UK_MARKETPLACE_ID) && (!p.audience || p.audience === "ALL"),
   )?.our_price[0]?.schedule[0]?.value_with_tax;
   const setPrice = submitted !== undefined ? Math.round(submitted * 100) : undefined;
+  const submittedQuantity = item.attributes?.fulfillment_availability?.find(
+    (f) => !f.fulfillment_channel_code || f.fulfillment_channel_code === MFN_CHANNEL,
+  )?.quantity;
   return {
     sku: item.sku,
     ...(summary?.asin ? { asin: summary.asin } : {}),
     ...(summary?.productType ? { productType: summary.productType } : {}),
     title: summary?.itemName ?? "",
-    available: mfn?.quantity ?? 0,
+    // While Amazon builds a new offer it reports no live quantity; the submitted one is what it will have.
+    available: mfn?.quantity ?? submittedQuantity ?? 0,
+    ...(mfn?.quantity !== undefined ? { liveQuantity: mfn.quantity } : {}),
     priceMinor: setPrice ?? (offer ? toMinor(offer.price.amount) : 0),
     buyable: summary?.status.includes("BUYABLE") ?? false,
     ...(summary?.mainImage?.link ? { photoUrl: summary.mainImage.link } : {}),

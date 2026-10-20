@@ -41,7 +41,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
     supabase
       .from("products")
       .select(
-        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_payload, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
+        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, external_ids, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_payload, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
       )
       .eq("workspace_id", workspace.id)
       .eq("id", id)
@@ -79,13 +79,20 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       status: string;
       managed: boolean;
       external_listing_id: string;
+      external_ids: Record<string, string> | null;
       pushed_quantity: number | null;
       last_error: unknown;
       channel_account_id: string;
       price_minor: number | string | null;
       title_snapshot: string | null;
       channel_payload?: {
-        review?: { state?: string; message?: string; badge?: string; action?: { label: string; url: string } };
+        review?: {
+          state?: string;
+          message?: string;
+          badge?: string;
+          action?: { label: string; url: string };
+          checked_at?: string;
+        };
       } | null;
       own_fields: string[] | null;
       channel_accounts: { channel: string; display_name: string; deleted_at: string | null } | null;
@@ -241,6 +248,12 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                           <div className="mt-2">
                             <MarketplaceWaiting
                               label={l.channel_accounts ? channelName(l.channel_accounts.channel) : "The marketplace"}
+                              since={l.channel_payload.review.checked_at}
+                              reference={
+                                l.channel_accounts?.channel === "amazon"
+                                  ? `SKU ${l.external_listing_id}${l.external_ids?.asin ? `, ASIN ${l.external_ids.asin}` : ""}`
+                                  : `listing ${l.external_listing_id}`
+                              }
                             />
                           </div>
                         ) : null}
