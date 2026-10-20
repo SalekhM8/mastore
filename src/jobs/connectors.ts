@@ -52,6 +52,9 @@ export function getConnector(channel: Channel): ChannelConnector | null {
         env: e.AMAZON_ENV,
         draft: e.AMAZON_APP_DRAFT,
         ...(e.AMAZON_FORWARD_SECRET ? { forwardSecret: e.AMAZON_FORWARD_SECRET } : {}),
+        ...(e.AMAZON_NOTIFICATION_DESTINATION_ID
+          ? { notificationDestinationId: e.AMAZON_NOTIFICATION_DESTINATION_ID }
+          : {}),
       });
       return amazon;
     }

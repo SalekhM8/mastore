@@ -24,7 +24,7 @@ import * as auth from "./auth";
 import * as catalog from "./catalog";
 import { type AmazonConfig, UK_MARKETPLACE_ID } from "./config";
 import * as listings from "./listings";
-import { parseOrderChange, verifyForwarded } from "./notifications";
+import { parseOrderChange, subscribeSeller, verifyForwarded } from "./notifications";
 import * as orders from "./orders";
 import * as reports from "./reports";
 
@@ -330,6 +330,12 @@ export class AmazonConnector implements ChannelConnector {
             : { state: "processing" },
       },
     };
+  }
+
+  /** Order changes for this seller go to Mastore's queue, and from there straight to Mastore. */
+  async subscribeSellerEvents(account: AccountContext): Promise<PushResult> {
+    if (!this.cfg.notificationDestinationId) return { kind: "ok", value: undefined };
+    return subscribeSeller(this.cfg, account.credentials.accessToken, this.cfg.notificationDestinationId);
   }
 
   async listingRestriction(

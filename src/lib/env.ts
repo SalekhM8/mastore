@@ -31,6 +31,7 @@ const serverSchema = z.object({
     .transform((v) => v === "1" || v === "true"),
   /** Shared secret the AWS forwarder signs notification bodies with. */
   AMAZON_FORWARD_SECRET: z.string().min(32).optional(),
+  AMAZON_NOTIFICATION_DESTINATION_ID: z.string().optional(),
   ETSY_KEYSTRING: z.string().optional(),
   ETSY_SHARED_SECRET: z.string().optional(),
   /** Signing secret from Etsy's webhook portal (whsec_…). */

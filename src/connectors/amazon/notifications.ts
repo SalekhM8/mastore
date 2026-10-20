@@ -1,7 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import type { NormalisedInbound } from "@/domain/channels/types";
+import type { NormalisedInbound, PushResult } from "@/domain/channels/types";
 import type { RawWebhookRequest, WebhookVerification } from "../contract";
+import { appToken } from "./auth";
 import type { AmazonConfig } from "./config";
+import { apiHeaders, apiUrl, classify, exchange } from "./http";
 import { NotificationEnvelope, OrderChangeNotification } from "./schemas";
 
 /**
@@ -94,4 +96,72 @@ export function parseOrderChange(payload: unknown): readonly NormalisedInbound[]
     quantity: item.Quantity,
     occurredAt: at,
   }));
+}
+
+/**
+ * Notifications API: where Amazon sends (the SQS queue, registered once per app with a grantless
+ * token) and what each seller is subscribed to (per seller, with their own token). Only ORDER_CHANGE:
+ * LISTINGS_ITEM_MFN_QUANTITY_CHANGE also fires for Amazon's own sales and cancellations, minutes before
+ * the order says so, and following it would count a sale twice. See infra/amazon-forwarder/README.md.
+ */
+export const SUBSCRIBED_TYPES = ["ORDER_CHANGE"] as const;
+
+/** Registers the SQS queue as this app's destination, or returns the one already registered. */
+export async function ensureDestination(cfg: AmazonConfig, sqsArn: string): Promise<PushResult<string>> {
+  const t = await appToken(cfg);
+  if (t.kind !== "ok") return t;
+  const list = await exchange(cfg, apiUrl(cfg, "/notifications/v1/destinations"), {
+    method: "GET",
+    headers: apiHeaders(t.value.token),
+  });
+  if (list.kind !== "ok") return list;
+  if (list.value.status >= 200 && list.value.status < 300) {
+    const found = (
+      (list.value.json as { payload?: { destinationId: string; resource?: { sqs?: { arn?: string } } }[] }).payload ??
+      []
+    ).find((d) => d.resource?.sqs?.arn === sqsArn);
+    if (found) return { kind: "ok", value: found.destinationId };
+  }
+  const res = await exchange(cfg, apiUrl(cfg, "/notifications/v1/destinations"), {
+    method: "POST",
+    headers: apiHeaders(t.value.token),
+    body: JSON.stringify({ name: "mastore-amazon-notifications", resourceSpecification: { sqs: { arn: sqsArn } } }),
+  });
+  if (res.kind !== "ok") return res;
+  if (res.value.status < 200 || res.value.status >= 300) return classify(res.value, "notification destination");
+  const id = (res.value.json as { payload?: { destinationId?: string } }).payload?.destinationId;
+  return id
+    ? { kind: "ok", value: id }
+    : { kind: "terminal", code: "amazon.destination.shape", messageForSeller: "Amazon returned no destination id." };
+}
+
+/** Subscribes one seller to each type. Already subscribed is success. */
+export async function subscribeSeller(
+  cfg: AmazonConfig,
+  sellerToken: string,
+  destinationId: string,
+): Promise<PushResult> {
+  for (const type of SUBSCRIBED_TYPES) {
+    const res = await exchange(cfg, apiUrl(cfg, `/notifications/v1/subscriptions/${type}`), {
+      method: "POST",
+      headers: apiHeaders(sellerToken),
+      body: JSON.stringify({
+        payloadVersion: "1.0",
+        destinationId,
+        // ORDER_CHANGE needs a filter: every status change (new, cancelled, shipped) and buyer requests
+        // (a cancellation asked for before Amazon has processed it). Amazon rejects a marketplace filter here.
+        processingDirective: {
+          eventFilter: {
+            eventFilterType: "ORDER_CHANGE",
+            orderChangeTypes: ["OrderStatusChange", "BuyerRequestedChange"],
+          },
+        },
+      }),
+    });
+    if (res.kind !== "ok") return res;
+    // 409: a subscription for this seller and type already exists.
+    if (res.value.status === 409) continue;
+    if (res.value.status < 200 || res.value.status >= 300) return classify(res.value, `${type} subscription`);
+  }
+  return { kind: "ok", value: undefined };
 }

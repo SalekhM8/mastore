@@ -710,6 +710,39 @@ describe("Amazon orders", () => {
   });
 });
 
+describe("Amazon notification subscription", () => {
+  it("subscribes the seller to ORDER_CHANGE with the order filter Amazon requires; already subscribed is fine", async () => {
+    const { c, calls } = connector(
+      { "POST /notifications/v1/subscriptions/ORDER_CHANGE": () => json('{"payload":{"subscriptionId":"s1"}}') },
+      { notificationDestinationId: "dest-1" },
+    );
+    expect(await c.subscribeSellerEvents(account)).toEqual({ kind: "ok", value: undefined });
+    const body = JSON.parse(calls[0]?.body ?? "{}");
+    // Shape Amazon accepted on 20 Oct 2026; with marketplaceIds in the filter it returns 400.
+    expect(body).toEqual({
+      payloadVersion: "1.0",
+      destinationId: "dest-1",
+      processingDirective: {
+        eventFilter: {
+          eventFilterType: "ORDER_CHANGE",
+          orderChangeTypes: ["OrderStatusChange", "BuyerRequestedChange"],
+        },
+      },
+    });
+    const again = connector(
+      { "POST /notifications/v1/subscriptions/ORDER_CHANGE": () => json('{"errors":[{"code":"Conflict"}]}', 409) },
+      { notificationDestinationId: "dest-1" },
+    );
+    expect((await again.c.subscribeSellerEvents(account)).kind).toBe("ok");
+  });
+
+  it("without a registered destination it subscribes nothing", async () => {
+    const { c, calls } = connector({});
+    expect((await c.subscribeSellerEvents(account)).kind).toBe("ok");
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe("Amazon notifications (forwarded from SQS)", () => {
   it("verifies the forwarder's HMAC, routes by seller id and exposes the order id", async () => {
     const { c } = connector({});

@@ -17,6 +17,8 @@ export interface AmazonConfig {
    * small forwarder posts them to our webhook, signing the body with this secret (HMAC-SHA256, hex).
    */
   readonly forwardSecret?: string;
+  /** The Notifications API destination (our SQS queue), registered once. Sellers are subscribed to it on connect. */
+  readonly notificationDestinationId?: string;
   /** Injected for tests. Defaults to global fetch. */
   readonly fetch?: typeof fetch;
   /** Pause between listing reads in one check, to stay under Amazon's rate. Tests set 0. Default 250. */
