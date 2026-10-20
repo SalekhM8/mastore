@@ -31,6 +31,8 @@ export const Offering = z.object({
   is_enabled: z.boolean().optional(),
   is_deleted: z.boolean().optional(),
   price: Money.optional(),
+  /** Etsy refuses an inventory write that leaves it off any offering ("All offerings need readiness state"). */
+  readiness_state_id: z.number().int().optional().nullable(),
 });
 
 export const InventoryProduct = z.object({

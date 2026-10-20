@@ -192,7 +192,11 @@ describe("Etsy stock and price", () => {
     expect(put?.headers["content-type"]).toBe("application/json");
     expect(JSON.parse(put?.body ?? "{}")).toEqual({
       products: [
-        { sku: "MAS-TEE-001", property_values: [], offerings: [{ price: 12.5, quantity: 3, is_enabled: true }] },
+        {
+          sku: "MAS-TEE-001",
+          property_values: [],
+          offerings: [{ price: 12.5, quantity: 3, is_enabled: true, readiness_state_id: 1524784151988 }],
+        },
       ],
       price_on_property: [],
       quantity_on_property: [],
@@ -234,6 +238,7 @@ describe("Etsy stock and price", () => {
       price: 19.99,
       quantity: 4,
       is_enabled: true,
+      readiness_state_id: 1524784151988,
     });
   });
 
@@ -331,6 +336,8 @@ describe("Etsy listing creation and edits", () => {
     const inv = calls.find((r) => r.method === "PUT");
     expect(JSON.parse(inv?.body ?? "{}").products[0].sku).toBe("MAS-TEE-001");
     expect(JSON.parse(inv?.body ?? "{}").products[0].offerings[0].quantity).toBe(5);
+    // Etsy refuses an offering without it ("All offerings need readiness state", 20 Oct 2026).
+    expect(JSON.parse(inv?.body ?? "{}").products[0].offerings[0].readiness_state_id).toBe(1524784151988);
     const image = calls.find((r) => r.method === "POST" && r.url.endsWith("/images"));
     expect(image?.formData?.get("rank")).toBe("1");
     expect(image?.formData?.get("image")).toBeInstanceOf(Blob);
@@ -389,6 +396,35 @@ describe("Etsy listing creation and edits", () => {
       code: "etsy.processing.no_permission",
       messageForSeller: expect.stringContaining("choose ready to dispatch in 1 to 2 days"),
     });
+  });
+
+  it("a step that fails after the draft exists takes the draft away, so trying again leaves no duplicate", async () => {
+    const { c, calls } = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json(
+          JSON.stringify({
+            count: 1,
+            results: [
+              {
+                readiness_state_id: 550033,
+                readiness_state: "ready_to_ship",
+                min_processing_days: 1,
+                max_processing_days: 3,
+              },
+            ],
+          }),
+        ),
+      "POST /v3/application/shops/44556677/listings": () => json(fixture("listing_draft_created.json"), 201),
+      "GET /v3/application/listings/1706009999/inventory": () => json(fixture("inventory.json")),
+      "PUT /v3/application/listings/1706009999/inventory": () =>
+        json('{"error":"All offerings need readiness state"}', 400),
+      "DELETE /v3/application/listings/1706009999": () => new Response(null, { status: 204 }),
+    });
+    const r = await c.createListing(account, draft);
+    expect(r).toMatchObject({ kind: "terminal", messageForSeller: "All offerings need readiness state" });
+    expect(calls.some((x) => x.method === "DELETE" && x.url.endsWith("/listings/1706009999"))).toBe(true);
   });
 
   it("a new item defaults to when_made 2020_2026 and honours explicit Etsy hints", async () => {

@@ -224,6 +224,7 @@ async function updateInventory(
             change.priceMinor !== undefined ? change.priceMinor / 100 : o.price ? o.price.amount / o.price.divisor : 0,
           quantity: change.quantity !== undefined ? change.quantity : o.quantity,
           is_enabled: o.is_enabled ?? true,
+          ...(o.readiness_state_id ? { readiness_state_id: o.readiness_state_id } : {}),
         })),
     }));
   if (products.length === 0) {
@@ -499,16 +500,25 @@ export async function createListing(
     return { kind: "terminal", code: "etsy.listing.shape", messageForSeller: "Etsy returned an unexpected listing." };
   }
   const listingId = String(parsed.data.listing_id);
+  // Until it is activated the listing is a draft only Mastore made. A step that fails takes it away
+  // again, so trying again never leaves a second draft behind in the seller's shop.
+  const failed = async (r: Exclude<PushResult, { kind: "ok" }>) => {
+    await exchange(cfg, apiUrl(`/listings/${encodeURIComponent(listingId)}`), {
+      method: "DELETE",
+      headers: headers(cfg, token),
+    });
+    return r;
+  };
 
   const withSku = await updateInventory(cfg, token, listingId, { sku: draft.sku, quantity: draft.quantity }, "listing");
-  if (withSku.kind !== "ok") return withSku;
+  if (withSku.kind !== "ok") return failed(withSku);
   if (draft.photoUrls.length > 0) {
     const imaged = await replaceImages(cfg, token, shopId, listingId, draft.photoUrls);
-    if (imaged.kind !== "ok") return imaged;
+    if (imaged.kind !== "ok") return failed(imaged);
   }
   if (draft.quantity > 0) {
     const live = await setState(cfg, token, shopId, listingId, "active");
-    if (live.kind !== "ok") return live;
+    if (live.kind !== "ok") return failed(live);
   }
   return { kind: "ok", value: { listingId } };
 }
