@@ -56,6 +56,8 @@ describe("import into a shop Mastore already publishes to", () => {
       quantity: 2,
       titleSnapshot: "Book C",
     });
+    // A publish that failed: the row keeps its placeholder id and shows as failed.
+    await sql`update public.channel_listings set status = 'error' where id = ${pendingId}`;
     const mug = await createProductWithSku({
       workspaceId: ws,
       title: "Mug",
@@ -95,6 +97,32 @@ describe("import into a shop Mastore already publishes to", () => {
       await sql`select 1 from public.channel_listings where channel_account_id = ${account} and external_listing_id = 'LAMP-1'`;
     expect(lamp).toHaveLength(1);
   });
+  it("a publish still in flight is left to finish, not imported as a product made on the marketplace", async () => {
+    const lamp = await createProductWithSku({
+      workspaceId: ws,
+      title: "Floor lamp",
+      itemType: "stocked",
+      priceMinor: 4000,
+      sku: "MAS-FLOOR",
+    });
+    const pendingId = await createPendingListing({
+      workspaceId: ws,
+      channelAccountId: account,
+      skuId: lamp.skuId,
+      priceMinor: 4000,
+      quantity: 1,
+      titleSnapshot: "Floor lamp",
+    });
+    const row = await getChannelAccount(account);
+    if (!row) throw new Error("no account");
+    const out = await importPage(row, [remote("FLOOR-NEW", "MAS-FLOOR", "Floor lamp")]);
+    expect(out).toMatchObject({ created: 0, linked: 0, skipped: 1 });
+    const [l] = await sql<{ external_listing_id: string; status: string }[]>`
+      select external_listing_id, status from public.channel_listings where id = ${pendingId}`;
+    expect(l?.status).toBe("pending");
+    expect(l?.external_listing_id.startsWith("pending:")).toBe(true);
+  });
+
   it("a listing still in the marketplace's review shows as waiting from the first import", async () => {
     const row = await getChannelAccount(account);
     if (!row) throw new Error("no account");

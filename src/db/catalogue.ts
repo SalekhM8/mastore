@@ -67,6 +67,9 @@ export async function upsertImportedListing(input: {
     where channel_account_id = ${input.channelAccountId} and sku_id = ${input.skuId}
       and external_listing_id <> ${r.externalListingId}`;
   if (other) {
+    // A publish still in flight records the marketplace's id itself; the marketplace's notice of the
+    // new product can arrive first, and must not be taken for a product the seller made there.
+    if (other.status === "pending") return null;
     const stale = other.external_listing_id.startsWith("pending:") || other.status !== "active";
     if (!stale) return null;
     const [taken] = await sql<{ id: string }[]>`

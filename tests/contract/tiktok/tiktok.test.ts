@@ -481,6 +481,17 @@ describe("TikTok Shop listing reads", () => {
     );
   });
 
+  it("getRemoteListing reads one product TikTok announced, in review, with its stock", async () => {
+    const pending = JSON.parse(fixture("product_detail.json"));
+    pending.data.status = "PENDING";
+    const { c } = connector({ [`GET /product/202309/products/${PRODUCT}`]: () => json(JSON.stringify(pending)) });
+    const r = await c.getRemoteListing(account, PRODUCT);
+    expect(r.kind).toBe("ok");
+    if (r.kind !== "ok") return;
+    expect([r.value.externalListingId, r.value.status, r.value.quantity]).toEqual([PRODUCT, "active", 4]);
+    expect(r.value.review).toEqual({ state: "processing" });
+  });
+
   it("a product still in TikTok's review imports with its stock", async () => {
     const search = JSON.parse(fixture("product_search.json"));
     search.data.products = [{ ...search.data.products[0], status: "PENDING" }];

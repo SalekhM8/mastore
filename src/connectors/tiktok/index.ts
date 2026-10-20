@@ -227,6 +227,18 @@ export class TikTokConnector implements ChannelConnector {
     return products.searchProducts(this.cfg, shop, cursor);
   }
 
+  /**
+   * One product TikTok just announced (a product event for an id Mastore has not seen): the seller
+   * made it in Seller Center, so it arrives in Mastore within seconds rather than at the hourly sweep.
+   */
+  async getRemoteListing(account: AccountContext, externalListingId: string): Promise<PushResult<RemoteListing>> {
+    const shop = shopOf(account);
+    if (!shop) return NO_SHOP as PushResult<never>;
+    const r = await products.getProduct(this.cfg, shop, externalListingId);
+    if (r.kind !== "ok") return r;
+    return { kind: "ok", value: products.snapshotToRemote(r.value) };
+  }
+
   private async resolve(shop: products.Shop, listing: ListingRef): Promise<PushResult<Required<Target>>> {
     const t = targetOf(listing);
     let skuId = t.skuId;
