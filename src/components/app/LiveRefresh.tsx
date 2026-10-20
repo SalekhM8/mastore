@@ -9,8 +9,9 @@ import { supabaseBrowser } from "@/lib/supabase/browser";
  * workspace's stock, listings and activity, and re-renders the page the moment a row changes.
  * RLS applies to the subscription, so a seller only hears about their own workspace.
  *
- * Fallback: if the live connection drops (laptop asleep, network change), the slow /api/live probe
- * catches anything missed, and returning to the tab always refreshes.
+ * Fallback: browsers pause background tabs (Safari closes their live connection), so whatever changed
+ * meanwhile is never announced. Returning to the tab, the connection coming back, and the network
+ * coming back each refresh the page; the slow /api/live probe catches anything else.
  */
 export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
   const router = useRouter();
@@ -28,6 +29,7 @@ export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
     const filter = `workspace_id=eq.${workspaceId}`;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let stopped = false;
+    let joined = false;
     // The live connection must carry the seller's login: without it Supabase subscribes as an anonymous
     // visitor, RLS shows it nothing, and it rejects the workspace filter. Attach the token first, and
     // again whenever it refreshes.
@@ -45,7 +47,11 @@ export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
         .on("postgres_changes", { event: "*", schema: "public", table: "channel_listings", filter }, refresh)
         .on("postgres_changes", { event: "INSERT", schema: "public", table: "activity_log", filter }, refresh)
         .on("postgres_changes", { event: "*", schema: "public", table: "return_requests", filter }, refresh)
-        .subscribe();
+        .subscribe((status) => {
+          // Joined again after a drop: changes made while it was down were never sent.
+          if (status === "SUBSCRIBED" && joined) refresh();
+          if (status === "SUBSCRIBED") joined = true;
+        });
     })();
 
     async function probe() {
@@ -63,12 +69,18 @@ export function LiveRefresh({ workspaceId }: { workspaceId: string | null }) {
     probe();
     const slow = setInterval(probe, 30_000);
     const onVisible = () => {
-      if (document.visibilityState === "visible") probe();
+      if (document.visibilityState !== "visible") return;
+      refresh();
+      void probe();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", refresh);
+    window.addEventListener("focus", onVisible);
     return () => {
       clearInterval(slow);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("focus", onVisible);
       if (pending.current) clearTimeout(pending.current);
       stopped = true;
       auth.subscription.unsubscribe();
