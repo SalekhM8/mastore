@@ -102,7 +102,7 @@ describe("Etsy OAuth", () => {
     expect(url.searchParams.get("redirect_uri")).toBe("https://mastorehq.com/connect/etsy/callback");
     expect(url.searchParams.get("state")).toBe("st4te");
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(url.searchParams.get("scope")).toBe("shops_r listings_r listings_w listings_d transactions_r");
+    expect(url.searchParams.get("scope")).toBe("shops_r shops_w listings_r listings_w listings_d transactions_r");
     const verifier = createHmac("sha256", PKCE_SECRET).update("etsy-pkce:st4te").digest("base64url");
     expect(url.searchParams.get("code_challenge")).toBe(createHash("sha256").update(verifier).digest("base64url"));
   });
@@ -372,6 +372,23 @@ describe("Etsy listing creation and edits", () => {
     });
     const create = calls.find((r) => r.method === "POST" && r.url.endsWith("/listings"));
     expect(new URLSearchParams(create?.body).get("readiness_state_id")).toBe("770044");
+  });
+
+  it("without permission to make a processing profile, the seller is told exactly what to make on Etsy", async () => {
+    // Etsy, 20 Oct 2026, a shop connected before Mastore asked for shops_w.
+    const { c } = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+      "GET /v3/application/shops/44556677/policies/return": () => json(fixture("return_policies.json")),
+      "GET /v3/application/shops/44556677/readiness-state-definitions": () => json('{"count":0,"results":[]}'),
+      "POST /v3/application/shops/44556677/readiness-state-definitions": () =>
+        json('{"error":"Access token lacks scope for this request (requires scope: shops_w)."}', 403),
+    });
+    const r = await c.createListing(account, { ...draft, attributes: { ...draft.attributes, etsy_dispatch: "1-2" } });
+    expect(r).toEqual({
+      kind: "terminal",
+      code: "etsy.processing.no_permission",
+      messageForSeller: expect.stringContaining("choose ready to dispatch in 1 to 2 days"),
+    });
   });
 
   it("a new item defaults to when_made 2020_2026 and honours explicit Etsy hints", async () => {

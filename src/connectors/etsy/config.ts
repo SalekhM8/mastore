@@ -25,7 +25,8 @@ export const ETSY_TOKEN_URL = "https://api.etsy.com/v3/public/oauth/token";
 export const ETSY_CONNECT_URL = "https://www.etsy.com/oauth/connect";
 
 /** Read shop and listings, write listings and inventory, deactivate/delete, read receipts. */
-export const SCOPES = ["shops_r", "listings_r", "listings_w", "listings_d", "transactions_r"] as const;
+// shops_w: a new shop has no processing profile, and Mastore makes the one the seller's dispatch time needs.
+export const SCOPES = ["shops_r", "shops_w", "listings_r", "listings_w", "listings_d", "transactions_r"] as const;
 
 /** Etsy has no marketplace concept; the shop's currency is the marketplace we record. */
 export const MARKETPLACE = "ETSY_GB";

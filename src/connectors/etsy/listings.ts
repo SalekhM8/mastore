@@ -385,6 +385,18 @@ export async function ensureProcessingProfile(
     }),
   });
   if (made.kind !== "ok") return made;
+  // Shops connected before Mastore asked for shops_w cannot have one made for them: say what to do.
+  if (made.value.status === 403) {
+    const days =
+      p.readiness === "made_to_order"
+        ? `made to order, ${p.min} to ${p.max} days`
+        : `ready to dispatch in ${p.min} to ${p.max} days`;
+    return {
+      kind: "terminal",
+      code: "etsy.processing.no_permission",
+      messageForSeller: `Etsy needs a processing profile on this listing. On Etsy, go to Settings, Delivery settings, Your processing profiles, Create new, and choose ${days}. Then publish again here; Mastore will use it.`,
+    };
+  }
   if (made.value.status < 200 || made.value.status >= 300) return classify(made.value, "processing profile");
   const id = (made.value.json as { readiness_state_id?: number }).readiness_state_id;
   return typeof id === "number"

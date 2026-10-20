@@ -8,7 +8,7 @@ OAuth 2.0 authorization code with PKCE. `buildAuthorizeUrl` sends the seller to 
 
 Tokens: `POST https://api.etsy.com/v3/public/oauth/token` with `client_id` in the form body and no secret. Access tokens last one hour; refresh tokens last 90 days and rotate on every refresh, so the new one always replaces the old. The access token is `<user_id>.<token>`; the prefix is kept in `extra.userId`. Every request carries `x-api-key: keystring:shared_secret` and `Authorization: Bearer`.
 
-Scopes: `shops_r listings_r listings_w listings_d transactions_r`.
+Scopes: `shops_r shops_w listings_r listings_w listings_d transactions_r`. `shops_w` lets Mastore make the processing profile (readiness state) Etsy now requires on physical listings; shops connected before 20 Oct 2026 lack it and are told to make one on Etsy.
 
 `identify` calls `GET /users/me` for the shop id, then `GET /shops/{shop_id}` for the name. Webhooks carry `shop_id`, so events route to the account by it.
 
