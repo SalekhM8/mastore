@@ -22,7 +22,7 @@ export async function followListingDetails(input: {
   const { listing, live, channel } = input;
   const label = CHANNEL_LABEL[channel];
   const mastore = await mastoreValuesForListing(listing.id);
-  const kept = changedOnMarketplace({
+  const changed = changedOnMarketplace({
     channel,
     lastKnown: {
       priceMinor: listing.price_minor === null ? null : Number(listing.price_minor),
@@ -37,15 +37,29 @@ export async function followListingDetails(input: {
           },
         }
       : {}),
-  }).filter((f) => !(listing.own_fields ?? []).includes(f));
-  if (kept.length > 0) {
-    await addOwnFields(listing.id, kept);
+  });
+  const own = listing.own_fields ?? [];
+  const kept = changed.filter((f) => !own.includes(f));
+  // A value the listing already keeps as its own, changed again on the marketplace: nothing to keep,
+  // but the seller still sees that it changed and to what.
+  const changedAgain = changed.filter((f) => own.includes(f));
+  const pounds = (m: number) => `£${(m / 100).toFixed(2)}`;
+  const what = (fields: readonly string[]) =>
+    fields
+      .map((f) =>
+        f === "price"
+          ? `price ${listing.price_minor !== null ? `from ${pounds(Number(listing.price_minor))} ` : ""}to ${pounds(live.priceMinor)}`
+          : `title to "${live.title}"`,
+      )
+      .join(" and ");
+  if (kept.length > 0) await addOwnFields(listing.id, kept);
+  if (kept.length > 0 || changedAgain.length > 0) {
     await logActivity({
       workspaceId: input.workspaceId,
       channelAccountId: input.accountId,
       skuId: listing.sku_id,
-      message: `${label}: ${kept.join(" and ")} changed on ${label}. Only ${label} has it; your other marketplaces are unchanged.`,
-      context: { kept, source: input.source },
+      message: `${label}: ${what([...kept, ...changedAgain])} changed on ${label}. Only ${label} has it; your product and other marketplaces are unchanged.`,
+      context: { kept, changed_again: changedAgain, source: input.source },
     });
   }
   if (live.priceMinor > 0 || live.title) {

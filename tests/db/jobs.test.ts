@@ -458,6 +458,17 @@ describe("price edits made on a marketplace that sends no message for them", () 
       select own_fields, price_minor from public.channel_listings where id = ${listing}`;
     expect(l?.own_fields).toEqual(["price"]);
     expect(Number(l?.price_minor)).toBe(4500);
+
+    // Changed again on the marketplace: already its own, so nothing new is kept, but the seller sees it.
+    fake.editOnMarketplace("price-1", { priceMinor: 3900, title: "Book C" });
+    await reconcileListingsForAccount(await accountRow(acct));
+    const [again] = await sql<
+      { price_minor: string }[]
+    >`select price_minor from public.channel_listings where id = ${listing}`;
+    expect(Number(again?.price_minor)).toBe(3900);
+    const [line] = await sql<{ message: string }[]>`
+      select message from public.activity_log where sku_id = ${f.skuId} and message like '%from £45.00 to £39.00%'`;
+    expect(line?.message).toContain("Only Storefront has it");
   });
 });
 
