@@ -36,7 +36,9 @@ function toSnapshot(
 ): Snapshot {
   const sku = p.skus[0];
   const inv = sku?.inventory ?? [];
-  const available = p.status === "ACTIVATE" ? inv.reduce((sum, i) => sum + (i.quantity ?? 0), 0) : 0;
+  // A product in TikTok's review (PENDING) still holds the seller's stock; only switched-off products have none to sell.
+  const available =
+    p.status === "ACTIVATE" || p.status === "PENDING" ? inv.reduce((sum, i) => sum + (i.quantity ?? 0), 0) : 0;
   const images = "main_images" in p ? p.main_images.flatMap((i) => i.urls.slice(0, 1)) : [];
   return {
     productId: p.id,

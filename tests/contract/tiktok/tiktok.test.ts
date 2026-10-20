@@ -445,6 +445,16 @@ describe("TikTok Shop listing reads", () => {
     }
   });
 
+  it("a product still in TikTok's review imports with its stock", async () => {
+    const search = JSON.parse(fixture("product_search.json"));
+    search.data.products = [{ ...search.data.products[0], status: "PENDING" }];
+    search.data.next_page_token = "";
+    const { c } = connector({ "POST /product/202309/products/search": () => json(JSON.stringify(search)) });
+    const res = await c.listRemoteListings(account);
+    expect(res.kind).toBe("ok");
+    if (res.kind === "ok") expect(res.value.items.map((x) => [x.status, x.quantity])).toEqual([["active", 4]]);
+  });
+
   it("listRemoteListings pages products/search and maps SKU, warehouse, price and quantity", async () => {
     const { c, calls } = connector({
       "POST /product/202309/products/search": () => json(fixture("product_search.json")),
