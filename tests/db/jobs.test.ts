@@ -140,6 +140,51 @@ describe("inbound sale through to push", () => {
     expect(jobs[0]?.desired).toEqual({ quantity: 3 });
   });
 
+  it("a cancellation with no quantity puts back what the sale took (Amazon zeroes a cancelled line)", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const source = await connectedAccount(wsA, `store-cx-${randomUUID().slice(0, 6)}`);
+    await listingOn(wsA, source, f.skuId, "cx-1", "Book");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 20, key: `base:${f.skuId}` });
+    const at = new Date().toISOString();
+    await processInbound(
+      await accountRow(source),
+      [
+        {
+          type: "sale",
+          externalOrderId: "cx-o1",
+          externalLineId: "cx-l1",
+          externalListingId: "cx-1",
+          quantity: 1,
+          unitPrice: { amountMinor: 799, currency: "GBP" },
+          occurredAt: at,
+        },
+      ],
+      "poll",
+    );
+    const onHand = async () =>
+      Number((await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`)[0]?.on_hand);
+    expect(await onHand()).toBe(19);
+    const cancel = {
+      type: "cancellation" as const,
+      externalOrderId: "cx-o1",
+      externalLineId: "cx-l1",
+      quantity: 0,
+      occurredAt: at,
+    };
+    expect(await processInbound(await accountRow(source), [cancel], "poll")).toMatchObject({ applied: 1 });
+    expect(await onHand()).toBe(20);
+    // Seen again on the next poll: nothing more comes back.
+    expect(await processInbound(await accountRow(source), [cancel], "poll")).toMatchObject({
+      applied: 0,
+      duplicates: 1,
+    });
+    expect(await onHand()).toBe(20);
+    // A cancellation for a line Mastore never saw sold changes nothing.
+    const stray = { ...cancel, externalOrderId: "cx-o2", externalLineId: "cx-l9" };
+    expect((await processInbound(await accountRow(source), [stray], "poll")).applied).toBe(0);
+    expect(await onHand()).toBe(20);
+  });
+
   it("a sale for an unknown listing raises an unmatched_sale incident and touches no stock", async () => {
     const source = await connectedAccount(wsA, "store-src3");
     const summary = await processInbound(

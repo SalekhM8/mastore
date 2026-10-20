@@ -44,6 +44,14 @@ async function skuForLineId(workspaceId: string, accountId: string, lineId: stri
   return rows[0]?.sku_id ?? null;
 }
 
+/** How many the sale on this order line took, as Mastore recorded it. */
+async function soldOnOrderLine(workspaceId: string, saleKey: string): Promise<number | null> {
+  const rows = await db()<{ q: number }[]>`
+    select abs(quantity_delta)::int as q from public.ledger_events
+    where workspace_id = ${workspaceId} and idempotency_key = ${saleKey} and kind = 'sale' limit 1`;
+  return rows[0]?.q ?? null;
+}
+
 async function skuForOrderLine(workspaceId: string, saleKey: string): Promise<string | null> {
   const rows = await db()<{ sku_id: string }[]>`
     select sku_id from public.ledger_events where workspace_id = ${workspaceId} and idempotency_key = ${saleKey} limit 1`;
@@ -225,11 +233,21 @@ export async function processInbound(
           } else summary.duplicates++;
           continue;
         }
+        let quantityDelta = plan.quantityDelta;
+        if (plan.kind === "cancellation" && quantityDelta <= 0) {
+          // The channel no longer says how many (Amazon zeroes a cancelled line): put back what was sold.
+          const sold = await soldOnOrderLine(account.workspace_id, plan.idempotencyKey.replace(/:cancel$/, ":sale"));
+          if (!sold) {
+            summary.ignored++;
+            continue;
+          }
+          quantityDelta = sold;
+        }
         const result = await applyLedgerEvent({
           workspaceId: account.workspace_id,
           skuId,
           kind: plan.kind,
-          quantityDelta: plan.quantityDelta,
+          quantityDelta,
           idempotencyKey: plan.idempotencyKey,
           actor: `system:${channel}_${source}`,
           sourceChannelAccountId: account.id,
@@ -252,7 +270,7 @@ export async function processInbound(
           workspaceId: account.workspace_id,
           channelAccountId: account.id,
           skuId,
-          message: `${label}: ${Math.abs(plan.quantityDelta)} ${verb}, stock now ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} queued.`,
+          message: `${label}: ${Math.abs(quantityDelta)} ${verb}, stock now ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} queued.`,
           context: { event_seq: result.event_seq, external_order_id: plan.externalOrderId, source },
         });
         if (result.incident_id) {

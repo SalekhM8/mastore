@@ -59,11 +59,14 @@ export function planInbound(input: {
     }
     case "cancellation":
     case "return": {
-      if (inbound.quantity <= 0) return { type: "ignore", reason: `${inbound.type} with non-positive quantity` };
+      // Amazon sets a cancelled line's quantity to 0. A cancellation then means "the whole line": the
+      // quantity comes from the sale Mastore recorded for it (quantityDelta 0 marks that).
+      if (inbound.quantity <= 0 && inbound.type === "return")
+        return { type: "ignore", reason: "return with non-positive quantity" };
       return {
         type: "ledger",
         kind: inbound.type,
-        quantityDelta: inbound.quantity,
+        quantityDelta: Math.max(inbound.quantity, 0),
         idempotencyKey: inboundKey({
           channel,
           externalAccountId,

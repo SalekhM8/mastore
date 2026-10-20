@@ -57,7 +57,20 @@ describe("planInbound", () => {
       idempotencyKey: "ebay:seller123:orderline:o1/l1:cancel",
     });
   });
-  it("zero-quantity events are ignored", () => {
+  it("a cancellation with no quantity (Amazon zeroes a cancelled line) cancels the whole line", () => {
+    const p = planInbound({
+      ...base,
+      inbound: {
+        type: "cancellation",
+        externalOrderId: "o1",
+        externalLineId: "l1",
+        quantity: 0,
+        occurredAt: "2026-10-20T16:02:21Z",
+      },
+    });
+    expect(p).toMatchObject({ type: "ledger", kind: "cancellation", quantityDelta: 0 });
+  });
+  it("zero-quantity returns are ignored", () => {
     const p = planInbound({
       ...base,
       inbound: {
