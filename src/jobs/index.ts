@@ -2,6 +2,7 @@ import { CHANNELS } from "@/domain/channels/types";
 import { shopHealthCheck } from "./health";
 import { importListings, makeListingDiscovery } from "./import";
 import { lifecycleEmails } from "./lifecycle";
+import { outsidePhotoCopy } from "./photos";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
 import { listingReviewCheck } from "./review";
@@ -16,6 +17,7 @@ export const functions = [
   weeklyEmails,
   listingReviewCheck,
   shopHealthCheck,
+  outsidePhotoCopy,
   ...CHANNELS.flatMap((c) => [
     makePushFunction(c),
     makePushSweeper(c),
