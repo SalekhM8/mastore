@@ -473,6 +473,42 @@ describe("Amazon listing edits and reads", () => {
     });
   });
 
+  it("an offer attached to the catalogue page but not yet buyable is still waiting, not live", async () => {
+    // Shape seen on amazon.co.uk, 20 Oct 2026: Seller Central "Missing offer" while Amazon builds it.
+    const item = {
+      sku: "MAS-TEE-001",
+      summaries: [
+        {
+          marketplaceId: MP,
+          asin: "1036979954",
+          productType: "ABIS_BOOK",
+          status: ["DISCOVERABLE"],
+          itemName: "Allah & Me",
+        },
+      ],
+      attributes: {
+        purchasable_offer: [
+          {
+            currency: "GBP",
+            audience: "ALL",
+            our_price: [{ schedule: [{ value_with_tax: 7.99 }] }],
+            marketplace_id: MP,
+          },
+        ],
+      },
+      offers: [],
+      fulfillmentAvailability: [],
+      issues: [],
+    };
+    const { c } = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(item)) });
+    const res = await c.snapshotListing(account, tee);
+    expect(res.kind === "ok" && res.value.review).toEqual({ state: "processing" });
+    const buyable = { ...item, summaries: [{ ...item.summaries[0], status: ["BUYABLE", "DISCOVERABLE"] }] };
+    const live = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(buyable)) });
+    const r2 = await live.c.snapshotListing(account, tee);
+    expect(r2.kind === "ok" && r2.value.review).toEqual({ state: "live" });
+  });
+
   it("listingRestriction turns APPROVAL_REQUIRED into a plain message with Amazon's link, and nothing into null", async () => {
     const gated = connector({
       "GET /listings/2021-08-01/restrictions": () =>

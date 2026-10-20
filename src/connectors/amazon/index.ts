@@ -323,7 +323,9 @@ export class AmazonConnector implements ChannelConnector {
         status: "active",
         review: r.value.problem
           ? { state: "problem", message: r.value.problem, ...(r.value.action ? { action: r.value.action } : {}) }
-          : r.value.processed
+          : // Live only once Amazon says buyers can buy it. Attached to the catalogue page is not enough:
+            // Amazon builds the offer after that, and until then Seller Central shows "Missing offer".
+            r.value.buyable
             ? { state: "live" }
             : { state: "processing" },
       },
