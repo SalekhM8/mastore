@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { createProductWithSku, findSkuByCode, setImportStatus, upsertImportedListing } from "@/db/catalogue";
+import {
+  createProductWithSku,
+  findSkuByCode,
+  setImportStatus,
+  skuCodeRemoved,
+  upsertImportedListing,
+} from "@/db/catalogue";
 import type { ChannelAccountRow } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
@@ -84,6 +90,9 @@ async function importOne(
   const existing = await findSkuByCode(row.workspace_id, code);
   if (existing) {
     skuId = existing.id;
+  } else if (await skuCodeRemoved(row.workspace_id, code)) {
+    // The seller removed this product in Mastore (which ends it on the marketplace): never bring it back.
+    return "skipped";
   } else {
     const made = await createProductWithSku({
       workspaceId: row.workspace_id,

@@ -12,6 +12,13 @@ export async function findSkuByCode(
   return rows[0] ?? null;
 }
 
+/** A SKU code the seller removed from Mastore. Its SKU stays reserved so stock history keeps its name. */
+export async function skuCodeRemoved(workspaceId: string, sku: string): Promise<boolean> {
+  const rows = await db()`
+    select 1 from public.skus where workspace_id = ${workspaceId} and sku = ${sku} and deleted_at is not null limit 1`;
+  return rows.length > 0;
+}
+
 export async function createProductWithSku(input: {
   workspaceId: string;
   title: string;

@@ -66,15 +66,24 @@ describe("import into a shop Mastore already publishes to", () => {
     await sql`insert into public.channel_listings (workspace_id, channel_account_id, sku_id, external_listing_id, status, managed)
               values (${ws}, ${account}, ${mug.skuId}, 'MUG-LIVE', 'active', true)`;
 
+    const gone = await createProductWithSku({
+      workspaceId: ws,
+      title: "Removed in Mastore",
+      itemType: "stocked",
+      priceMinor: 900,
+      sku: "MAS-GONE",
+    });
+    await sql`update public.skus set deleted_at = now() where id = ${gone.skuId}`;
     const row = await getChannelAccount(account);
     if (!row) throw new Error("no account");
     const out = await importPage(row, [
       remote("BOOK-NEW", "MAS-BOOKC", "Book C"),
       remote("MUG-COPY", "MAS-MUG", "Mug (second listing)"),
       remote("LAMP-1", "LAMP-1", "Desk lamp"),
+      remote("GONE-1", "MAS-GONE", "Removed in Mastore"),
     ]);
 
-    expect(out).toMatchObject({ seen: 3, created: 1, linked: 1, skipped: 1 });
+    expect(out).toMatchObject({ seen: 4, created: 1, linked: 1, skipped: 2 });
     const [b] = await sql<
       { external_listing_id: string }[]
     >`select external_listing_id from public.channel_listings where id = ${pendingId}`;

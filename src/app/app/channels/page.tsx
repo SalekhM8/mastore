@@ -31,6 +31,7 @@ interface ImportStatus {
   seen?: number;
   created?: number;
   linked?: number;
+  skipped?: number;
   error?: string;
   finished_at?: string;
 }
@@ -55,7 +56,12 @@ function describeImport(s: ImportStatus | undefined): string {
   if (!s?.state) return "Not imported yet";
   if (s.state === "running") return `Importing… ${s.seen ?? 0} so far`;
   if (s.state === "failed") return `Import failed: ${s.error ?? "unknown error"}`;
-  return `${plural(s.seen ?? 0, "listing")}, ${s.created ?? 0} new`;
+  const parts = [
+    `${s.created ?? 0} new product${s.created === 1 ? "" : "s"}`,
+    ...(s.linked ? [`${s.linked} already in Mastore`] : []),
+    ...(s.skipped ? [`${s.skipped} left out (drafts or removed in Mastore)`] : []),
+  ];
+  return `Imported ${plural(s.seen ?? 0, "listing")}${s.finished_at ? ` on ${when(s.finished_at)}` : ""}: ${parts.join(", ")}`;
 }
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
