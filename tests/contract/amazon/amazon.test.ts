@@ -510,6 +510,33 @@ describe("Amazon listing edits and reads", () => {
     expect(snap.kind === "ok" && snap.value.available).toBe(20);
   });
 
+  it("while Amazon is still applying a quantity, the old number is not read as the seller's edit", async () => {
+    // Shape seen on amazon.co.uk, 20 Oct 2026: told 18, still showing 20 several minutes later.
+    const applying = {
+      sku: "MAS-TEE-001",
+      summaries: [
+        {
+          marketplaceId: MP,
+          asin: "1036979954",
+          productType: "ABIS_BOOK",
+          status: ["BUYABLE", "DISCOVERABLE"],
+          itemName: "Allah & Me",
+        },
+      ],
+      attributes: { fulfillment_availability: [{ fulfillment_channel_code: "DEFAULT", quantity: 18 }] },
+      offers: [],
+      fulfillmentAvailability: [{ fulfillmentChannelCode: "DEFAULT", quantity: 20 }],
+      issues: [],
+    };
+    const { c } = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(applying)) });
+    const q = await c.pullListingQuantities(account, [tee]);
+    expect(q.kind === "ok" && q.value.has("MAS-TEE-001")).toBe(false);
+    const settled = { ...applying, fulfillmentAvailability: [{ fulfillmentChannelCode: "DEFAULT", quantity: 18 }] };
+    const s = connector({ [`GET ${ITEM}`]: () => json(JSON.stringify(settled)) });
+    const q2 = await s.c.pullListingQuantities(account, [tee]);
+    expect(q2.kind === "ok" && q2.value.get("MAS-TEE-001")).toBe(18);
+  });
+
   it("an offer attached to the catalogue page but not yet buyable is still waiting, not live", async () => {
     // Shape seen on amazon.co.uk, 20 Oct 2026: Seller Central "Missing offer" while Amazon builds it.
     const item = {

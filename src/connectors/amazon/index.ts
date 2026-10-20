@@ -393,8 +393,13 @@ export class AmazonConnector implements ChannelConnector {
         continue;
       }
       if (r.kind !== "ok") return r;
-      // No live quantity yet (Amazon still building the offer): leave it out, so nothing follows it.
-      if (r.value.liveQuantity !== undefined) out.set(ref.externalListingId, r.value.liveQuantity);
+      // Settled only when Amazon shows buyers what it has been told. Until then Amazon is still applying
+      // a change (it takes 5 to 15 minutes), and reading the old number as the seller's edit would undo
+      // it everywhere: on 20 Oct a set-to-18 came back as 20 this way. Unsettled is left out.
+      const { liveQuantity: live, submittedQuantity: told } = r.value;
+      if (live === undefined) continue;
+      if (told !== undefined && told !== live) continue;
+      out.set(ref.externalListingId, live);
     }
     return { kind: "ok", value: out };
   }

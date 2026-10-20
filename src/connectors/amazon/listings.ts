@@ -264,6 +264,8 @@ export interface ListingSnapshot {
    * offer (it reports no quantity at all then): unknown, never 0, so stock is never followed from it.
    */
   readonly liveQuantity?: number;
+  /** The quantity Amazon has been told (by Mastore or in Seller Central), before it applies it. */
+  readonly submittedQuantity?: number;
   readonly priceMinor: number;
   readonly buyable: boolean;
   readonly photoUrl?: string;
@@ -315,6 +317,7 @@ function toSnapshot(item: ReturnType<typeof ListingItem.parse>): ListingSnapshot
     // While Amazon builds a new offer it reports no live quantity; the submitted one is what it will have.
     available: mfn?.quantity ?? submittedQuantity ?? 0,
     ...(mfn?.quantity !== undefined ? { liveQuantity: mfn.quantity } : {}),
+    ...(submittedQuantity !== undefined ? { submittedQuantity } : {}),
     priceMinor: setPrice ?? (offer ? toMinor(offer.price.amount) : 0),
     buyable: summary?.status.includes("BUYABLE") ?? false,
     ...(summary?.mainImage?.link ? { photoUrl: summary.mainImage.link } : {}),
