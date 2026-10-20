@@ -84,7 +84,7 @@ function toSnapshot(l: (typeof Listing)["_output"]): Snapshot {
     state: l.state,
     available,
     priceMinor: Number.isFinite(priceMinor) ? priceMinor : 0,
-    ...(product?.sku ? { sku: product.sku } : {}),
+    ...((product?.sku ?? l.skus?.[0]) ? { sku: (product?.sku ?? l.skus?.[0]) as string } : {}),
     photoUrls: (l.images ?? []).map((i) => i.url_fullxfull ?? i.url_570xN ?? "").filter(Boolean),
     ...(l.url ? { url: l.url } : {}),
   };
@@ -104,7 +104,9 @@ export function snapshotToRemote(s: Snapshot): RemoteListing {
 }
 
 export async function getListing(cfg: EtsyConfig, token: string, listingId: string): Promise<PushResult<Snapshot>> {
-  const res = await exchange(cfg, apiUrl(`/listings/${encodeURIComponent(listingId)}?includes=Images,Inventory`), {
+  // Etsy no longer accepts an Inventory include on listing reads (20 Oct 2026): the listing's own price,
+  // quantity and skus carry what Mastore reads.
+  const res = await exchange(cfg, apiUrl(`/listings/${encodeURIComponent(listingId)}?includes=Images`), {
     method: "GET",
     headers: headers(cfg, token),
   });
@@ -163,7 +165,7 @@ export async function listShopListings(
     offset: String(offset),
     sort_on: "updated",
     sort_order: "desc",
-    includes: "Images,Inventory",
+    includes: "Images",
   });
   const res = await exchange(cfg, apiUrl(`/shops/${encodeURIComponent(shopId)}/listings?${q}`), {
     method: "GET",

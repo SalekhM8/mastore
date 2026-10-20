@@ -548,7 +548,7 @@ describe("Etsy listing reads", () => {
       kind: "ok",
       value: { available: 4, priceMinor: 1250, title: "Vintage 90s Navy Tee, Medium", status: "active" },
     });
-    expect(new URL(calls[0]?.url ?? "").searchParams.get("includes")).toBe("Images,Inventory");
+    expect(new URL(calls[0]?.url ?? "").searchParams.get("includes")).toBe("Images");
     const inactive = connector({
       "GET /v3/application/listings/1706001234?": () =>
         json(JSON.stringify({ ...JSON.parse(fixture("listing.json")), state: "inactive" })),
@@ -591,7 +591,7 @@ describe("Etsy listing reads", () => {
     ]);
     expect(res.value.nextCursor).toBeUndefined();
     const u = new URL(calls[0]?.url ?? "");
-    expect(u.searchParams.get("includes")).toBe("Images,Inventory");
+    expect(u.searchParams.get("includes")).toBe("Images");
     expect(u.searchParams.get("limit")).toBe("100");
   });
 

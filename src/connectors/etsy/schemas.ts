@@ -70,6 +70,8 @@ export const Listing = z.object({
   url: z.string().optional(),
   updated_timestamp: z.number().int().optional(),
   images: z.array(ListingImage).optional().nullable(),
+  /** The listing's SKUs, on the listing itself now Etsy no longer includes the inventory on reads. */
+  skus: z.array(z.string()).optional(),
   inventory: Inventory.optional().nullable(),
 });
 
