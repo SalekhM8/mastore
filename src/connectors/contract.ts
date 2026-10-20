@@ -135,7 +135,7 @@ export interface ChannelConnector {
   listingRestriction?(
     account: AccountContext,
     item: { categoryId: string; condition?: string },
-  ): Promise<PushResult<{ message: string; action?: SellerAction } | null>>;
+  ): Promise<PushResult<{ message: string; action?: SellerAction; badge?: string } | null>>;
   /** Channel questions that do not depend on the category (Etsy: who made it, when). */
   listingQuestions?(account: AccountContext): readonly Requirement[];
   /** One live listing by its marketplace id, to import a listing the channel just announced. */

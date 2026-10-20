@@ -25,7 +25,7 @@ export interface PlanView {
   values: Record<string, string>;
   missing: string[];
   problems: string[];
-  blocker?: { message: string; action?: { label: string; url: string } };
+  blocker?: { message: string; action?: { label: string; url: string }; badge?: string };
   listing: {
     status: string;
     externalId: string;
@@ -55,7 +55,8 @@ function StatusPill({ p }: { p: PlanView }) {
   if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
   if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;
   if (p.unavailable) return <Badge tone="muted">Coming next</Badge>;
-  if (p.blocker) return <Badge tone="warn">{p.blocker.action ? "Needs approval" : "Not allowed"}</Badge>;
+  if (p.blocker)
+    return <Badge tone="warn">{p.blocker.badge ?? (p.blocker.action ? "Needs approval" : "Not allowed")}</Badge>;
   if (p.ready) return <Badge tone="ok">Ready</Badge>;
   const n = p.missing.length + p.problems.length;
   return (

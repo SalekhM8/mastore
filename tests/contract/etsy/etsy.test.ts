@@ -480,6 +480,31 @@ describe("Etsy listing reads", () => {
   });
 });
 
+describe("Etsy shop readiness before publishing", () => {
+  it("a shop with no delivery profile is told before publishing, with the link to make one", async () => {
+    // Shape seen on the founder's shop, 20 Oct 2026: a new shop has no delivery profile.
+    const empty = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json('{"count":0,"results":[]}'),
+    });
+    const r = await empty.c.listingRestriction(account);
+    expect(r).toEqual({
+      kind: "ok",
+      value: {
+        message: expect.stringMatching(/^Your Etsy shop has no delivery profile/),
+        action: {
+          label: "Create a delivery profile on Etsy",
+          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
+        },
+        badge: "Needs delivery setup",
+      },
+    });
+    const ready = connector({
+      "GET /v3/application/shops/44556677/shipping-profiles": () => json(fixture("shipping_profiles.json")),
+    });
+    expect(await ready.c.listingRestriction(account)).toEqual({ kind: "ok", value: null });
+  });
+});
+
 describe("Etsy orders", () => {
   it("pullOrders maps paid receipts to sales in pence per unit and cancelled ones to cancellations, keyed by transaction", async () => {
     const { c, calls } = connector({

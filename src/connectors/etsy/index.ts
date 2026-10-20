@@ -328,6 +328,32 @@ export class EtsyConnector implements ChannelConnector {
     return [];
   }
 
+  /**
+   * Etsy refuses a listing without a delivery profile, and a new shop has none. Asked before
+   * publishing, so the seller sets it up first instead of meeting the refusal after.
+   */
+  async listingRestriction(
+    account: AccountContext,
+  ): Promise<PushResult<{ message: string; action?: { label: string; url: string }; badge?: string } | null>> {
+    const shopId = account.externalAccountId;
+    if (!shopId) return { kind: "ok", value: null };
+    const r = await listings.firstShippingProfile(this.cfg, account.credentials.accessToken, shopId);
+    if (r.kind !== "ok") return { kind: "ok", value: null };
+    if (r.value !== null) return { kind: "ok", value: null };
+    return {
+      kind: "ok",
+      value: {
+        message:
+          "Your Etsy shop has no delivery profile, and Etsy needs one on every listing. Create one on Etsy (where you post from, how long it takes, the price), then come back and publish.",
+        action: {
+          label: "Create a delivery profile on Etsy",
+          url: "https://www.etsy.com/your/shops/me/tools/shipping-profiles",
+        },
+        badge: "Needs delivery setup",
+      },
+    };
+  }
+
   pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
     return orders.getReceipt(this.cfg, account.credentials.accessToken, account.externalAccountId, orderId);
   }

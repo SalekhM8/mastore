@@ -339,7 +339,7 @@ export async function replaceImages(
   return { kind: "ok", value: undefined };
 }
 
-async function firstShippingProfile(
+export async function firstShippingProfile(
   cfg: EtsyConfig,
   token: string,
   shopId: string,

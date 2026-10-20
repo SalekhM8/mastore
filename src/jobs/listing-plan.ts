@@ -42,7 +42,7 @@ export interface ChannelPlan {
   /** Things the seller must fix on the product itself (photo, price), in plain words. */
   readonly problems: readonly string[];
   /** Something only the marketplace can clear (Amazon brand approval), with where to clear it. */
-  readonly blocker?: { message: string; action?: SellerAction };
+  readonly blocker?: { message: string; action?: SellerAction; badge?: string };
   readonly listing: {
     status: string;
     externalId: string;
