@@ -359,19 +359,20 @@ export async function ensureProcessingProfile(
   const list = await exchange(cfg, path, { method: "GET", headers: headers(cfg, token) });
   if (list.kind !== "ok") return list;
   if (list.value.status < 200 || list.value.status >= 300) return classify(list.value, "processing profile lookup");
+  // Etsy reads these back as min_processing_days / max_processing_days (a real shop, 20 Oct 2026).
   const found = (
     (
       list.value.json as {
         results?: {
           readiness_state_id: number;
           readiness_state?: string;
-          min_processing_time?: number;
-          max_processing_time?: number;
+          min_processing_days?: number;
+          max_processing_days?: number;
         }[];
       }
     ).results ?? []
   ).find(
-    (d) => d.readiness_state === p.readiness && d.min_processing_time === p.min && d.max_processing_time === p.max,
+    (d) => d.readiness_state === p.readiness && d.min_processing_days === p.min && d.max_processing_days === p.max,
   );
   if (found) return { kind: "ok", value: found.readiness_state_id };
   const made = await exchange(cfg, path, {
