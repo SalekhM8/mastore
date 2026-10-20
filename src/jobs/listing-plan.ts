@@ -174,9 +174,14 @@ async function planOne(
 
   // Asked only before the first publish: a gated item would be accepted, then hidden from buyers.
   let blocker: ChannelPlan["blocker"];
-  if (category && connector.listingRestriction && (!listing || listing.status === "error")) {
+  // Amazon's check is per item, so it needs the chosen item; Etsy's is about the shop, so it never waits.
+  if (
+    connector.listingRestriction &&
+    (!listing || listing.status === "error") &&
+    (category || a.channel !== "amazon")
+  ) {
     const r = await connector.listingRestriction(loaded.context, {
-      categoryId: category.id,
+      categoryId: category?.id ?? "",
       ...(p.condition ? { condition: p.condition } : {}),
     });
     if (r.kind === "ok" && r.value) blocker = r.value;
