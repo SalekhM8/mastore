@@ -5,11 +5,15 @@ import { applyLedgerEvent } from "@/db/ledger";
 import {
   findListingByExternalId,
   itemTypeForSku,
+  listingsForSkuOnAccount,
+  recordDesiredQuantity,
   recordListingStatus,
   recordRemoteQuantity,
+  recordSaleOnOwnShop,
   toListingRef,
 } from "@/db/listings";
 import { logActivity, raiseIncident } from "@/db/ops";
+import { enqueueStockJob } from "@/db/push-jobs";
 import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
@@ -301,12 +305,39 @@ export async function processInbound(
         }
         summary.applied++;
         jobIds.push(...result.job_ids);
+        // The shop it happened on gets no update from the ledger. A sale there is already off its count;
+        // a cancellation is not always back on it (Etsy leaves it off), so that shop is sent the count.
+        const ownJobs: string[] = [];
+        if (account.sync_enabled) {
+          const held = bufferFor(channel, account.account_settings.defaults as Record<string, unknown> | undefined);
+          const shown = shownQuantity(Number(result.on_hand), held, await itemTypeForSku(skuId));
+          for (const own of await listingsForSkuOnAccount(account.id, skuId)) {
+            if (
+              plan.kind === "sale" &&
+              (await recordSaleOnOwnShop(own.id, Number(result.event_seq), Number(result.on_hand), shown))
+            )
+              continue;
+            await recordDesiredQuantity(own.id, Number(result.on_hand));
+            ownJobs.push(
+              await enqueueStockJob({
+                workspaceId: account.workspace_id,
+                channelAccountId: account.id,
+                channelListingId: own.id,
+                quantity: Math.max(Number(result.on_hand), 0),
+                ledgerSeq: Number(result.event_seq),
+                priority: 0,
+              }),
+            );
+          }
+          jobIds.push(...ownJobs);
+        }
+        const queued = result.job_ids.length + ownJobs.length;
         const verb = plan.kind === "sale" ? "sold" : plan.kind === "cancellation" ? "cancelled" : "returned";
         await logActivity({
           workspaceId: account.workspace_id,
           channelAccountId: account.id,
           skuId,
-          message: `${label}: ${Math.abs(quantityDelta)} ${verb}, stock now ${result.on_hand}. ${result.job_ids.length} channel update${result.job_ids.length === 1 ? "" : "s"} queued.`,
+          message: `${label}: ${Math.abs(quantityDelta)} ${verb}, stock now ${result.on_hand}. ${queued} channel update${queued === 1 ? "" : "s"} queued.`,
           context: { event_seq: result.event_seq, external_order_id: plan.externalOrderId, source },
         });
         if (result.incident_id) {

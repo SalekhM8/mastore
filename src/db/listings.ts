@@ -108,6 +108,43 @@ export async function recordChannelEditFollowed(
     where id = ${listingId}`;
 }
 
+/** This shop's live listings for a SKU: where a sale or cancellation the shop reported came from. */
+export async function listingsForSkuOnAccount(channelAccountId: string, skuId: string): Promise<ChannelListingRow[]> {
+  return db()<ChannelListingRow[]>`
+    select * from public.channel_listings
+    where channel_account_id = ${channelAccountId} and sku_id = ${skuId} and managed and status in ('active','pending')`;
+}
+
+/**
+ * A sale's own shop already took the sale off its count, so nothing is sent there: record that
+ * listing as up to date with the sale, or the listing check takes it for an update still on its way
+ * and stops watching it. False when an earlier update to it is still queued or being sent: that one
+ * would land after the sale with the old count, so the caller sends the new count instead.
+ */
+export async function recordSaleOnOwnShop(
+  listingId: string,
+  eventSeq: number,
+  realOnHand: number,
+  shown: number,
+): Promise<boolean> {
+  const rows = await db()<{ id: string }[]>`
+    update public.channel_listings
+    set desired_quantity = ${Math.max(realOnHand, 0)}, pushed_quantity = ${shown},
+        applied_ledger_seq = greatest(applied_ledger_seq, ${eventSeq})
+    where id = ${listingId}
+      and not exists (
+        select 1 from public.push_jobs j
+        where j.channel_listing_id = ${listingId} and j.kind in ('stock','delist','relist')
+          and j.status in ('queued','running','failed'))
+    returning id`;
+  return rows.length > 0;
+}
+
+/** The real count a listing should carry, for an update sent outside the ledger's fan-out. */
+export async function recordDesiredQuantity(listingId: string, onHand: number): Promise<void> {
+  await db()`update public.channel_listings set desired_quantity = ${Math.max(onHand, 0)} where id = ${listingId}`;
+}
+
 /** Stocked or one-off: decides whether a shop's hold-back applies. */
 export async function itemTypeForSku(skuId: string): Promise<ItemType> {
   const rows = await db()<{ item_type: ItemType }[]>`

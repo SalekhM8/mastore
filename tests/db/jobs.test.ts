@@ -100,7 +100,14 @@ describe("inbound sale through to push", () => {
       ["stock", "superseded"],
       ["delist", "succeeded"],
     ]);
-    expect(fake.pushed).toEqual([{ op: "delist", externalListingId: "dst-1", value: 0 }]);
+    // The baseline's push to the selling shop was still queued with the old count: it now sends 0 instead.
+    expect(fake.pushed).toEqual(
+      expect.arrayContaining([
+        { op: "delist", externalListingId: "dst-1", value: 0 },
+        { op: "stock", externalListingId: "src-1", value: 0 },
+      ]),
+    );
+    expect(fake.pushed).toHaveLength(2);
 
     const [l] =
       await sql`select status, pushed_quantity, applied_ledger_seq from public.channel_listings where id = ${targetListing}`;
@@ -111,7 +118,8 @@ describe("inbound sale through to push", () => {
     const activity =
       await sql`select message, level from public.activity_log where workspace_id = ${wsA} and sku_id = ${f.skuId} order by created_at`;
     expect(activity.map((a) => a.message)).toEqual([
-      expect.stringContaining("1 sold, stock now 0"),
+      expect.stringContaining("1 sold, stock now 0. 2 channel updates queued"),
+      expect.stringContaining("Nike Air Max set to 0"),
       expect.stringContaining("Nike Air Max ended after stock reached 0"),
     ]);
   });
@@ -185,6 +193,47 @@ describe("inbound sale through to push", () => {
     const stray = { ...cancel, externalOrderId: "cx-o2", externalLineId: "cx-l9" };
     expect((await processInbound(await accountRow(source), [stray], "poll")).applied).toBe(0);
     expect(await onHand()).toBe(20);
+  });
+
+  it("the shop a sale came from is kept up to date without a push; a cancellation there is sent back to it", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const source = await connectedAccount(wsA, `store-own-${randomUUID().slice(0, 6)}`);
+    const own = await listingOn(wsA, source, f.skuId, "own-1", "Book");
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: 15, key: `base:${f.skuId}` });
+    // The baseline push has landed: nothing is on its way to this shop.
+    await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id = ${own}`;
+    const at = new Date().toISOString();
+    const order = `own-o-${randomUUID().slice(0, 6)}`;
+    const sale = {
+      type: "sale" as const,
+      externalOrderId: order,
+      externalLineId: "own-l1",
+      externalListingId: "own-1",
+      quantity: 1,
+      unitPrice: { amountMinor: 849, currency: "GBP" as const },
+      occurredAt: at,
+    };
+    fake.pushed.length = 0;
+    await processInbound(await accountRow(source), [sale], "poll");
+    expect(fake.pushed).toEqual([]);
+    const listing = async () =>
+      (
+        await sql`select l.desired_quantity, l.pushed_quantity, l.applied_ledger_seq, st.last_event_seq
+        from public.channel_listings l join public.sku_stock st on st.sku_id = l.sku_id where l.id = ${own}`
+      )[0];
+    expect(await listing()).toMatchObject({ desired_quantity: 14, pushed_quantity: 14 });
+    const afterSale = await listing();
+    expect(Number(afterSale?.applied_ledger_seq)).toBe(Number(afterSale?.last_event_seq));
+
+    await processInbound(
+      await accountRow(source),
+      [{ type: "cancellation", externalOrderId: order, externalLineId: "own-l1", quantity: 1, occurredAt: at }],
+      "poll",
+    );
+    expect(fake.pushed).toEqual([{ op: "stock", externalListingId: "own-1", value: 15 }]);
+    const afterCancel = await listing();
+    expect(afterCancel).toMatchObject({ desired_quantity: 15, pushed_quantity: 15 });
+    expect(Number(afterCancel?.applied_ledger_seq)).toBe(Number(afterCancel?.last_event_seq));
   });
 
   it("a buyer's cancellation request warns once, leaves stock alone, and clears when the cancellation lands", async () => {
