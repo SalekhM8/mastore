@@ -10,7 +10,7 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 - [x] App API auth layer (`appRoute`) and `/api/app/v1/session`, tests: owner, member, other workspace, locked, no token
 - [x] Signed-in shell, signed out, offline and problem states: browser preview at five phone sizes only
 - [x] iPhone and Android bundles compile (`expo export`)
-- [ ] CI workflow green on GitHub (committed, first run pending)
+- [x] CI green on GitHub: typecheck and both bundles on every change
 - [ ] Signed-in shell on a real iPhone and Android, including Keychain storage (needs EAS builds, so the founder's `EXPO_TOKEN`)
 
 ## Stage 1: sign in, tab shell, Home
