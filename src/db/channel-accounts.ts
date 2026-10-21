@@ -339,3 +339,16 @@ export async function claimPendingConnection(
     },
   };
 }
+
+/**
+ * Workspaces that have ever connected one of these marketplace accounts (by id or username),
+ * disconnected ones included: a marketplace's account-deletion notice concerns them while Mastore
+ * may still hold their data.
+ */
+export async function workspacesEverConnected(channel: Channel, externalIds: readonly string[]): Promise<string[]> {
+  if (externalIds.length === 0) return [];
+  const rows = await db()<{ workspace_id: string }[]>`
+    select distinct workspace_id from public.channel_accounts
+    where channel = ${channel} and external_account_id = any(${externalIds as string[]}::text[])`;
+  return rows.map((r) => r.workspace_id);
+}

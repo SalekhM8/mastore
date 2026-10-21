@@ -6,6 +6,7 @@ import { lifecycleEmails } from "./lifecycle";
 import { outsidePhotoCopy } from "./photos";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
+import { dataRetention } from "./retention";
 import { listingReviewCheck } from "./review";
 import { syncStopPass } from "./sync-stop";
 import { webhookIngest } from "./webhook-ingest";
@@ -22,6 +23,7 @@ export const functions = [
   listingReviewCheck,
   shopHealthCheck,
   outsidePhotoCopy,
+  dataRetention,
   ...CHANNELS.flatMap((c) => [
     makePushFunction(c),
     makePushSweeper(c),

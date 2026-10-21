@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { findAccountByExternalId } from "@/db/channel-accounts";
+import { findAccountByExternalId, workspacesEverConnected } from "@/db/channel-accounts";
 import { getConnectorSwitch, recordDeletionRequest } from "@/db/ops";
 import { syncStopped } from "@/db/sync-stop";
-import { getWebhookReceipt, updateWebhookReceipt } from "@/db/webhook-events";
+import { deleteWebhookReceipt, getWebhookReceipt, updateWebhookReceipt } from "@/db/webhook-events";
 import type { Channel } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
 import { EVENTS, inngest, WebhookReceivedData } from "./client";
@@ -69,11 +69,16 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
       await updateWebhookReceipt(receiptId, { status: "failed", error: { reason: "deletion_shape" } });
       return { status: "failed", detail: "deletion_shape" };
     }
-    const accounts = await findAccountByExternalId("ebay", parsed.data.notification.data.userId);
-    const byName = parsed.data.notification.data.username
-      ? await findAccountByExternalId("ebay", parsed.data.notification.data.username)
-      : [];
-    const workspaceIds = [...new Set([...accounts, ...byName].map((a) => a.workspace_id))];
+    // Any eBay shop ever connected to Mastore, disconnected ones too: Mastore may still hold its data.
+    const workspaceIds = await workspacesEverConnected("ebay", [
+      parsed.data.notification.data.userId,
+      ...(parsed.data.notification.data.username ? [parsed.data.notification.data.username] : []),
+    ]);
+    if (workspaceIds.length === 0) {
+      // Someone who never used Mastore: nothing to delete, and nothing about them is kept.
+      await deleteWebhookReceipt(receiptId);
+      return { status: "processed", detail: "deletion_not_ours" };
+    }
     await recordDeletionRequest({
       channel: "ebay",
       externalUserId: parsed.data.notification.data.userId,

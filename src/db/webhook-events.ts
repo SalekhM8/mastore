@@ -60,3 +60,32 @@ export async function updateWebhookReceipt(
         processed_at = case when ${patch.status} in ('processed','rejected','unmatched','failed') then now() else processed_at end
     where id = ${id}`;
 }
+
+/**
+ * Drops a receipt outright. Used for eBay's account-deletion notices about people who never used
+ * Mastore: eBay sends every app one for every deleted eBay account (about 1,800 a day), and keeping
+ * them would hold personal data about strangers for no purpose.
+ */
+export async function deleteWebhookReceipt(id: string): Promise<void> {
+  await db()`delete from public.webhook_events where id = ${id}`;
+}
+
+/** Days a raw webhook body is kept for troubleshooting before it is deleted. */
+export const WEBHOOK_RETENTION_DAYS = 30;
+
+/**
+ * Deletes webhook receipts older than the retention window, in batches so the table is never locked
+ * for long. Order notifications can carry buyer details; nothing needs the raw body after 30 days.
+ */
+export async function purgeOldWebhookReceipts(now = new Date(), batch = 5000): Promise<number> {
+  const before = new Date(now.getTime() - WEBHOOK_RETENTION_DAYS * 86_400_000);
+  let total = 0;
+  for (;;) {
+    const rows = await db()`
+      delete from public.webhook_events
+      where id in (select id from public.webhook_events where received_at < ${before} limit ${batch})
+      returning id`;
+    total += rows.length;
+    if (rows.length < batch) return total;
+  }
+}
