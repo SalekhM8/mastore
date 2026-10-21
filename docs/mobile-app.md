@@ -57,8 +57,8 @@ Bottom tab bar (floating, the one place glass is used, per the design system): *
 
 | App screen | Web | Notes for the phone |
 |---|---|---|
-| Sign in | /login | Email link or password. The email link opens the app (universal link). No sign-up in the app (see decision 1). |
-| Home | /app | Stats as tappable cards, banners (import check, buyer cancel requests, returns to decide), activity list with product links, "See all". |
+| Sign in | /login | Email or password, as on the web. The sign-in email carries a code as well as the link (hosted template changed 21 Oct 2026), so the app signs in with the code wherever the email was read; the link will open the app directly once universal links are set up (needs the Apple Team ID and the Android signing fingerprint). The app never creates an account (`shouldCreateUser: false`), and an unknown email gets the same answer as a known one. No sign-up in the app (decision 1). Optional lock with Face ID, Touch ID or fingerprint: offered once on Home, switch in More, asks at launch and after 5 minutes away. |
+| Home | /app | Stats as tappable cards (returns to decide is a card, as on the web), banners (import check, buyer cancel requests), activity list with product links, "See all". |
 | Products | /app/catalogue | Search, stock filter, marketplace filter, infinite scroll. Swipe a row: set stock, end on a marketplace. Scan button in the header. |
 | Removed | /app/catalogue?removed | Restore. |
 | Product | /app/catalogue/[id] | Photos carousel, stock stepper, per-marketplace "Listed on" with shown quantity and hold-back explained, own price/title, Try again, End on X, Start syncing. "Sell on" streams in. |

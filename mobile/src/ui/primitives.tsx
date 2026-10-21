@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   Animated,
   type DimensionValue,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -17,11 +18,33 @@ import { IconAlert, IconCheck } from "./icons";
 import { Text } from "./Text";
 
 /** A scrolling screen on the page colour, inside the safe area, with the 20-point gutter. */
-export function Screen({ children, tabBar = false }: { children: ReactNode; tabBar?: boolean }) {
+export function Screen({
+  children,
+  tabBar = false,
+  refreshing,
+  onRefresh,
+}: {
+  children: ReactNode;
+  tabBar?: boolean;
+  /** Pull to refresh, when the screen has data to reload. */
+  refreshing?: boolean;
+  onRefresh?: () => void;
+}) {
   const insets = useSafeAreaInsets();
   return (
     <ScrollView
       style={styles.screen}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={!!refreshing}
+            onRefresh={onRefresh}
+            tintColor={colour.orange600}
+            colors={[colour.orange600]}
+            progressViewOffset={insets.top}
+          />
+        ) : undefined
+      }
       contentContainerStyle={{
         paddingTop: insets.top + space.l,
         // Room for the floating tab bar, so the last row is never under it.

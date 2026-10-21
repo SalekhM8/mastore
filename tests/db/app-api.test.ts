@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as homeGET } from "@/app/api/app/v1/home/route";
 import { GET as sessionGET } from "@/app/api/app/v1/session/route";
 import { appContextFor, appJson, appPreflight, appRoute, WORKSPACE_HEADER } from "@/lib/app-api/context";
 import { createUser, createWorkspaceFor, sql } from "./setup";
@@ -183,6 +184,20 @@ describe("app routes", () => {
     });
     await lockedTrial(ws);
     expect(await (await sessionGET(req(`user:${me}`), params)).json()).toMatchObject({ locked: true, features: [] });
+  });
+
+  it("Home serves members as well as owners, each only their own workspace", async () => {
+    const owner = await createUser();
+    const member = await createUser();
+    const ws = await createWorkspaceFor(owner);
+    await paidGrowth(ws);
+    await sql`insert into public.workspace_members (workspace_id, user_id, role) values (${ws}, ${member}, 'member')`;
+    for (const who of [owner, member]) {
+      const res = await homeGET(req(`user:${who}`), params);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toHaveProperty("stats");
+    }
+    expect((await homeGET(req(null), params)).status).toBe(401);
   });
 
   it("a user with no workspace is told so", async () => {

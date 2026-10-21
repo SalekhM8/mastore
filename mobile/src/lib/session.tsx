@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { ApiError, api, chooseWorkspace } from "./api";
+import { forgetUnlock } from "./biometric";
 import { AUTH_KEY, forgetPreviousInstall, secureStorage, supabase } from "./supabase";
 
 const WORKSPACE_KEY = "mastore.workspace";
@@ -31,6 +32,9 @@ type State =
 interface SessionApi {
   state: State;
   signInWithPassword(email: string, password: string): Promise<string | null>;
+  /** Emails a sign-in code (and link). Never creates an account: the app is sign-in only. */
+  sendSignInCode(email: string): Promise<string | null>;
+  verifySignInCode(email: string, code: string): Promise<string | null>;
   sendPasswordReset(email: string): Promise<string | null>;
   signOut(): Promise<void>;
   switchWorkspace(id: string): Promise<void>;
@@ -55,6 +59,9 @@ async function hasStoredSession(): Promise<boolean> {
   if (Platform.OS === "web") return Boolean(globalThis.localStorage?.getItem(AUTH_KEY));
   return (await secureStorage.getItem(AUTH_KEY)) !== null;
 }
+
+/** Supabase's answers for "no login with that email" when the app may not create one. */
+const NO_LOGIN = new Set(["otp_disabled", "signup_disabled", "user_not_found"]);
 
 const OFFLINE: State = {
   status: "problem",
@@ -149,6 +156,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (isAuthApiError(error)) return "That email and password don't match.";
         return "Couldn't sign in just now. Please try again.";
       },
+      async sendSignInCode(email) {
+        const clean = email.trim().toLowerCase();
+        if (!clean.includes("@")) return "Enter your email first.";
+        const { error } = await supabase.auth.signInWithOtp({
+          email: clean,
+          options: {
+            shouldCreateUser: false,
+            // The email's link (sign-in on whatever device opens it) goes here, as the web's does.
+            emailRedirectTo: "https://mastorehq.com/auth/confirm?next=%2Fapp",
+          },
+        });
+        if (!error) return null;
+        if (isAuthRetryableFetchError(error)) return "Couldn't reach Mastore. Check your connection and try again.";
+        // The same answer whether or not the address has a login, so the screen never tells anyone
+        // which emails have accounts: "no such login" (otp_disabled and friends), and Supabase's
+        // one-email-a-minute throttle, which only ever applies to real logins. The code screen says
+        // to use the newest email, which covers the throttled case.
+        if (NO_LOGIN.has(error.code ?? "") || error.status === 429) return null;
+        return "Couldn't send the email just now. Please try again, or use your password.";
+      },
+      async verifySignInCode(email, code) {
+        const token = code.replace(/\D/g, "");
+        if (token.length < 6) return "Enter the code from the email.";
+        const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token, type: "email" });
+        if (!error) return null;
+        if (isAuthRetryableFetchError(error)) return "Couldn't reach Mastore. Check your connection and try again.";
+        if (error.status === 429) return "Too many tries. Wait a minute, then try again.";
+        // Supabase answers a mistyped code and an expired one the same way, so the message covers both.
+        return "That code didn't work. Check it against the latest email, or send a new one.";
+      },
       async sendPasswordReset(email) {
         const clean = email.trim().toLowerCase();
         if (!clean.includes("@")) return "Enter your email first.";
@@ -156,12 +193,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           redirectTo: "https://mastorehq.com/auth/confirm?next=%2Faccount%2Fpassword",
         });
         if (!error) return null;
-        if (error.code === "over_email_send_rate_limit") return "Too many emails in the last hour. Try again later.";
+        if (isAuthRetryableFetchError(error)) return "Couldn't reach Mastore. Check your connection and try again.";
+        // Unknown addresses already get success from Supabase; the throttle only hits real logins.
+        if (error.status === 429) return null;
         return "Couldn't send the email just now. Please try again.";
       },
       async signOut() {
         generation.current++;
         await writeChosen(null);
+        await forgetUnlock();
         await supabase.auth.signOut({ scope: "local" });
       },
       async switchWorkspace(id) {

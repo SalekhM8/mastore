@@ -5,7 +5,11 @@ type Ink = "ink" | "ink2" | "ink3" | "ink4" | "okInk" | "badInk" | "white" | "cr
 
 export type TextProps = Omit<RNTextProps, "style"> & {
   style?: RNTextProps["style"];
-} & ({ variant?: Exclude<TypeStyle, LargeStyle>; tone?: Ink } | { variant: LargeStyle; tone?: Ink | "orange" });
+} & (
+    | { variant?: Exclude<TypeStyle, LargeStyle>; tone?: Ink }
+    // Orange and the warning ink pass contrast only as large text.
+    | { variant: LargeStyle; tone?: Ink | "orange" | "warnInk" }
+  );
 
 /**
  * All text in the app. Follows the system text size fully (Dynamic Type, Android font size): screens

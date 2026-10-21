@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
+import { CHANNEL_NAME, channelName } from "@/domain/channels/names";
 import { IconArrowDown, IconArrowUp, IconBox } from "./icons";
 import { SubmitButton } from "./SubmitButton";
 
@@ -180,14 +181,6 @@ const CHANNEL_GLYPH: Record<string, ReactNode> = {
   depop: <span className="font-bold text-[#FF2300]">d</span>,
   onbuy: <span className="font-bold text-ink">O</span>,
 };
-const CHANNEL_NAME: Record<string, string> = {
-  ebay: "eBay",
-  amazon: "Amazon",
-  tiktok: "TikTok Shop",
-  etsy: "Etsy",
-  depop: "Depop",
-  onbuy: "OnBuy",
-};
 
 /** A marketplace chip: the icon-only square from the product table, or the labelled chip from Tags. */
 export function ChannelChip({ channel, label = false }: { channel: string; label?: boolean }) {
@@ -211,9 +204,7 @@ export function ChannelChip({ channel, label = false }: { channel: string; label
   );
 }
 
-export function channelName(channel: string): string {
-  return CHANNEL_NAME[channel] ?? channel;
-}
+export { channelName };
 
 export const inputClass = "field";
 

@@ -1,0 +1,71 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, api } from "./api";
+import { useLiveVersion } from "./live";
+import { useMe } from "./session";
+
+export type ScreenState<T> =
+  | { status: "loading" }
+  | { status: "error"; error: ApiError }
+  | { status: "ready"; data: T; refreshing: boolean; error: ApiError | null };
+
+/**
+ * A screen's one call (docs/mobile-app.md section 2). Loads on first show, reloads quietly when it
+ * comes back into view, when something changes live, or on pull to refresh. Once loaded, a failed
+ * reload keeps what is on screen and reports the error beside it, never a blank screen.
+ */
+export function useScreen<T>(path: string): ScreenState<T> & { refresh(): Promise<void> } {
+  const me = useMe();
+  const version = useLiveVersion();
+  const [state, setState] = useState<ScreenState<T>>({ status: "loading" });
+  const generation = useRef(0);
+  const focused = useRef(false);
+  const seenVersion = useRef(version);
+
+  const load = useCallback(
+    async (pull: boolean) => {
+      const gen = ++generation.current;
+      if (pull) setState((s) => (s.status === "ready" ? { ...s, refreshing: true } : s));
+      try {
+        const data = await api<T>(path);
+        if (gen === generation.current) setState({ status: "ready", data, refreshing: false, error: null });
+      } catch (e) {
+        if (gen !== generation.current) return;
+        const error = e instanceof ApiError ? e : new ApiError("server", "Mastore couldn't load this just now.");
+        setState((s) => (s.status === "ready" ? { ...s, refreshing: false, error } : { status: "error", error }));
+      }
+    },
+    [path],
+  );
+
+  // A different workspace is different data: start again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace id is the reason to reload
+  useEffect(() => {
+    setState({ status: "loading" });
+    load(false);
+  }, [load, me.workspace.id]);
+
+  useEffect(() => {
+    if (version === seenVersion.current) return;
+    seenVersion.current = version;
+    // Out of view, nothing to do: coming back into view reloads anyway.
+    if (focused.current) load(false);
+  }, [version, load]);
+
+  const first = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      if (first.current) first.current = false;
+      else {
+        // Coming back into view: reload, which also covers live changes missed while away.
+        load(false);
+      }
+      return () => {
+        focused.current = false;
+      };
+    }, [load]),
+  );
+
+  return { ...state, refresh: () => load(true) };
+}

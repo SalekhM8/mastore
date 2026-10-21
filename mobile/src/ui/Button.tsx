@@ -5,7 +5,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-
 import { colour, radius, shadow, TOUCH } from "../theme/tokens";
 import { Text } from "./Text";
 
-type Tone = "primary" | "secondary" | "tertiary" | "danger";
+type Tone = "primary" | "secondary" | "tertiary" | "danger" | "plain";
 
 export interface ButtonProps {
   label: string;
@@ -22,7 +22,7 @@ export interface ButtonProps {
  * The web's buttons for the thumb. Primary is the one main action on a screen: 52 points tall with a
  * 19-point bold white label, which WCAG counts as large text, so white on the brand orange passes.
  * The gloss fades out above the label, so the label sits on orange-600. Secondary and tertiary use
- * ink labels; danger uses the error tint with a large label.
+ * ink labels; danger uses the error tint with a large label; plain is an underlined ink label.
  */
 export function Button({ label, onPress, tone = "primary", disabled, busy, icon, accessibilityHint }: ButtonProps) {
   const inactive = disabled || busy;
@@ -43,7 +43,8 @@ export function Button({ label, onPress, tone = "primary", disabled, busy, icon,
         tone === "secondary" ? styles.secondary : null,
         tone === "tertiary" ? styles.tertiary : null,
         tone === "danger" ? styles.danger : null,
-        disabled ? styles.disabled : null,
+        tone === "plain" ? styles.plain : null,
+        disabled && tone !== "plain" ? styles.disabled : null,
         pressed && !inactive ? styles.pressed : null,
       ]}
     >
@@ -69,6 +70,7 @@ export function Button({ label, onPress, tone = "primary", disabled, busy, icon,
             <Text
               variant={tone === "danger" ? "headline" : "bodyStrong"}
               tone={disabled ? "ink4" : tone === "danger" ? "badInk" : "ink"}
+              style={tone === "plain" ? styles.underline : undefined}
             >
               {label}
             </Text>
@@ -100,6 +102,9 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: colour.surface, borderColor: colour.orange300 },
   tertiary: { backgroundColor: colour.surface, borderColor: colour.line },
   danger: { backgroundColor: colour.badTint },
+  // A quiet action under the main ones ("Forgot your password?"): no box, still a 44-point target.
+  plain: { minHeight: TOUCH, paddingHorizontal: 8, alignSelf: "center" },
+  underline: { textDecorationLine: "underline" },
   disabled: { backgroundColor: colour.lineStrong, borderColor: "transparent", shadowOpacity: 0, elevation: 0 },
   pressed: { transform: [{ scale: 0.98 }], opacity: 0.92 },
 });

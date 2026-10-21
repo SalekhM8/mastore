@@ -50,6 +50,14 @@ export const type = {
   largeTitle: { fontFamily: font.medium, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
   title: { fontFamily: font.medium, fontSize: 24, lineHeight: 30, letterSpacing: -0.36 },
   headline: { fontFamily: font.bold, fontSize: 19, lineHeight: 24, letterSpacing: -0.2 },
+  /** The web Stat's number: 32 / 40 semibold. */
+  stat: {
+    fontFamily: font.semibold,
+    fontSize: 32,
+    lineHeight: 40,
+    letterSpacing: -0.64,
+    fontVariant: ["tabular-nums"] as const,
+  },
   body: { fontFamily: font.regular, fontSize: 16, lineHeight: 24, letterSpacing: -0.18 },
   bodyStrong: { fontFamily: font.semibold, fontSize: 16, lineHeight: 24, letterSpacing: -0.18 },
   small: { fontFamily: font.regular, fontSize: 14, lineHeight: 20, letterSpacing: -0.08 },
@@ -60,7 +68,7 @@ export const type = {
 export type TypeStyle = keyof typeof type;
 
 /** The styles WCAG counts as large text (24 pt and up, or 19 pt and up in bold): the only ones orange may colour. */
-export const LARGE_STYLES = ["largeTitle", "title", "headline"] as const;
+export const LARGE_STYLES = ["largeTitle", "title", "headline", "stat"] as const;
 export type LargeStyle = (typeof LARGE_STYLES)[number];
 
 /** Radii from the board, and the concentric rule: inside a container of radius R at padding p, R − p, at least 8. */

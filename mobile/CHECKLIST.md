@@ -15,9 +15,11 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 ## Stage 1: sign in, tab shell, Home
 
-- [ ] Sign in by email link (universal link opens the app) and by password
-- [ ] Face ID / fingerprint on return
-- [ ] Home: stats, banners, activity
+- [ ] Sign in by email code and by password (built; code path verified against Supabase: 8-digit code works, reused code refused, unknown email creates nothing)
+- [ ] Email link opens the app (universal links: needs the Apple Team ID and the first Android build's fingerprint)
+- [ ] Lock with Face ID / Touch ID / fingerprint (built; needs a real phone to test)
+- [ ] Home: stats, banners, activity, live updates, pull to refresh (built; endpoint tested; preview at five sizes)
+- [ ] Activity lines open their product (waits for the product screen, stage 2)
 - [ ] Journey 1, Journey 10
 - [ ] Founder test
 

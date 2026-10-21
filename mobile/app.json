@@ -39,7 +39,13 @@
           "imageWidth": 120
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Mastore uses Face ID so only you can open your shop's app."
+        }
+      ]
     ],
     "scheme": "mastore",
     "experiments": {

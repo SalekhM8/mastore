@@ -33,3 +33,32 @@ export interface SessionResponse {
 
 /** The app sends the workspace it last chose here. It only picks among the user's own. */
 export const WORKSPACE_HEADER = "x-mastore-workspace";
+
+/** One line of the activity feed, as the web's ActivityList shows it. */
+export interface ActivityItem {
+  id: string;
+  level: "info" | "warn" | "error";
+  message: string;
+  /** UK time, formatted on the server exactly as the web shows it ("12 Oct, 15:35"). */
+  when: string;
+  /** The product the line is about: the line opens it. */
+  productId: string | null;
+  /** Who did it, with a team. */
+  by: string | null;
+}
+
+/** Home: the web Dashboard (/app), feature for feature. */
+export interface HomeResponse {
+  stats: {
+    marketplaces: number;
+    listingsSynced: number;
+    importedToCheck: number;
+    updatesWaiting: number;
+    needsAttention: number;
+    problems: number;
+    returnsToDecide: number;
+  };
+  /** Orders the buyer asked to cancel that the marketplace has not confirmed yet. */
+  cancelRequests: { channel: string; channelName: string; orderId: string; title: string | null }[];
+  activity: ActivityItem[];
+}

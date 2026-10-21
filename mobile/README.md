@@ -31,7 +31,8 @@ pnpm export       # bundles for iPhone and Android, proves it compiles
 
 Screenshots at five phone sizes, signed in as the test seller:
 `node --env-file=.env.local --experimental-strip-types scripts/ops/mobile-shots.mts <out-dir> / /more`
-(from the repo root, with the preview running).
+(from the repo root, with the preview running). Metro's preview does not pick up file changes on
+this Mac: restart it (`pnpm web`) before trusting a screenshot.
 
 Real devices: EAS builds (`eas.json`), started by `.github/workflows/mobile.yml` once the `EXPO_TOKEN`
 secret is set. Icons: `node scripts/gen-icons.mjs` regenerates `src/ui/icons.tsx` from the web set.
