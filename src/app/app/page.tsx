@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { CancelRequests } from "@/components/app/CancelRequests";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
@@ -24,47 +25,48 @@ export default async function OverviewPage(props: PageProps<"/app">) {
   const supabase = await supabaseServer();
   const ws = workspace.id;
 
-  const [accounts, listings, openProblems, queued, stopped, returnsWaiting, toCheck, activity] = await Promise.all([
-    supabase
-      .from("channel_accounts")
-      .select("id", { count: "exact", head: true })
-      .eq("workspace_id", ws)
-      .is("deleted_at", null),
-    supabase
-      .from("channel_listings")
-      .select("id", { count: "exact", head: true })
-      .eq("workspace_id", ws)
-      .eq("managed", true),
-    // Dismissed problems are resolved too, so this is what is still open. A stopped update is counted
-    // once, under Needs attention where its Retry is, not again here.
-    supabase
-      .from("incidents")
-      .select("id", { count: "exact", head: true })
-      .eq("workspace_id", ws)
-      .neq("status", "resolved")
-      .neq("kind", "push_dead"),
-    supabase
-      .from("push_jobs")
-      .select("id", { count: "exact", head: true })
-      .eq("workspace_id", ws)
-      .in("status", ["queued", "running", "failed"]),
-    countStoppedUpdates(ws),
-    supabase
-      .from("return_requests")
-      .select("id", { count: "exact", head: true })
-      .eq("workspace_id", ws)
-      .eq("status", "pending"),
-    waitingCount(ws),
-    supabase
-      .from("activity_log")
-      .select(ACTIVITY_SELECT)
-      .eq("workspace_id", ws)
-      .order("created_at", { ascending: false })
-      .limit(30),
-  ]);
+  const [accounts, listings, openProblems, queued, stopped, returnsWaiting, toCheck, activity, members] =
+    await Promise.all([
+      supabase
+        .from("channel_accounts")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .is("deleted_at", null),
+      supabase
+        .from("channel_listings")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .eq("managed", true),
+      // Dismissed problems are resolved too, so this is what is still open. A stopped update is counted
+      // once, under Needs attention where its Retry is, not again here.
+      supabase
+        .from("incidents")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .neq("status", "resolved")
+        .neq("kind", "push_dead"),
+      supabase
+        .from("push_jobs")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .in("status", ["queued", "running", "failed"]),
+      countStoppedUpdates(ws),
+      supabase
+        .from("return_requests")
+        .select("id", { count: "exact", head: true })
+        .eq("workspace_id", ws)
+        .eq("status", "pending"),
+      waitingCount(ws),
+      supabase
+        .from("activity_log")
+        .select(ACTIVITY_SELECT)
+        .eq("workspace_id", ws)
+        .order("created_at", { ascending: false })
+        .limit(30),
+      // With a team, each change made by a person says who made it.
+      listMembers(ws),
+    ]);
 
-  // With a team, each change made by a person says who made it.
-  const members = await listMembers(ws);
   const emailOf = new Map(members.length > 1 ? members.map((m) => [m.user_id, m.email ?? ""]) : []);
   const rows = (activity.data ?? []).map((r) => toActivityRow(r, emailOf));
   const problems = openProblems.count ?? 0;
@@ -76,8 +78,13 @@ export default async function OverviewPage(props: PageProps<"/app">) {
       <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
-      <ReviewPrompt workspaceId={workspace.id} />
-      <CancelRequests workspaceId={workspace.id} />
+      {/* Each banner shows when it is ready; neither holds up the numbers below. */}
+      <Suspense fallback={null}>
+        <ReviewPrompt workspaceId={workspace.id} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <CancelRequests workspaceId={workspace.id} />
+      </Suspense>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
         <Stat label="Listings synced" value={listings.count ?? 0} href="/app/catalogue" icon={<IconTag size={24} />} />

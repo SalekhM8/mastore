@@ -1,13 +1,10 @@
 import Link from "next/link";
 import { openPortal } from "@/app/app/billing/actions";
 import { IconArrowRight } from "@/components/ui/icons";
-import { getWorkspaceBilling } from "@/db/billing";
 import { ownerEmail } from "@/db/team";
 import { ordersThisMonth } from "@/db/usage";
 import { access, type BillingState, currentPlan, graceEndsAt, ukDate } from "@/domain/billing";
 import { PLANS, usage } from "@/domain/plans";
-import { isOwner } from "@/lib/mcp/session";
-import { currentUser } from "@/lib/supabase/server";
 
 const BAR =
   "mb-6 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-field)] bg-orange-100 px-4 py-3 text-[15px] text-ink";
@@ -18,15 +15,24 @@ const BAR =
  * is never affected by any of them. Owners get a button; members are told who to ask, since only
  * the owner can change billing.
  */
-export async function PlanPrompt({ workspaceId, billing }: { workspaceId: string; billing: BillingState }) {
+export async function PlanPrompt({
+  workspaceId,
+  billing,
+  owner,
+  settings,
+}: {
+  workspaceId: string;
+  billing: BillingState;
+  /** From the layout's workspace lookup: no second query for either. */
+  owner: boolean;
+  settings: Record<string, unknown> | null;
+}) {
   if (billing.exempt) return null;
   const now = new Date();
-  const user = await currentUser();
-  const owner = user ? await isOwner(workspaceId, user.id) : false;
   const ask = owner ? null : ((await ownerEmail(workspaceId)) ?? "the workspace owner");
 
   if (billing.status === "past_due") {
-    const s = (await getWorkspaceBilling(workspaceId))?.settings?.billing_past_due_since;
+    const s = settings?.billing_past_due_since;
     const since = typeof s === "string" ? new Date(s) : null;
     if (since && access(billing, now, since).kind === "ok") {
       const on = ukDate(since);

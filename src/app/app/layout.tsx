@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { LiveRefresh } from "@/components/app/LiveRefresh";
 import { PlanPrompt } from "@/components/app/PlanPrompt";
 import { Sidebar } from "@/components/app/Sidebar";
@@ -14,7 +15,17 @@ export default async function AppLayout({ children }: LayoutProps<"/app">) {
       <Sidebar email={user?.email ?? null} workspaces={all} currentWorkspaceId={ws?.id ?? null} />
       <main className="min-w-0 flex-1">
         <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
-          {ws ? <PlanPrompt workspaceId={ws.id} billing={billingState(ws)} /> : null}
+          {ws ? (
+            // Streams in after the page: a billing nudge never holds the page up.
+            <Suspense fallback={null}>
+              <PlanPrompt
+                workspaceId={ws.id}
+                billing={billingState(ws)}
+                owner={ws.role === "owner"}
+                settings={ws.settings}
+              />
+            </Suspense>
+          ) : null}
           {children}
         </div>
       </main>

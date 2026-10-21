@@ -14,10 +14,11 @@ export function db(): postgres.Sql {
     const url = env().DATABASE_URL;
     const local = /127\.0\.0\.1|localhost/.test(url);
     client = postgres(url, {
-      // Supabase's transaction pooler on Vercel: one connection per function instance, SSL on,
-      // no prepared statements. Locally, a small pool against Docker.
-      max: local ? 5 : 1,
-      idle_timeout: 20,
+      // Supabase's transaction pooler on Vercel, SSL on, no prepared statements. Fluid compute runs
+      // many requests on one instance, and a page runs several queries at once, so each instance keeps
+      // a few connections, held open between requests: a new one costs TLS, auth and a round trip.
+      max: 5,
+      idle_timeout: 240,
       // Cold Vercel functions plus the Supabase pooler occasionally take more than ten seconds to connect.
       connect_timeout: 30,
       prepare: false,

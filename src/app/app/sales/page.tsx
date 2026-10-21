@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { CancelRequests } from "@/components/app/CancelRequests";
 import { ButtonLink, Card, ChannelChip, channelName, PageHeader, SectionTitle } from "@/components/ui";
 import { salesSummary } from "@/db/sales";
@@ -37,7 +38,9 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
     return (
       <div className="mx-auto max-w-3xl">
         <PageHeader eyebrow="Insights" title="Sales" />
-        <CancelRequests workspaceId={workspace.id} />
+        <Suspense fallback={null}>
+          <CancelRequests workspaceId={workspace.id} />
+        </Suspense>
         <Card>
           <h2 className="text-[17px] font-semibold text-ink">The Sales page is on {planFor("dashboard").name}</h2>
           <p className="mt-1 text-ink-2">
@@ -98,7 +101,9 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
           </div>
         }
       />
-      <CancelRequests workspaceId={workspace.id} />
+      <Suspense fallback={null}>
+        <CancelRequests workspaceId={workspace.id} />
+      </Suspense>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {tiles.map((t) => (

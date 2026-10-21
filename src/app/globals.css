@@ -87,6 +87,18 @@ body {
 
 /* Component classes sit in the components layer so Tailwind utilities on the same element win. */
 @layer components {
+  /* ---------- Loading placeholders: the shape of the page while it loads, never a spinner ---------- */
+  .skeleton {
+    border-radius: var(--radius-field);
+    background-color: var(--color-line);
+    animation: skeleton-pulse 1.4s ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+    }
+  }
+
   /* ---------- Type scale (style guide: H1 64/72 … Small 14/20, Medium headings) ---------- */
   .t-h1 {
     font-size: 64px;
@@ -409,5 +421,15 @@ body {
   /* Tabular numbers in tables and stats. */
   .tnum {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
   }
 }

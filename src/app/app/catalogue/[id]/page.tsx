@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { after } from "next/server";
+import { Suspense } from "react";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { MarketplaceProblem, MarketplaceWaiting } from "@/components/app/MarketplaceStatus";
 import { RefreshWhilePending } from "@/components/app/RefreshWhilePending";
@@ -81,7 +82,6 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   // the page is sent. The page re-renders on its own when the activity feed records the import.
   const productId = product.id;
   after(() => enrichProductFromChannels(workspace.id, productId).catch(() => undefined));
-  const planned = await planProduct(workspace.id, productId);
   const skus = (
     (product.skus ?? []) as Array<{
       id: string;
@@ -488,39 +488,11 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
       </p>
       {saved ? <Notice>Saved. Nothing was published.</Notice> : null}
       <Card className="p-0">
-        <SellEverywhere
-          productId={product.id}
-          action={publishEverywhere}
-          keep={keep}
-          isOwner={role === "owner"}
-          plans={(planned?.plans ?? []).map((p) => ({
-            accountId: p.accountId,
-            label: p.label,
-            accountName: p.accountName,
-            categoryLabel: p.categoryLabel,
-            category: p.category,
-            suggestions: [...p.suggestions].slice(0, 8),
-            canSearch: p.canSearch,
-            requirements: p.requirements.map((r) => ({
-              name: r.name,
-              ...(r.label ? { label: r.label } : {}),
-              required: r.required,
-              ...(r.selectionOnly ? { selectionOnly: true } : {}),
-              ...(r.values ? { values: [...r.values].slice(0, r.selectionOnly ? 400 : 300) } : {}),
-              ...(r.valueLabels ? { valueLabels: [...r.valueLabels] } : {}),
-            })),
-            values: { ...p.values },
-            sources: { ...p.sources },
-            missing: p.missing.map((m) => m.name),
-            problems: [...p.problems],
-            ...(p.blocker ? { blocker: p.blocker } : {}),
-            listing: p.listing,
-            ready: p.ready,
-            priceMinor: p.priceMinor,
-            priceRule: p.priceRule,
-            ...(p.unavailable ? { unavailable: p.unavailable } : {}),
-          }))}
-        />
+        {/* Planning asks each marketplace live (categories, catalogue matches): it streams in so the
+            rest of the page never waits for the slowest marketplace. */}
+        <Suspense fallback={<SellOnLoading />}>
+          <SellOnPanel workspaceId={workspace.id} productId={product.id} keep={keep} isOwner={role === "owner"} />
+        </Suspense>
       </Card>
 
       <h2 className="t-h4 mt-10 mb-3 text-ink">Remove</h2>
@@ -537,6 +509,72 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           </Button>
         </form>
       </Card>
+    </div>
+  );
+}
+
+async function SellOnPanel({
+  workspaceId,
+  productId,
+  keep,
+  isOwner,
+}: {
+  workspaceId: string;
+  productId: string;
+  keep: Parameters<typeof SellEverywhere>[0]["keep"];
+  isOwner: boolean;
+}) {
+  const planned = await planProduct(workspaceId, productId);
+  return (
+    <SellEverywhere
+      productId={productId}
+      action={publishEverywhere}
+      keep={keep}
+      isOwner={isOwner}
+      plans={(planned?.plans ?? []).map((p) => ({
+        accountId: p.accountId,
+        label: p.label,
+        accountName: p.accountName,
+        categoryLabel: p.categoryLabel,
+        category: p.category,
+        suggestions: [...p.suggestions].slice(0, 8),
+        canSearch: p.canSearch,
+        requirements: p.requirements.map((r) => ({
+          name: r.name,
+          ...(r.label ? { label: r.label } : {}),
+          required: r.required,
+          ...(r.selectionOnly ? { selectionOnly: true } : {}),
+          ...(r.values ? { values: [...r.values].slice(0, r.selectionOnly ? 400 : 300) } : {}),
+          ...(r.valueLabels ? { valueLabels: [...r.valueLabels] } : {}),
+        })),
+        values: { ...p.values },
+        sources: { ...p.sources },
+        missing: p.missing.map((m) => m.name),
+        problems: [...p.problems],
+        ...(p.blocker ? { blocker: p.blocker } : {}),
+        listing: p.listing,
+        ready: p.ready,
+        priceMinor: p.priceMinor,
+        priceRule: p.priceRule,
+        ...(p.unavailable ? { unavailable: p.unavailable } : {}),
+      }))}
+    />
+  );
+}
+
+function SellOnLoading() {
+  return (
+    <div role="status" aria-busy="true" aria-label="Checking each marketplace" className="divide-y divide-line">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="flex items-center gap-4 px-5 py-4">
+          <div className="skeleton h-5 w-5 flex-none" />
+          <div className="min-w-0 flex-1">
+            <div className="skeleton h-4 w-40" />
+            <div className="skeleton mt-2 h-3 w-64 max-w-full" />
+          </div>
+        </div>
+      ))}
+      <p className="px-5 py-3 t-small text-ink-3">Checking what each marketplace needs…</p>
     </div>
   );
 }
