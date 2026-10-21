@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
+import { SUPABASE_JWKS } from "@/lib/supabase/jwks";
 
 /**
  * Refreshes the Supabase session on every app request and sends signed-out visitors to /login.
@@ -27,7 +28,7 @@ export async function proxy(request: NextRequest) {
   );
 
   // Validates the token (signature check, or a server round-trip for symmetric keys) and refreshes it if needed.
-  const { data } = await supabase.auth.getClaims();
+  const { data } = await supabase.auth.getClaims(undefined, { jwks: SUPABASE_JWKS });
   const signedIn = Boolean(data?.claims);
   const path = request.nextUrl.pathname;
 

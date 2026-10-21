@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import type { Database } from "@/db/types.gen";
+import { SUPABASE_JWKS } from "./jwks";
 
 /**
  * Supabase client for Server Components, Server Actions and Route Handlers. Runs as the
@@ -59,7 +60,7 @@ export interface SessionUser {
  */
 export const currentUser = cache(async (): Promise<SessionUser | null> => {
   const supabase = await supabaseServer();
-  const { data, error } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims(undefined, { jwks: SUPABASE_JWKS });
   if (error || !data?.claims?.sub) return null;
   const email = data.claims.email;
   return { id: data.claims.sub, email: typeof email === "string" ? email : null };

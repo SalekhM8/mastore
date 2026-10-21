@@ -1,9 +1,10 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { accessFor, BILLING_COLUMNS, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
+import { type MembershipRow, membershipsForUser } from "@/db/memberships";
+import { accessFor, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
 import { billingConfigured } from "./stripe";
-import { currentUser, supabaseServer } from "./supabase/server";
+import { currentUser } from "./supabase/server";
 
 export interface WorkspaceContext {
   userId: string;
@@ -27,39 +28,28 @@ interface WorkspaceRow extends BillingColumns {
   settings: Record<string, unknown> | null;
 }
 
-interface MembershipRow extends WorkspaceRow {
-  /** The signed-in user's role here: the embedded membership row, filtered to them. */
-  workspace_members: { role: string }[];
-}
-
 /**
  * Every workspace the signed-in user belongs to, with their role in each, in one round trip and once
  * per request: the layout, the page and the plan banner all ask, and pay once (React cache).
  *
- * A failed lookup is never "no workspace": on 9 Oct a request right after sign-in got a 401 from
- * PostgREST (a stale session cookie raced the fresh one) and the seller was sent to onboarding with
- * a workspace already in place. A failure is retried once, then thrown to the error page.
+ * A failed lookup is never "no workspace": on 9 Oct a failed lookup right after sign-in sent a seller
+ * to onboarding with a workspace already in place. A failure is retried once, then thrown to the
+ * error page.
  */
 const memberships = cache(async (): Promise<(WorkspaceRow & { role: "owner" | "member" })[]> => {
   const user = await currentUser();
   if (!user) return [];
-  const supabase = await supabaseServer();
-  // RLS returns only workspaces the user belongs to; the inner join keeps the user's own membership.
-  const query = () =>
-    supabase
-      .from("workspaces")
-      .select(`id, name, slug, settings, ${BILLING_COLUMNS}, workspace_members!inner(role)`)
-      .eq("workspace_members.user_id", user.id)
-      .is("deleted_at", null)
-      .order("created_at")
-      .limit(50);
-  let { data, error } = await query();
-  if (error) ({ data, error } = await query());
-  if (error) throw new Error(`Workspace lookup failed (${error.code ?? "unknown"})`);
-  return ((data ?? []) as unknown as MembershipRow[]).map(({ workspace_members, ...w }) => ({
+  let rows: MembershipRow[];
+  try {
+    rows = await membershipsForUser(user.id);
+  } catch {
+    rows = await membershipsForUser(user.id);
+  }
+  return rows.map(({ role, ...w }) => ({
     ...w,
+    trial_ends_at: w.trial_ends_at instanceof Date ? w.trial_ends_at.toISOString() : w.trial_ends_at,
     // A missing role never makes anyone owner.
-    role: workspace_members[0]?.role === "owner" ? ("owner" as const) : ("member" as const),
+    role: role === "owner" ? ("owner" as const) : ("member" as const),
   }));
 });
 
