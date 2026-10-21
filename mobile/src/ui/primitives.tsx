@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  type TextInputInstance,
   type TextInputProps,
   View,
   type ViewStyle,
@@ -40,7 +41,12 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function Field({ label, error, ...input }: TextInputProps & { label: string; error?: string | null }) {
+export function Field({
+  label,
+  error,
+  ref,
+  ...input
+}: TextInputProps & { label: string; error?: string | null; ref?: Ref<TextInputInstance> }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
@@ -48,9 +54,9 @@ export function Field({ label, error, ...input }: TextInputProps & { label: stri
         {label}
       </Text>
       <TextInput
+        ref={ref}
         placeholderTextColor={colour.ink3}
         accessibilityLabel={label}
-        maxFontSizeMultiplier={1.6}
         {...input}
         onFocus={(e) => {
           setFocused(true);

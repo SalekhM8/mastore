@@ -5,7 +5,16 @@
  */
 import type { Feature } from "../domain/plans";
 
-export type AppErrorCode = "unauthenticated" | "no_workspace" | "locked" | "owner_only" | "not_found" | "invalid";
+export type AppErrorCode =
+  | "unauthenticated"
+  | "no_workspace"
+  | "locked"
+  | "owner_only"
+  | "not_found"
+  | "invalid"
+  /** Mastore couldn't check the sign-in just now. Not a sign-out: the app keeps the session and retries. */
+  | "unavailable"
+  | "server";
 
 export interface AppErrorBody {
   error: { code: AppErrorCode; message: string };

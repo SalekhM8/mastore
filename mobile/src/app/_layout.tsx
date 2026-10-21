@@ -18,8 +18,9 @@ SplashScreen.preventAutoHideAsync();
 
 function Routes() {
   const { state } = useSession();
-  // The splash stays until the app knows where to go: about one API call after a launch signed in.
-  const settled = state.status !== "starting" && state.status !== "loading";
+  // The splash stays until the app knows where to go: about one API call after a launch signed in,
+  // never more than the session's launch limit.
+  const settled = state.status !== "starting";
   useEffect(() => {
     if (settled) SplashScreen.hideAsync();
   }, [settled]);

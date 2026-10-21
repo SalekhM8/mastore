@@ -5,12 +5,17 @@ import { supabase } from "./supabase";
 /** A refusal or failure, with words fit to show the seller. */
 export class ApiError extends Error {
   constructor(
-    readonly code: AppErrorCode | "offline" | "server",
+    readonly code: AppErrorCode | "offline" | "no_session",
     message: string,
   ) {
     super(message);
   }
 }
+
+/** No screen waits longer than this; after it the seller is told and can try again. */
+const TIMEOUT_MS = 15_000;
+
+const OFFLINE = "You're offline, or the connection is too slow. Check it and try again.";
 
 let workspaceId: string | null = null;
 
@@ -20,26 +25,34 @@ export function chooseWorkspace(id: string | null): void {
 }
 
 /**
- * One call to the app API, signed with the current session. A refused token means the session is
- * over on the server (signed out elsewhere, user removed), so the app signs out here too.
+ * One call to the app API, signed with the current session.
+ * - No session in memory ("no_session"): the caller decides whether that is signed out or offline.
+ * - The server refuses the token ("unauthenticated"): the session is over there (signed out
+ *   elsewhere, user removed), so the app signs out here too.
+ * - The server couldn't check the token ("unavailable"): kept signed in, shown as a retry.
  */
 export async function api<T>(path: string, init: { method?: "GET" | "POST"; body?: unknown } = {}): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  if (!token) throw new ApiError("unauthenticated", "Please sign in again.");
+  if (!token) throw new ApiError("no_session", OFFLINE);
   const headers: Record<string, string> = { authorization: `Bearer ${token}`, accept: "application/json" };
   if (workspaceId) headers[WORKSPACE_HEADER] = workspaceId;
   if (init.body !== undefined) headers["content-type"] = "application/json";
 
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   let res: Response;
   try {
     res = await fetch(`${config.apiUrl}/api/app/v1/${path}`, {
       method: init.method ?? "GET",
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: abort.signal,
     });
   } catch {
-    throw new ApiError("offline", "You're offline. Check your connection and try again.");
+    throw new ApiError("offline", OFFLINE);
+  } finally {
+    clearTimeout(timer);
   }
   if (res.ok) return (await res.json()) as T;
 

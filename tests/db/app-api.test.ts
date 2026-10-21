@@ -1,22 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as sessionGET } from "@/app/api/app/v1/session/route";
 import { appContextFor, appJson, appPreflight, appRoute, WORKSPACE_HEADER } from "@/lib/app-api/context";
 import { createUser, createWorkspaceFor, sql } from "./setup";
 
 const billing = vi.hoisted(() => ({ configured: true }));
 vi.mock("@/lib/stripe", () => ({ billingConfigured: () => billing.configured }));
 
-// The token check itself is Supabase's; here a token is simply "user:<id>".
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    auth: {
-      getClaims: async (token: string) =>
-        token.startsWith("user:")
-          ? { data: { claims: { sub: token.slice(5), email: "seller@example.com" } }, error: null }
-          : { data: null, error: new Error("invalid JWT") },
-    },
-  }),
-}));
+// The token check itself is Supabase's (tests/unit/app-token.test.ts runs the real one). Here a token
+// is "user:<id>", "blip" (the Auth server could not be reached) or "throw" (auth-js throws).
+vi.mock("@supabase/supabase-js", () => {
+  class AuthRetryableFetchError extends Error {}
+  return {
+    isAuthRetryableFetchError: (e: unknown) => e instanceof AuthRetryableFetchError,
+    createClient: () => ({
+      auth: {
+        getClaims: async (token: string) => {
+          if (token === "throw") throw new Error("Invalid JWT algorithm");
+          if (token === "blip") return { data: null, error: new AuthRetryableFetchError("fetch failed") };
+          return token.startsWith("user:")
+            ? { data: { claims: { sub: token.slice(5), email: "seller@example.com" } }, error: null }
+            : { data: null, error: new Error("invalid JWT") };
+        },
+      },
+    }),
+  };
+});
 
 afterAll(async () => {
   await sql.end();
@@ -133,6 +142,47 @@ describe("app routes", () => {
     expect(refused.status).toBe(403);
     expect(await code(refused)).toBe("locked");
     expect(await (await lockedOk(req(`user:${me}`), params)).json()).toEqual({ locked: true });
+  });
+
+  it("a token that could not be checked is 'unavailable', never a sign-out; a token auth-js chokes on is refused", async () => {
+    const blip = await ok(req("blip"), params);
+    expect(blip.status).toBe(503);
+    expect(await code(blip)).toBe("unavailable");
+    expect(await code(await ok(req("throw"), params))).toBe("unauthenticated");
+  });
+
+  it("someone else's workspace id in the header serves the user's own workspace", async () => {
+    const me = await createUser();
+    const mine = await createWorkspaceFor(me);
+    const notMine = await createWorkspaceFor(await createUser());
+    expect(await (await ok(req(`user:${me}`, notMine), params)).json()).toEqual({ ws: mine });
+  });
+
+  it("a handler that throws still answers in the app's shape, uncached", async () => {
+    const me = await createUser();
+    await createWorkspaceFor(me);
+    const broken = appRoute(async () => {
+      throw new Error("database down");
+    });
+    const res = await broken(req(`user:${me}`), params);
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await code(res)).toBe("server");
+  });
+
+  it("the session endpoint answers locked workspaces too, with features and no plan", async () => {
+    const me = await createUser();
+    const ws = await createWorkspaceFor(me);
+    await paidGrowth(ws);
+    const body = await (await sessionGET(req(`user:${me}`), params)).json();
+    expect(body).toMatchObject({
+      workspace: { id: ws },
+      role: "owner",
+      locked: false,
+      features: ["dashboard", "assistants"],
+    });
+    await lockedTrial(ws);
+    expect(await (await sessionGET(req(`user:${me}`), params)).json()).toMatchObject({ locked: true, features: [] });
   });
 
   it("a user with no workspace is told so", async () => {

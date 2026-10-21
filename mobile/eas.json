@@ -1,16 +1,35 @@
 {
-  "cli": { "version": ">= 18.0.0", "appVersionSource": "remote" },
+  "cli": {
+    "version": ">= 24.11.0",
+    "appVersionSource": "remote"
+  },
   "build": {
     "base": {
       "node": "22.23.3",
       "pnpm": "10.34.5",
       "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://gvceusjctkheizdepjsv.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_6ncPtccTE8DVWQCe2nm6rA_RJ-N0Fxf",
         "EXPO_PUBLIC_API_URL": "https://mastorehq.com"
       }
     },
-    "development": { "extends": "base", "developmentClient": true, "distribution": "internal" },
-    "preview": { "extends": "base", "distribution": "internal", "channel": "preview" },
-    "production": { "extends": "base", "autoIncrement": true, "channel": "production" }
+    "development": {
+      "extends": "base",
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "extends": "base",
+      "distribution": "internal",
+      "channel": "preview"
+    },
+    "production": {
+      "extends": "base",
+      "autoIncrement": true,
+      "channel": "production"
+    }
   },
-  "submit": { "production": {} }
+  "submit": {
+    "production": {}
+  }
 }

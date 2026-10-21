@@ -1,0 +1,69 @@
+name: Phone app
+
+# Every change to the app, or to the shared rules and API contract it bundles, is typechecked and
+# bundled for iPhone and Android. With the EXPO_TOKEN secret set, main also starts EAS preview
+# builds (TestFlight / Play internal testing come from those).
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", "src/domain/**", "src/contract/**", ".github/workflows/mobile.yml"]
+  pull_request:
+    paths: ["mobile/**", "src/domain/**", "src/contract/**", ".github/workflows/mobile.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: mobile/.nvmrc
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - name: Bundle for iPhone and Android
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: bundle-check
+          EXPO_PUBLIC_API_URL: https://mastorehq.com
+        run: pnpm expo export --platform ios --platform android --output-dir /tmp/bundle
+
+  build:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Skip without an Expo token
+        if: env.EXPO_TOKEN == ''
+        run: echo "EXPO_TOKEN is not set yet, so no EAS build."
+      - uses: actions/checkout@v4
+        if: env.EXPO_TOKEN != ''
+      - uses: pnpm/action-setup@v4
+        if: env.EXPO_TOKEN != ''
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        if: env.EXPO_TOKEN != ''
+        with:
+          node-version-file: mobile/.nvmrc
+          cache: pnpm
+          cache-dependency-path: mobile/pnpm-lock.yaml
+      - if: env.EXPO_TOKEN != ''
+        run: pnpm install --frozen-lockfile
+      - name: Start preview builds on EAS
+        if: env.EXPO_TOKEN != ''
+        run: npx --yes eas-cli@24.11.0 build --platform all --profile preview --non-interactive --no-wait

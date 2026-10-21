@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from "react-native";
 import { colour, radius, shadow, TOUCH } from "../theme/tokens";
@@ -20,7 +21,8 @@ export interface ButtonProps {
 /**
  * The web's buttons for the thumb. Primary is the one main action on a screen: 52 points tall with a
  * 19-point bold white label, which WCAG counts as large text, so white on the brand orange passes.
- * Secondary and tertiary use ink labels; danger uses the error tint.
+ * The gloss fades out above the label, so the label sits on orange-600. Secondary and tertiary use
+ * ink labels; danger uses the error tint with a large label.
  */
 export function Button({ label, onPress, tone = "primary", disabled, busy, icon, accessibilityHint }: ButtonProps) {
   const inactive = disabled || busy;
@@ -45,7 +47,14 @@ export function Button({ label, onPress, tone = "primary", disabled, busy, icon,
         pressed && !inactive ? styles.pressed : null,
       ]}
     >
-      {tone === "primary" && !disabled ? <View pointerEvents="none" style={styles.gloss} /> : null}
+      {tone === "primary" && !disabled ? (
+        <LinearGradient
+          pointerEvents="none"
+          colors={[colour.orange500, colour.orange600]}
+          locations={[0, 0.35]}
+          style={styles.gloss}
+        />
+      ) : null}
       {busy ? (
         <ActivityIndicator color={tone === "primary" ? colour.white : colour.ink2} />
       ) : (
@@ -56,7 +65,11 @@ export function Button({ label, onPress, tone = "primary", disabled, busy, icon,
               {label}
             </Text>
           ) : (
-            <Text variant="bodyStrong" tone={disabled ? "ink4" : tone === "danger" ? "badInk" : "ink"}>
+            // Danger's red on its tint passes only as large text, so it uses the large bold style.
+            <Text
+              variant={tone === "danger" ? "headline" : "bodyStrong"}
+              tone={disabled ? "ink4" : tone === "danger" ? "badInk" : "ink"}
+            >
               {label}
             </Text>
           )}
@@ -80,17 +93,13 @@ const styles = StyleSheet.create({
   primary: { minHeight: 52, backgroundColor: colour.orange600, ...shadow.orangeGlow },
   gloss: {
     ...StyleSheet.absoluteFill,
-    bottom: "45%",
-    borderTopLeftRadius: radius.control,
-    borderTopRightRadius: radius.control,
-    backgroundColor: colour.orange500,
-    opacity: 0.55,
+    borderRadius: radius.control,
     borderTopWidth: 1,
     borderTopColor: "rgba(255,255,255,0.35)",
   },
   secondary: { backgroundColor: colour.surface, borderColor: colour.orange300 },
   tertiary: { backgroundColor: colour.surface, borderColor: colour.line },
   danger: { backgroundColor: colour.badTint },
-  disabled: { backgroundColor: colour.line, borderColor: "transparent", shadowOpacity: 0, elevation: 0 },
+  disabled: { backgroundColor: colour.lineStrong, borderColor: "transparent", shadowOpacity: 0, elevation: 0 },
   pressed: { transform: [{ scale: 0.98 }], opacity: 0.92 },
 });

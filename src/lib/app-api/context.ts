@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { type AppErrorCode, WORKSPACE_HEADER } from "@/contract/app-v1";
 import { membershipsForUser } from "@/db/memberships";
 import { accessFor, billingState, currentPlan } from "@/domain/billing";
@@ -33,6 +33,8 @@ const STATUS: Record<AppErrorCode, number> = {
   owner_only: 403,
   not_found: 404,
   invalid: 400,
+  unavailable: 503,
+  server: 500,
 };
 
 const MESSAGE: Record<AppErrorCode, string> = {
@@ -42,6 +44,8 @@ const MESSAGE: Record<AppErrorCode, string> = {
   owner_only: "Only the workspace owner can do that.",
   not_found: "That isn't here any more.",
   invalid: "Something in that request wasn't right.",
+  unavailable: "Mastore couldn't check your sign-in just now. Please try again in a minute.",
+  server: "Mastore couldn't do that just now. Please try again in a minute.",
 };
 
 /** Every app response is private to one person and never cached on the way. */
@@ -89,20 +93,35 @@ export function bearerToken(req: Request): string | null {
   return m ? m[1] : null;
 }
 
-/**
- * The verified user behind an access token, or null. Checked locally against the bundled public key,
- * as currentUser does for the web, so no round trip to the Auth server.
- */
-export async function userFromToken(token: string): Promise<SessionUser | null> {
-  const supabase = createClient(
+/** One client for the process, so a key set downloaded after a key rotation is cached, not fetched per request. */
+let verifier: SupabaseClient | undefined;
+
+function tokenVerifier(): SupabaseClient {
+  verifier ??= createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL as string,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY as string,
     { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
   );
-  const { data, error } = await supabase.auth.getClaims(token, { jwks: SUPABASE_JWKS });
-  if (error || !data?.claims?.sub) return null;
-  const email = data.claims.email;
-  return { id: data.claims.sub, email: typeof email === "string" ? email : null };
+  return verifier;
+}
+
+/**
+ * The verified user behind an access token, null when the token is bad (expired, forged, malformed),
+ * or "unavailable" when it could not be checked (the Auth server or key download failed). Checked
+ * locally against the bundled public key, as currentUser does for the web, so normally no round trip.
+ * The difference matters: the app signs out on a bad token, but must not on a blip.
+ */
+export async function userFromToken(token: string): Promise<SessionUser | null | "unavailable"> {
+  try {
+    const { data, error } = await tokenVerifier().auth.getClaims(token, { jwks: SUPABASE_JWKS });
+    if (error) return isAuthRetryableFetchError(error) ? "unavailable" : null;
+    if (!data?.claims?.sub) return null;
+    const email = data.claims.email;
+    return { id: data.claims.sub, email: typeof email === "string" ? email : null };
+  } catch (e) {
+    // auth-js throws, rather than returning an error, for some malformed tokens (alg "none").
+    return isAuthRetryableFetchError(e) ? "unavailable" : null;
+  }
 }
 
 /**
@@ -150,12 +169,20 @@ export function appRoute<P = Record<string, never>>(
   handler: Handler<P>,
   opts: { owner?: boolean; allowLocked?: boolean } = {},
 ): (req: Request, route: { params: Promise<P> }) => Promise<Response> {
-  return async (req, route) => withCors(req, await handle(req, route));
+  return async (req, route) => {
+    try {
+      return withCors(req, await handle(req, route));
+    } catch {
+      // Never Next's bare 500: the app needs its own shape, no-store and the preview's CORS header.
+      return withCors(req, appError("server"));
+    }
+  };
 
   async function handle(req: Request, route: { params: Promise<P> }): Promise<Response> {
     const token = bearerToken(req);
     if (!token) return appError("unauthenticated");
     const user = await userFromToken(token);
+    if (user === "unavailable") return appError("unavailable");
     if (!user) return appError("unauthenticated");
     const ctx = await appContextFor(user, req.headers.get(WORKSPACE_HEADER));
     if (!ctx) return appError("no_workspace");
