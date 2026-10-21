@@ -8,6 +8,7 @@ import {
   INVITE_DAYS,
   isMemberEmail,
   listMembers,
+  listOpenInvites,
   removeMember,
   revokeInvite,
   seatsTaken,
@@ -33,7 +34,8 @@ export async function inviteMember(formData: FormData): Promise<void> {
   const plan = currentPlan(billing);
   if (!hasFeature(plan, "team")) back("error", "Team logins are on the Pro plan.");
   if (await isMemberEmail(workspace.id, email)) back("error", `${email} is already in this workspace.`);
-  const resend = formData.get("resend") === "1";
+  // "Send again" only counts for someone already invited: a new email always needs a free login.
+  const resend = formData.get("resend") === "1" && (await listOpenInvites(workspace.id)).some((i) => i.email === email);
   if (!resend && (await seatsTaken(workspace.id)) >= PLANS[plan].seats) {
     back("error", `All ${PLANS[plan].seats} logins on ${PLANS[plan].name} are taken or invited. Remove someone first.`);
   }

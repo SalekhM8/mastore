@@ -23,12 +23,28 @@ describe("a marketplace's saved answers", () => {
       sku: "MAS-CH-1",
     });
     const account = randomUUID();
-    await saveChoice(p.productId, account, { values: { etsy_who_made: "i_did", etsy_is_supply: "false" } });
-    await saveChoice(p.productId, account, { category_id: "1126", category_name: "Children's Books", values: {} });
-    await saveChoice(p.productId, account, { values: { etsy_when_made: "2020_2026" } });
+    await saveChoice(ws, p.productId, account, { values: { etsy_who_made: "i_did", etsy_is_supply: "false" } });
+    await saveChoice(ws, p.productId, account, { category_id: "1126", category_name: "Children's Books", values: {} });
+    await saveChoice(ws, p.productId, account, { values: { etsy_when_made: "2020_2026" } });
     const [row] = await sql<{ c: { category_id: string; values: Record<string, string> } }[]>`
       select attributes->'channels'->${account} as c from public.products where id = ${p.productId}`;
     expect(row?.c.category_id).toBe("1126");
     expect(row?.c.values).toEqual({ etsy_who_made: "i_did", etsy_is_supply: "false", etsy_when_made: "2020_2026" });
+  });
+
+  it("never land on another workspace's product", async () => {
+    const mine = await createWorkspaceFor(await createUser());
+    const theirs = await createWorkspaceFor(await createUser());
+    const p = await createProductWithSku({
+      workspaceId: theirs,
+      title: "Mug",
+      itemType: "stocked",
+      priceMinor: 500,
+      sku: "MAS-CH-2",
+    });
+    const account = randomUUID();
+    await saveChoice(mine, p.productId, account, { category_id: "1", category_name: "Wrong", values: {} });
+    const [row] = await sql`select attributes->'channels' as c from public.products where id = ${p.productId}`;
+    expect(row?.c ?? null).toBeNull();
   });
 });

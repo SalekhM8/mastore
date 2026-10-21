@@ -270,8 +270,9 @@ export async function publish(
   accountIds: ReadonlySet<string>,
   answers: ReadonlyMap<string, ChannelAnswers> = new Map(),
 ): Promise<{ sent: string[]; blocked: string[]; alreadyLive: string[] }> {
+  await productOrThrow(actor, productId);
   for (const [accountId, a] of answers) {
-    await saveChoice(productId, accountId, {
+    await saveChoice(actor.workspaceId, productId, accountId, {
       ...(a.category ? { category_id: a.category.id, category_name: a.category.name } : {}),
       values: a.values,
     });

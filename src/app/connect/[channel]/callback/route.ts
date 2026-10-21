@@ -20,7 +20,7 @@ import { withContext } from "@/lib/log";
 import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 function fail(message: string): never {
   redirect(`/app/channels?error=${encodeURIComponent(message)}`);
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   // Mastore's signed state and possibly before the seller has a Mastore login. Handled separately;
   // nothing is connected until the seller confirms which workspace gets the shop.
   if (channel.data === "tiktok" && !ownStateIsValid(request)) return storeInstall(request);
-  const { workspace, userId } = await requireWorkspace();
+  const { workspace, userId } = await requireOwner();
   const log = withContext({ workspaceId: workspace.id, channel: channel.data });
   const sp = request.nextUrl.searchParams;
   const label = CHANNEL_LABEL[channel.data];

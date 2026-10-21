@@ -2,10 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
-import { billingState, currentPlan } from "@/domain/billing";
-import { hasFeature } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, checkAuthorize } from "@/lib/mcp/authorize";
+import { assistantAccess, isOwner } from "@/lib/mcp/session";
 import { currentUser } from "@/lib/supabase/server";
 import { firstWorkspace } from "@/lib/workspace";
 import { decideConnection } from "./actions";
@@ -55,7 +54,34 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
       </AuthShell>
     );
   }
-  if (!hasFeature(currentPlan(billingState(workspace)), "assistants")) {
+  const allowed = await assistantAccess(workspace.id);
+  if (allowed === "locked") {
+    return (
+      <AuthShell title="This Mastore account is paused">
+        <p className="text-ink-2">
+          The <span className="font-semibold text-ink">{workspace.name}</span> workspace has no active plan. Choose a
+          plan, then add the connector again.
+        </p>
+        <Link href="/app/billing" className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline">
+          Go to Billing
+        </Link>
+      </AuthShell>
+    );
+  }
+  if (!(await isOwner(workspace.id, user.id))) {
+    return (
+      <AuthShell title="Ask the workspace owner">
+        <p className="text-ink-2">
+          Only the owner of <span className="font-semibold text-ink">{workspace.name}</span> can connect Claude or
+          ChatGPT to it.
+        </p>
+        <Link href="/app" className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline">
+          Go to Mastore
+        </Link>
+      </AuthShell>
+    );
+  }
+  if (allowed === "plan") {
     return (
       <AuthShell title="Claude and ChatGPT are on the Growth plan">
         <p className="text-ink-2">

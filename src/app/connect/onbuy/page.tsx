@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { canConnect } from "@/lib/launch";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 import { connectOnBuy } from "./actions";
 
 /** OnBuy has no OAuth: the seller pastes the keys from Seller Control Panel → Settings → API. */
 export default async function ConnectOnBuyPage(props: PageProps<"/connect/onbuy">) {
-  const { billing } = await requireWorkspace();
+  const { billing } = await requireOwner();
   if (!canConnect("onbuy", billing.exempt)) redirect("/app/channels");
   const sp = await props.searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui";
 import { findPendingConnection } from "@/db/channel-accounts";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 import { cancelConnection, confirmConnection } from "./actions";
 
 export const metadata = { title: "Connect your shop" };
@@ -16,7 +16,7 @@ export const metadata = { title: "Connect your shop" };
  * which workspace, and confirms. Stops anyone connecting a shop to someone else's workspace by link.
  */
 export default async function ConfirmConnectionPage(props: PageProps<"/connect/confirm">) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireOwner();
   const sp = await props.searchParams;
   const token = (await cookies()).get(PENDING_CONNECT_COOKIE)?.value;
   const pending = token ? await findPendingConnection(token) : null;

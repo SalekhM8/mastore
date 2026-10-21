@@ -1,6 +1,7 @@
 import { db } from "@/db/client";
-import { type BillingColumns, billingState, currentPlan } from "@/domain/billing";
+import { access, type BillingColumns, billingState, currentPlan } from "@/domain/billing";
 import { hasFeature } from "@/domain/plans";
+import { billingConfigured } from "@/lib/stripe";
 import { ACCESS_TTL_S, type AccessClaims, jti, nowS, REFRESH_TTL_S, readClaims, SCOPE, signClaims } from "./tokens";
 
 /** Who a connector token acts for. */
@@ -24,13 +25,35 @@ export async function isMember(workspaceId: string, userId: string): Promise<boo
   return rows.length > 0;
 }
 
-/** Claude and ChatGPT are on Growth and Pro (and in every trial, which runs on Growth). */
-export async function assistantsAllowed(workspaceId: string): Promise<boolean> {
-  const rows = await db()<BillingColumns[]>`
-    select billing_status, stripe_subscription_id, trial_ends_at, feature_flags, plan, billing_interval
+/**
+ * Claude and ChatGPT are on Growth and Pro (and in every trial, which runs on Growth). A workspace
+ * locked for billing (trial over, unpaid, cancelled) has none, as it has no app either.
+ */
+export async function assistantAccess(workspaceId: string): Promise<"ok" | "plan" | "locked"> {
+  const rows = await db()<(BillingColumns & { settings: Record<string, unknown> | null })[]>`
+    select billing_status, stripe_subscription_id, trial_ends_at, feature_flags, plan, billing_interval, settings
     from public.workspaces where id = ${workspaceId} and deleted_at is null`;
   const row = rows[0];
-  return row ? hasFeature(currentPlan(billingState(row)), "assistants") : false;
+  if (!row) return "locked";
+  const state = billingState(row);
+  if (billingConfigured()) {
+    const since = row.settings?.billing_past_due_since;
+    if (access(state, new Date(), typeof since === "string" ? new Date(since) : null).kind === "locked")
+      return "locked";
+  }
+  return hasFeature(currentPlan(state), "assistants") ? "ok" : "plan";
+}
+
+/** Connecting an assistant is the owner's call, like connecting a shop. */
+export async function isOwner(workspaceId: string, userId: string): Promise<boolean> {
+  const rows = await db()<{ ok: number }[]>`
+    select 1 as ok from public.workspace_members
+    where workspace_id = ${workspaceId} and user_id = ${userId} and role = 'owner'`;
+  return rows.length > 0;
+}
+
+export async function assistantsAllowed(workspaceId: string): Promise<boolean> {
+  return (await assistantAccess(workspaceId)) === "ok";
 }
 
 /** Disconnect every AI assistant from this workspace. Returns the new generation. */

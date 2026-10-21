@@ -8,11 +8,11 @@ import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { withContext } from "@/lib/log";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 /** Connects the waiting marketplace shop to the signed-in seller's current workspace. Single use. */
 export async function confirmConnection(): Promise<void> {
-  const { workspace, email } = await requireWorkspace();
+  const { workspace, email } = await requireOwner();
   const jar = await cookies();
   const token = jar.get(PENDING_CONNECT_COOKIE)?.value;
   jar.delete(PENDING_CONNECT_COOKIE);

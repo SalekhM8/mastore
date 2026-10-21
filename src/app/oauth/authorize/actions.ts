@@ -2,11 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { logActivity } from "@/db/ops";
-import { billingState, currentPlan } from "@/domain/billing";
-import { hasFeature } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, backTo, checkAuthorize } from "@/lib/mcp/authorize";
-import { tokenGeneration } from "@/lib/mcp/session";
+import { assistantAccess, isOwner, tokenGeneration } from "@/lib/mcp/session";
 import { CODE_TTL_S, jti, nowS, signClaims } from "@/lib/mcp/tokens";
 import { currentUser } from "@/lib/supabase/server";
 import { firstWorkspace } from "@/lib/workspace";
@@ -33,14 +31,17 @@ export async function decideConnection(formData: FormData): Promise<void> {
   const user = await currentUser();
   const workspace = await firstWorkspace();
   if (!user || !workspace) redirect("/login");
-  if (!hasFeature(currentPlan(billingState(workspace)), "assistants")) {
-    redirect(
-      backTo(check.redirectUri, {
-        error: "access_denied",
-        error_description: "Claude and ChatGPT need the Growth or Pro plan.",
-        state: params.state,
-      }),
-    );
+  const allowed = await assistantAccess(workspace.id);
+  const refused =
+    allowed === "locked"
+      ? "This Mastore account is paused. The owner can fix it on the Billing page."
+      : allowed === "plan"
+        ? "Claude and ChatGPT need the Growth or Pro plan."
+        : !(await isOwner(workspace.id, user.id))
+          ? "Only the workspace owner can connect an assistant."
+          : null;
+  if (refused) {
+    redirect(backTo(check.redirectUri, { error: "access_denied", error_description: refused, state: params.state }));
   }
   const code = signClaims(secret, {
     k: "code",

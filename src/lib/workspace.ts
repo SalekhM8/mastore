@@ -75,18 +75,18 @@ export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<W
     if (a.kind === "locked") redirect("/app/billing?locked=1");
   }
   const supabase = await supabaseServer();
-  const { data: member } = await supabase
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", row.id)
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const roleQuery = () =>
+    supabase.from("workspace_members").select("role").eq("workspace_id", row.id).eq("user_id", user.id).maybeSingle();
+  // Same race as firstWorkspace: retry once, then fail. A lookup that fails never makes anyone owner.
+  let { data: member, error } = await roleQuery();
+  if (error) ({ data: member, error } = await roleQuery());
+  if (error) throw new Error(`Role lookup failed (${error.code ?? "unknown"})`);
   return {
     userId: user.id,
     email: user.email ?? null,
     workspace: { id: row.id, name: row.name, slug: row.slug },
     billing,
-    role: member?.role === "member" ? "member" : "owner",
+    role: member?.role === "owner" ? "owner" : "member",
   };
 }
 

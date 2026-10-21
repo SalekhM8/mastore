@@ -113,7 +113,13 @@ function choices(p: ProductForListing): Record<string, ChannelChoice> {
   return c && typeof c === "object" ? (c as Record<string, ChannelChoice>) : {};
 }
 
-export async function saveChoice(productId: string, accountId: string, choice: ChannelChoice): Promise<void> {
+/** Only ever a product of this workspace: the ids come from a form. */
+export async function saveChoice(
+  workspaceId: string,
+  productId: string,
+  accountId: string,
+  choice: ChannelChoice,
+): Promise<void> {
   const sql = db();
   await sql`
     update public.products
@@ -126,7 +132,7 @@ export async function saveChoice(productId: string, accountId: string, choice: C
         || jsonb_build_object('values',
              coalesce(attributes->'channels'->${accountId}->'values', '{}'::jsonb) || ${json(sql, choice.values ?? {})}),
       true)
-    where id = ${productId}`;
+    where id = ${productId} and workspace_id = ${workspaceId}`;
 }
 
 interface AccountRow {
@@ -184,7 +190,7 @@ async function planOne(
     const r = await connector.suggestCategories(loaded.context, shared);
     if (r.kind === "ok") {
       suggestions = [...r.value];
-      await saveChoice(p.id, a.id, { suggestions, suggested_for: suggestedFor });
+      await saveChoice(p.workspace_id, p.id, a.id, { suggestions, suggested_for: suggestedFor });
     }
   }
   const category: CategoryOption | null = saved.category_id

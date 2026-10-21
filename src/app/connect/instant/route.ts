@@ -5,7 +5,7 @@ import { getChannelAccount } from "@/db/channel-accounts";
 import { getConnector } from "@/jobs/connectors";
 import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
 import { withContext } from "@/lib/log";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 function fail(message: string): never {
   redirect(`/app/channels?error=${encodeURIComponent(message)}`);
@@ -18,7 +18,7 @@ function fail(message: string): never {
  * sends the seller back to the normal eBay callback, which finishes the job.
  */
 export async function GET(request: NextRequest): Promise<Response> {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireOwner();
   const accountId = request.nextUrl.searchParams.get("account") ?? "";
   const row = /^[0-9a-f-]{36}$/.test(accountId) ? await getChannelAccount(accountId) : null;
   if (!row || row.workspace_id !== workspace.id || row.channel !== "ebay") fail("eBay account not found.");

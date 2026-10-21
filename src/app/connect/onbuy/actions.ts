@@ -9,7 +9,7 @@ import { EVENTS, inngest } from "@/jobs/client";
 import { getConnector } from "@/jobs/connectors";
 import { canConnect } from "@/lib/launch";
 import { withContext } from "@/lib/log";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 const Form = z.object({
   sellerId: z
@@ -29,7 +29,7 @@ function fail(message: string): never {
  * and import starts. Keys never appear in logs or in the redirect.
  */
 export async function connectOnBuy(formData: FormData): Promise<void> {
-  const { workspace, billing } = await requireWorkspace();
+  const { workspace, billing } = await requireOwner();
   if (!canConnect("onbuy", billing.exempt)) redirect("/app/channels");
   const parsed = Form.safeParse({
     sellerId: formData.get("sellerId"),

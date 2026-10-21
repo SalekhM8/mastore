@@ -222,8 +222,9 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                       <button
                         type="submit"
                         aria-pressed={a.sync_enabled}
-                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-200 ${a.sync_enabled ? "bg-orange-600" : "bg-line-strong"}`}
-                        title={a.sync_enabled ? "Sync on" : "Sync off"}
+                        disabled={role !== "owner"}
+                        className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${a.sync_enabled ? "bg-orange-600" : "bg-line-strong"}`}
+                        title={`${a.sync_enabled ? "Sync on" : "Sync off"}${role === "owner" ? "" : ". Only the owner can change this."}`}
                       >
                         <span
                           className={`inline-block h-6 w-6 rounded-full bg-white shadow-[0_1px_3px_rgba(26,26,26,.25)] transition-transform duration-200 ${a.sync_enabled ? "translate-x-[22px]" : "translate-x-0.5"}`}
@@ -250,9 +251,12 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
 
       <div className="mt-10">
         <SectionTitle>Add a marketplace</SectionTitle>
+        {role === "owner" ? null : (
+          <p className="-mt-2 mb-3 t-small text-ink-2">Only the workspace owner can connect a marketplace.</p>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {CONNECT.map((c) =>
+        {(role === "owner" ? CONNECT : []).map((c) =>
           canConnect(c.channel, billing.exempt) ? (
             <a key={c.channel} href={c.href} className="card lift flex items-center justify-between gap-3 p-4">
               <ChannelChip channel={c.channel} label />

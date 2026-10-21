@@ -81,7 +81,8 @@ export function fromStripeStatus(s: string): BillingStatus {
 
 export function access(state: BillingState, now: Date, pastDueSince?: Date | null): Access {
   if (state.exempt) return { kind: "ok" };
-  const trialOver = state.trialEndsAt !== null && new Date(state.trialEndsAt).getTime() <= now.getTime();
+  // A trial with no end date is over: it never runs forever by accident.
+  const trialOver = state.trialEndsAt === null || new Date(state.trialEndsAt).getTime() <= now.getTime();
   if (!state.subscriptionId) {
     if (state.status === "trialing" && !trialOver) return { kind: "needs_card", trialEndsAt: state.trialEndsAt };
     return { kind: "locked", reason: "trial_over" };

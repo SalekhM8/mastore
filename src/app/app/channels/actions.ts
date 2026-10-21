@@ -19,7 +19,7 @@ const AccountForm = z.object({ accountId: z.string().uuid() });
 
 /** Pause or resume one shop. Off stops Mastore sending changes there; on catches it up with later changes. */
 export async function setSyncEnabled(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireOwner();
   const parsed = ToggleForm.safeParse({ accountId: formData.get("accountId"), enabled: formData.get("enabled") });
   if (!parsed.success) redirect("/app/channels?error=Bad+request");
   const supabase = await supabaseServer();

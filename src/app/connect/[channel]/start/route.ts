@@ -6,7 +6,7 @@ import { getConnector } from "@/jobs/connectors";
 import { env } from "@/lib/env";
 import { canConnect } from "@/lib/launch";
 import { createOAuthState, STATE_COOKIE } from "@/lib/oauth-state";
-import { requireWorkspace } from "@/lib/workspace";
+import { requireOwner } from "@/lib/workspace";
 
 /**
  * Starts a marketplace OAuth flow: signed state bound to the session, nonce in a cookie, redirect.
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const { channel: raw } = await ctx.params;
   const channel = z.enum(CHANNELS).safeParse(raw);
   if (!channel.success) return new Response("unknown channel", { status: 404 });
-  const { workspace, userId, billing } = await requireWorkspace();
+  const { workspace, userId, billing } = await requireOwner();
   if (!canConnect(channel.data, billing.exempt)) {
     redirect(`/app/channels?error=${encodeURIComponent("That marketplace is not available yet.")}`);
   }
