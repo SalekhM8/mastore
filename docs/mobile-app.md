@@ -1,6 +1,6 @@
 # Mastore mobile app: spec
 
-Status: **draft for the founder's approval.** Nothing is built until this is approved. Anything not in this document is not built; new ideas go to "Later" at the end.
+Status: **approved by the founder, 21 Oct 2026**, with the recommended answers in section 9. Anything not in this document is not built; new ideas go to "Later" at the end.
 
 ## 1. What it is
 
@@ -23,7 +23,7 @@ The bar is the founder's: immaculate. Describe once, sell everywhere, every requ
 
 - **Expo (React Native), TypeScript, Expo Router.** Native UI and navigation, one codebase for iPhone and Android.
 - **EAS Build and Submit in the cloud.** Nothing heavy on the founder's Mac (no Xcode; disk is tight). **EAS Update** ships JavaScript fixes without a store review, used for fixes only, never to add features a review did not see.
-- Lives in this repo under `mobile/`, as a pnpm workspace package. It imports the pure rules in `src/domain` (plans, hold-back, requirements, billing access, wording helpers) so the app and the web can never disagree on a rule.
+- Lives in this repo under `mobile/` as its own package with its own lockfile, outside the web app's install, so the web build and Vercel are unaffected. It imports the pure rules in `src/domain` (plans, hold-back, requirements, billing access, wording helpers) so the app and the web can never disagree on a rule.
 
 ### Data: one call per screen
 
@@ -142,15 +142,15 @@ So a long build keeps its eye for detail and never drifts:
 | 8 | Polish: accessibility audit, performance budgets on real devices, copy pass | All budgets met; reviewer finds nothing above low |
 | 9 | Store: icons, screenshots, listings, privacy labels, review notes, demo account; submit | Approved in both stores |
 
-## 9. Decisions for the founder
+## 9. Decisions (approved 21 Oct 2026)
 
-1. **Sign-up in the app?** Recommended: sign-in only. A first-time user on the app sees "Sign in with the email you use for Mastore", nothing about signing up or the website, which keeps review simplest. The alternative is a free sign-up in the app (the trial needs no card); allowed, but invites "how do I buy" questions in review.
-2. **App name and IDs:** "Mastore" on both stores; bundle id `com.mastorehq.app`.
-3. **Expo account:** the founder creates an Expo account for the company and invites Claude's builds to it, or provides an access token for EAS (stored as a secret, never in chat).
-4. **Darker orange for small text** (contrast), or keep orange to large text only.
-5. **Dark mode** in v1 or later.
-6. **Both stores at once** (recommended), or one first.
+1. **Sign-in only.** A first-time user sees "Sign in with the email you use for Mastore", nothing about signing up or the website.
+2. **"Mastore"** on both stores; bundle id and package `com.mastorehq.app`.
+3. **Expo account:** the founder creates one for the company and provides an EAS access token as a secret (never in chat). Needed from stage 0's CI gate onwards; until then builds are checked locally (typecheck, bundle export, web preview screenshots).
+4. **Orange stays large-text only** (icons, fills behind ink text, large headings). No new colour.
+5. **Light mode only in v1.** Dark mode goes to Later.
+6. **Both stores at once.**
 
 ## Later (not in v1)
 
-Variants (sizes, colours) in both web and app; tablet layouts; widgets (today's sales); home-screen quick actions (Scan, New product); Apple Watch sale notifications; the in-house AI assistant with voice.
+Variants (sizes, colours) in both web and app; dark mode; tablet layouts; widgets (today's sales); home-screen quick actions (Scan, New product); Apple Watch sale notifications; the in-house AI assistant with voice.

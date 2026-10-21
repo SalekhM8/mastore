@@ -5,6 +5,7 @@ import { SUPABASE_JWKS } from "@/lib/supabase/jwks";
 /**
  * Refreshes the Supabase session on every app request and sends signed-out visitors to /login.
  * Webhooks and Inngest are excluded by the matcher: they are protected by signatures, not sessions.
+ * The phone app's API is excluded too: it authenticates every call by bearer token, never cookies.
  * See docs/security-and-compliance.md section 7.
  */
 export async function proxy(request: NextRequest) {
@@ -58,6 +59,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!api/webhooks|api/inngest|api/mcp|oauth/token|oauth/register|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!api/webhooks|api/inngest|api/mcp|api/app/|oauth/token|oauth/register|\\.well-known|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

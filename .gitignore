@@ -51,3 +51,8 @@ next-env.d.ts
 /playwright-report
 /tests/e2e/.auth
 /tests/e2e/.perf
+
+# phone app
+/mobile/node_modules
+/mobile/.expo
+/mobile/dist

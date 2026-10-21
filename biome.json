@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "*.ts", "*.mjs"]
+    "includes": [
+      "src/**/*.ts",
+      "src/**/*.tsx",
+      "tests/**/*.ts",
+      "*.ts",
+      "*.mjs",
+      "mobile/src/**/*.ts",
+      "mobile/src/**/*.tsx"
+    ]
   },
   "formatter": {
     "enabled": true,
