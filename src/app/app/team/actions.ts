@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { renameWorkspace } from "@/db/account";
 import { logActivity } from "@/db/ops";
 import {
   INVITE_DAYS,
@@ -23,6 +24,21 @@ import { requireOwner, requireWorkspace, WORKSPACE_COOKIE } from "@/lib/workspac
 
 function back(kind: "notice" | "error", message: string): never {
   redirect(`/app/team?${kind}=${encodeURIComponent(message)}`);
+}
+
+/** Renames the workspace. Owner only, and only the workspace the owner is in. */
+export async function renameWorkspaceAction(formData: FormData): Promise<void> {
+  const { workspace, userId, email } = await requireOwner();
+  const parsed = z.string().trim().min(1).max(80).safeParse(formData.get("name"));
+  if (!parsed.success) back("error", "Use 1 to 80 characters for the workspace name.");
+  if (parsed.data === workspace.name) back("notice", "The workspace name is unchanged.");
+  await renameWorkspace(workspace.id, parsed.data);
+  await logActivity({
+    workspaceId: workspace.id,
+    message: `${email ?? "The owner"} renamed the workspace to ${parsed.data}.`,
+    context: { actor_user_id: userId },
+  });
+  back("notice", `The workspace is now called ${parsed.data}.`);
 }
 
 /** Invites someone by email, or sends a fresh link if they were invited before. Owner only, Pro only. */

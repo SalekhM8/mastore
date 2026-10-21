@@ -17,7 +17,8 @@ import { requireWorkspace } from "@/lib/workspace";
 export async function publishEverywhere(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const productId = String(formData.get("productId") ?? "");
-  if (!/^[0-9a-f-]{36}$/.test(productId)) redirect("/app/catalogue?error=Bad+request");
+  if (!/^[0-9a-f-]{36}$/.test(productId))
+    redirect("/app/catalogue?error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   const back = `/app/catalogue/${productId}`;
   const intent = String(formData.get("intent") ?? "publish");
 
@@ -63,7 +64,7 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
 
 /** Bulk: publish every ticked product/shop pair that is ready. Pairs are "productId:accountId". */
 export async function publishMany(formData: FormData): Promise<void> {
-  const { workspace } = await requireWorkspace();
+  const { workspace, userId } = await requireWorkspace();
   const pairs = formData
     .getAll("pairs")
     .map(String)
@@ -109,7 +110,8 @@ export async function publishMany(formData: FormData): Promise<void> {
   if (jobIds.length) {
     await logActivity({
       workspaceId: workspace.id,
-      message: `Bulk publish: ${count} listing${count === 1 ? "" : "s"} sent.`,
+      actorUserId: userId,
+      message: `Publish many: ${count} listing${count === 1 ? "" : "s"} sent.`,
     });
     await requestPushesOrRun(jobIds);
   }

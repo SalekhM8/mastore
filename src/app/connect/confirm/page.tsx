@@ -5,6 +5,7 @@ import { TrackEvent } from "@/components/tracking/Pixels";
 import { Button } from "@/components/ui";
 import { findPendingConnection } from "@/db/channel-accounts";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { canConnect } from "@/lib/launch";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { requireOwner } from "@/lib/workspace";
 import { cancelConnection, confirmConnection } from "./actions";
@@ -16,16 +17,21 @@ export const metadata = { title: "Connect your shop" };
  * which workspace, and confirms. Stops anyone connecting a shop to someone else's workspace by link.
  */
 export default async function ConfirmConnectionPage(props: PageProps<"/connect/confirm">) {
-  const { workspace } = await requireOwner();
+  const { workspace, billing } = await requireOwner();
   const sp = await props.searchParams;
   const token = (await cookies()).get(PENDING_CONNECT_COOKIE)?.value;
   const pending = token ? await findPendingConnection(token) : null;
   if (!pending) {
+    // Only TikTok Shop connects from an app store. While TikTok can't be connected from Marketplaces,
+    // the way back is the app store itself.
+    const fromMarketplaces = canConnect("tiktok", billing.exempt);
     return (
       <AuthShell title="That connection has expired">
         <p className="mt-4 text-ink-2">
-          Connections started from a marketplace's app store wait for an hour. Connect it again from Marketplaces; it
-          takes a minute.
+          Connections started from a marketplace's app store wait for an hour.{" "}
+          {fromMarketplaces
+            ? "Connect TikTok Shop again from Marketplaces; it takes a minute."
+            : "Install Mastore again from the TikTok Shop app store; it takes a minute."}
         </p>
         <Link href="/app/channels" className={`${authLink} mt-6 inline-block`}>
           Go to Marketplaces

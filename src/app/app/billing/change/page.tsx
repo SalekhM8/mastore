@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import { Button, ButtonLink, Card, PageHeader } from "@/components/ui";
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { Button, ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
 import { listMembers, listOpenInvites } from "@/db/team";
 import { ordersThisMonth } from "@/db/usage";
 import { changeTerms, currentPlan, trialRunning, ukDate } from "@/domain/billing";
@@ -16,6 +17,7 @@ export default async function ChangePlanPage(props: PageProps<"/app/billing/chan
   const sp = await props.searchParams;
   const to = sp.plan;
   const interval: Interval = sp.interval === "year" ? "year" : "month";
+  const error = typeof sp.error === "string" ? sp.error : null;
   if (!isPlanId(to) || !billing.subscriptionId) redirect("/app/billing");
   if (to === billing.plan && interval === billing.interval) redirect("/app/billing");
 
@@ -52,6 +54,8 @@ export default async function ChangePlanPage(props: PageProps<"/app/billing/chan
   return (
     <div className="mx-auto max-w-xl">
       <PageHeader eyebrow="Billing" title={`Switch to ${next.name}`} />
+      <ClearMessageParams />
+      {error ? <Notice kind="error">{error}</Notice> : null}
       <Card>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
           <dt className="text-ink-2">Now</dt>

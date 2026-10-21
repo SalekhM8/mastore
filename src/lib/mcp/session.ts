@@ -1,5 +1,5 @@
 import { db } from "@/db/client";
-import { access, type BillingColumns, billingState, currentPlan } from "@/domain/billing";
+import { accessFor, type BillingColumns, billingState, currentPlan } from "@/domain/billing";
 import { hasFeature } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
 import { ACCESS_TTL_S, type AccessClaims, jti, nowS, REFRESH_TTL_S, readClaims, SCOPE, signClaims } from "./tokens";
@@ -37,9 +37,7 @@ export async function assistantAccess(workspaceId: string): Promise<"ok" | "plan
   if (!row) return "locked";
   const state = billingState(row);
   if (billingConfigured()) {
-    const since = row.settings?.billing_past_due_since;
-    if (access(state, new Date(), typeof since === "string" ? new Date(since) : null).kind === "locked")
-      return "locked";
+    if (accessFor(state, new Date(), row.settings).kind === "locked") return "locked";
   }
   return hasFeature(currentPlan(state), "assistants") ? "ok" : "plan";
 }
@@ -83,7 +81,7 @@ export function issueTokens(
 
 /**
  * A token is good when its signature and expiry check out, the workspace has not disconnected AI
- * assistants since it was issued, the user is still a member of the workspace, and the workspace's
+ * assistants since it was issued, the user is still the workspace's owner (only owners connect one), and the workspace's
  * plan includes assistants.
  */
 export async function principalFrom(
@@ -94,7 +92,7 @@ export async function principalFrom(
   const claims = readClaims(secret, token, kind);
   if (!claims) return null;
   if ((await tokenGeneration(claims.w)) !== claims.g) return null;
-  if (!(await isMember(claims.w, claims.u))) return null;
+  if (!(await isOwner(claims.w, claims.u))) return null;
   if (!(await assistantsAllowed(claims.w))) return null;
   return { userId: claims.u, workspaceId: claims.w, clientId: claims.cid, claims };
 }

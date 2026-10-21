@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { access, type BillingColumns, billingState } from "@/domain/billing";
+import { accessFor, type BillingColumns, billingState } from "@/domain/billing";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
@@ -102,8 +102,7 @@ async function writeBlocked(workspaceId: string): Promise<string | null> {
     from public.workspaces where id = ${workspaceId}`;
   const w = rows[0];
   if (!w) return "Workspace not found.";
-  const since = w.settings?.billing_past_due_since;
-  const a = access(billingState(w), new Date(), typeof since === "string" ? new Date(since) : null);
+  const a = accessFor(billingState(w), new Date(), w.settings);
   return a.kind === "locked"
     ? `This Mastore account is paused (${a.reason.replace("_", " ")}). The seller can fix it at ${issuer()}/app/billing; nothing was changed.`
     : null;

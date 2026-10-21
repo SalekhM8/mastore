@@ -11,6 +11,7 @@ import { fromStripeStatus } from "@/domain/billing";
 import { fromLookupKey } from "@/domain/plans";
 import { withContext } from "@/lib/log";
 import { enforceCurrentPlan } from "@/lib/operations/plan";
+import { runSyncStop } from "./sync-stop";
 
 /**
  * Turns a verified Stripe event into workspace billing state. Idempotent on Stripe's event id.
@@ -60,6 +61,8 @@ export async function processStripeEvent(
     return { handled: false, duplicate: true };
   }
   let handled = false;
+  /** The workspace whose billing this event changed: its sync stop is reviewed straight away. */
+  let touched: string | null = null;
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object;
@@ -83,6 +86,7 @@ export async function processStripeEvent(
       const ws = await applyFromSubscription(event.data.object, now);
       if (ws) {
         handled = true;
+        touched = ws;
         if (event.type === "customer.subscription.deleted") {
           await logActivity({
             workspaceId: ws,
@@ -128,12 +132,15 @@ export async function processStripeEvent(
           now,
         });
         handled = true;
+        touched = ws.id;
       }
       break;
     }
     default:
       break;
   }
+  // Paying again switches sync back on now, not at the next hourly pass.
+  if (touched) await runSyncStop(now, touched);
   await markStripeEventProcessed(event.id);
   return { handled };
 }

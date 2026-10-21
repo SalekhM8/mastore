@@ -155,13 +155,15 @@ const PHOTO_REQUIRED = new Set(["ebay", "etsy", "tiktok", "depop"]);
 export async function publishToChannel(formData: FormData): Promise<void> {
   const { workspace } = await requireWorkspace();
   const parsed = PublishForm.safeParse({ productId: formData.get("productId"), accountId: formData.get("accountId") });
-  if (!parsed.success) redirect("/app/catalogue?error=Bad+request");
+  if (!parsed.success)
+    redirect("/app/catalogue?error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   const back = `/app/catalogue/${parsed.data.productId}`;
   // An imported product may still be missing photos or a description that its source listing has.
   await enrichProductFromChannels(workspace.id, parsed.data.productId).catch(() => undefined);
   const product = await getProductForListing(workspace.id, parsed.data.productId);
   const account = await getChannelAccount(parsed.data.accountId);
-  if (!product || !account || account.workspace_id !== workspace.id) redirect(`${back}?error=Not+found`);
+  if (!product || !account || account.workspace_id !== workspace.id)
+    redirect(`${back}?error=That+product+or+marketplace+could+not+be+found.+Refresh+the+page+and+try+again.`);
   if (product.on_hand <= 0)
     redirect(`${back}?error=${encodeURIComponent("Nothing in stock to list. Add stock first.")}`);
 
@@ -246,7 +248,8 @@ const StockForm = z.object({ productId: z.string().uuid(), quantity: z.coerce.nu
 export async function setStock(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const parsed = StockForm.safeParse({ productId: formData.get("productId"), quantity: formData.get("quantity") });
-  if (!parsed.success) redirect("/app/catalogue?error=Bad+request");
+  if (!parsed.success)
+    redirect("/app/catalogue?error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   const back = `/app/catalogue/${parsed.data.productId}`;
   let r: Awaited<ReturnType<typeof ops.setStock>>;
   try {
@@ -359,7 +362,8 @@ const FIELD_WORD: Record<(typeof OWN_FIELDS)[number], string> = {
 export async function followMastore(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const parsed = FollowForm.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  if (!parsed.success)
+    redirect("/app/catalogue?error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   const f = parsed.data;
   const back = `/app/catalogue/${f.productId}`;
   let label: string;
@@ -450,7 +454,8 @@ const ListingForm = z.object({ productId: z.string().uuid(), listingId: z.string
 
 function listingForm(formData: FormData) {
   const parsed = ListingForm.safeParse({ productId: formData.get("productId"), listingId: formData.get("listingId") });
-  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  if (!parsed.success)
+    redirect("/app/catalogue?error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   return { ...parsed.data, back: `/app/catalogue/${parsed.data.productId}` };
 }
 
@@ -513,7 +518,8 @@ export async function startSyncing(formData: FormData): Promise<void> {
 export async function restoreProduct(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const id = String(formData.get("productId") ?? "");
-  if (!/^[0-9a-f-]{36}$/.test(id)) redirect("/app/catalogue?view=removed&error=Not+found");
+  if (!/^[0-9a-f-]{36}$/.test(id))
+    redirect("/app/catalogue?view=removed&error=That+product+could+not+be+found.+Refresh+the+page+and+try+again.");
   let r: Awaited<ReturnType<typeof ops.restoreProduct>>;
   try {
     r = await ops.restoreProduct({ workspaceId: workspace.id, userId }, id);

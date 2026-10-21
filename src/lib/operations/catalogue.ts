@@ -495,6 +495,18 @@ export async function endListing(actor: Actor, productId: string, listingId: str
   if (!listing.managed || !["active", "error"].includes(listing.status)) {
     throw new OperationError(`This is not a listing Mastore can end on ${label}.`);
   }
+  const [shop] = await db()<{ status: string; deleted_at: Date | null; sync_enabled: boolean }[]>`
+    select status, deleted_at, sync_enabled from public.channel_accounts where id = ${listing.channel_account_id}`;
+  if (!shop || shop.deleted_at || !["healthy", "degraded"].includes(shop.status)) {
+    throw new OperationError(
+      `${label} is not connected, so Mastore can't end it there. Reconnect ${label} on Marketplaces first, or end it on ${label} itself.`,
+    );
+  }
+  if (!shop.sync_enabled) {
+    throw new OperationError(
+      `Sync is off for ${label}, so Mastore isn't sending it anything. Turn sync on under Marketplaces first, or end it on ${label} itself.`,
+    );
+  }
   // Ending it makes any stock change still waiting for it moot.
   await db()`
     update public.push_jobs set status = 'superseded', finished_at = now()

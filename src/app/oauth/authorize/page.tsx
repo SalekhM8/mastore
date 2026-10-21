@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
-import { access, billingState } from "@/domain/billing";
+import { accessFor, billingState } from "@/domain/billing";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, checkAuthorize } from "@/lib/mcp/authorize";
 import { assistantAccess, isOwner } from "@/lib/mcp/session";
@@ -58,8 +58,7 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
   const allowed = await assistantAccess(workspace.id);
   if (allowed === "locked") {
     // Say why, so the owner knows what to do: a failed payment needs a card, anything else a plan.
-    const since = workspace.settings?.billing_past_due_since;
-    const a = access(billingState(workspace), new Date(), typeof since === "string" ? new Date(since) : null);
+    const a = accessFor(billingState(workspace), new Date(), workspace.settings);
     const reason = a.kind === "locked" ? a.reason : "trial_over";
     const lock = {
       past_due: {

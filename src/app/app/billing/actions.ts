@@ -4,6 +4,7 @@ import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { applySubscription, getWorkspaceBilling, setStripeCustomer } from "@/db/billing";
 import { logActivity } from "@/db/ops";
+import { closureDeletesAt, closureRequestedAt } from "@/domain/account";
 import { changeTerms, fromStripeStatus } from "@/domain/billing";
 import { PLANS } from "@/domain/plans";
 import { env } from "@/lib/env";
@@ -21,6 +22,19 @@ const Choice = z.object({
 
 function fail(message: string): never {
   redirect(`/app/billing?error=${encodeURIComponent(message)}`);
+}
+
+/** No new charge while the workspace is closing: the closure would end what was just paid for. */
+async function refuseWhileClosing(workspaceId: string): Promise<void> {
+  const requested = closureRequestedAt((await getWorkspaceBilling(workspaceId))?.settings);
+  if (requested) {
+    const on = closureDeletesAt(requested).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      timeZone: "Europe/London",
+    });
+    fail(`Your workspace closes on ${on}. Cancel the closure on the Account page first, then choose a plan.`);
+  }
 }
 
 function choiceFrom(formData: FormData) {
@@ -52,6 +66,7 @@ async function customerFor(workspaceId: string, name: string, email: string | nu
 export async function startCheckout(formData: FormData): Promise<void> {
   const { workspace, email, billing } = await requireOwner({ gate: false });
   const choice = choiceFrom(formData);
+  await refuseWhileClosing(workspace.id);
   if (!billingConfigured()) fail("Billing is not configured.");
   const client = stripe();
   const priceId = await priceIdFor(choice.plan, choice.interval);
@@ -97,6 +112,7 @@ export async function startCheckout(formData: FormData): Promise<void> {
 export async function changePlan(formData: FormData): Promise<void> {
   const { workspace, billing } = await requireOwner({ gate: false });
   const choice = choiceFrom(formData);
+  await refuseWhileClosing(workspace.id);
   const client = stripe();
   if (!client || !billing.subscriptionId) fail("Choose a plan first.");
   const priceId = await priceIdFor(choice.plan, choice.interval);

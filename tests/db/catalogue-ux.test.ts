@@ -168,9 +168,35 @@ describe("one marketplace at a time", () => {
     });
     expect(again).toBe(la);
     const [row] = await sql<
-      { status: string; managed: boolean }[]
-    >`select status, managed from public.channel_listings where id = ${la}`;
+      { status: string; managed: boolean; external_listing_id: string; channel_payload: Record<string, unknown> }[]
+    >`select status, managed, external_listing_id, channel_payload from public.channel_listings where id = ${la}`;
     expect(row).toMatchObject({ status: "pending", managed: true });
+    // The ended listing's id is history, not the new listing: a failed create can't strand the row on it.
+    expect(row?.external_listing_id.startsWith("pending:")).toBe(true);
+    expect(row?.channel_payload.previous_listing_id).toBeTruthy();
+  });
+
+  it("a live listing whose update failed keeps its id when published again, so no duplicate is made", async () => {
+    const f = await createListedProduct(ws, "stocked", []);
+    const a = await store("C");
+    const la = await listingOn(a, f.skuId);
+    await sql`update public.channel_listings set status = 'error' where id = ${la}`;
+    const [{ external_listing_id: liveId } = { external_listing_id: "" }] = await sql<
+      { external_listing_id: string }[]
+    >`select external_listing_id from public.channel_listings where id = ${la}`;
+    const { createPendingListing } = await import("@/db/catalogue");
+    await createPendingListing({
+      workspaceId: ws,
+      channelAccountId: a,
+      skuId: f.skuId,
+      priceMinor: 2500,
+      quantity: 1,
+      titleSnapshot: "Mug",
+    });
+    const [row] = await sql<
+      { external_listing_id: string }[]
+    >`select external_listing_id from public.channel_listings where id = ${la}`;
+    expect(row?.external_listing_id).toBe(liveId);
   });
 
   it("a listing that was already on the marketplace can start syncing on its own", async () => {

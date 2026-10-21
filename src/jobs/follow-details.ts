@@ -59,7 +59,7 @@ export async function followListingDetails(input: {
       workspaceId: input.workspaceId,
       channelAccountId: input.accountId,
       skuId: listing.sku_id,
-      message: `${label}: ${item} had ${what([...kept, ...changedAgain])} changed on ${label}. Mastore keeps that on ${label} only; your product and other marketplaces stay as they were. To send Mastore's value instead, choose "Use Mastore's" on the product.`,
+      message: `${label}: ${item} had ${what([...kept, ...changedAgain])} changed on ${label}. Mastore keeps that on ${label} only; your product and other marketplaces stay as they were. To send the product's value instead, choose ${[...kept, ...changedAgain].map((f) => `"Use the product's ${f}"`).join(" or ")} on the product page.`,
       context: { kept, changed_again: changedAgain, source: input.source },
     });
   }

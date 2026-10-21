@@ -23,10 +23,18 @@ function messageOf(e: unknown): string | null {
 
 /** One-click retry of a stopped update. The RPC checks membership; then we nudge the queue. */
 export async function retryJob(formData: FormData): Promise<void> {
-  await requireWorkspace();
+  const { workspace } = await requireWorkspace();
   const parsed = JobForm.safeParse({ jobId: formData.get("jobId") });
   if (!parsed.success) back("error", "That update could not be found. Refresh the page and try again.");
   const supabase = await supabaseServer();
+  // Only an update of the workspace open now: its lock was just checked, another workspace's was not.
+  const { data: own } = await supabase
+    .from("push_jobs")
+    .select("id")
+    .eq("id", parsed.data.jobId)
+    .eq("workspace_id", workspace.id)
+    .maybeSingle();
+  if (!own) back("error", "That update could not be found. Refresh the page and try again.");
   const { error } = await supabase.rpc("retry_push_job", { p_job_id: parsed.data.jobId });
   if (error) {
     // Only one waiting update per listing and kind: a newer one already carries the latest values.

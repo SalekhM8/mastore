@@ -35,12 +35,14 @@ export default async function OverviewPage(props: PageProps<"/app">) {
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", ws)
       .eq("managed", true),
-    // Dismissed problems are resolved too, so this is what is still open.
+    // Dismissed problems are resolved too, so this is what is still open. A stopped update is counted
+    // once, under Needs attention where its Retry is, not again here.
     supabase
       .from("incidents")
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", ws)
-      .neq("status", "resolved"),
+      .neq("status", "resolved")
+      .neq("kind", "push_dead"),
     supabase
       .from("push_jobs")
       .select("id", { count: "exact", head: true })

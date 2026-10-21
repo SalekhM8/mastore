@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { access, BILLING_COLUMNS, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
+import { accessFor, BILLING_COLUMNS, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
 import { billingConfigured } from "./stripe";
 import { currentUser, supabaseServer } from "./supabase/server";
 
@@ -73,8 +73,7 @@ export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<W
   if (!row) redirect("/app/onboarding");
   const billing = billingState(row);
   if (opts.gate !== false && billingConfigured()) {
-    const since = row.settings?.billing_past_due_since;
-    const a = access(billing, new Date(), typeof since === "string" ? new Date(since) : null);
+    const a = accessFor(billing, new Date(), row.settings);
     if (a.kind === "locked") redirect("/app/billing?locked=1");
   }
   const supabase = await supabaseServer();

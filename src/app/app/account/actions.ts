@@ -6,6 +6,7 @@ import { cancelClosure, leaveWorkspace, requestClosure, setWeeklyEmail } from "@
 import { getWorkspaceBilling } from "@/db/billing";
 import { logActivity } from "@/db/ops";
 import { closureDeletesAt, closureRequestedAt } from "@/domain/account";
+import { access } from "@/domain/billing";
 import { renderClosure } from "@/emails/lifecycle";
 import { sendEmail } from "@/lib/email";
 import { env } from "@/lib/env";
@@ -102,7 +103,15 @@ export async function cancelClosureAction(): Promise<void> {
       "#close",
     );
   }
-  back("notice", "Closure cancelled. Your workspace stays open.", "#close");
+  // With no running subscription the workspace now needs a plan, like any other without one.
+  const needsPlan = !live && !billing.exempt && access(billing, new Date()).kind === "locked";
+  back(
+    "notice",
+    needsPlan
+      ? "Closure cancelled. Choose a plan on the Billing page to keep using Mastore."
+      : "Closure cancelled. Your workspace stays open.",
+    "#close",
+  );
 }
 
 /** A member leaves the workspace. Their access ends at once; the owner cannot leave this way. */

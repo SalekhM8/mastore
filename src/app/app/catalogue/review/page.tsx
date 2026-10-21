@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { Button, ButtonLink, Card, ChannelChip, channelName, Empty, Notice, PageHeader } from "@/components/ui";
 import { IconCheck } from "@/components/ui/icons";
 import { loadReview, type ReviewGroup, type ReviewProduct } from "@/lib/operations/review";
@@ -57,7 +58,7 @@ function Tile({ p, listingIndex }: { p: ReviewProduct; listingIndex?: number }) 
 }
 
 export default async function ReviewPage(props: PageProps<"/app/catalogue/review">) {
-  const { workspace } = await requireWorkspace();
+  const { workspace, role } = await requireWorkspace();
   const sp = await props.searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;
   const review = await loadReview(workspace.id);
@@ -89,7 +90,7 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
           <Empty title="Nothing to check" icon={<IconCheck size={40} />}>
             Every imported listing is linked to a product.
             {off.length
-              ? ` Sync is off for ${off.map((a) => channelName(a.channel)).join(" and ")}, so stock there is not updated. Turn it on under Marketplaces.`
+              ? ` Sync is off for ${off.map((a) => channelName(a.channel)).join(" and ")}, so stock there is not updated. ${role === "owner" ? "Turn it on under Marketplaces." : "Ask the workspace owner to turn it on."}`
               : " When you connect another marketplace, anything already listed there shows up here first."}
           </Empty>
         )}
@@ -113,6 +114,7 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
       <div className="mt-2">
         <PageHeader title="Check your imported listings" description={intro} />
       </div>
+      <ClearMessageParams />
       {error ? <Notice kind="error">{error}</Notice> : null}
 
       <form action={confirmReview} className="flex flex-col gap-4">
@@ -188,7 +190,7 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
                 </div>
                 <p className="max-w-sm t-small text-ink-2">
                   We've filled in the lowest count these marketplaces show, so nothing oversells. Every marketplace will
-                  show this number.
+                  show this number, less any hold-back (Amazon shows 1 fewer by default).
                 </p>
               </div>
             </Card>

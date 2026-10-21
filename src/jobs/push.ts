@@ -179,7 +179,7 @@ export async function runPushJob(
               workspaceId: job.workspace_id,
               channelAccountId: job.channel_account_id,
               skuId: listing.sku_id,
-              message: `${CHANNEL_LABEL[channel]}: kept the ${kept.join(" and ")} you set on ${CHANNEL_LABEL[channel]}. Mastore leaves it alone until you choose "Use Mastore's" on the product.`,
+              message: `${CHANNEL_LABEL[channel]}: kept the ${kept.join(" and ")} you set on ${CHANNEL_LABEL[channel]}. Mastore leaves it alone until you choose ${kept.map((f) => `"Use the product's ${f}"`).join(" or ")} on the product page.`,
               context: { job_id: jobId, kept },
             });
           }

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { Button, ButtonLink, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { getChannelAccount } from "@/db/channel-accounts";
 import { bufferFor } from "@/domain/ledger/buffer";
@@ -81,6 +82,7 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
         title="Shop settings"
         description="Answered once for this shop. Every product you publish here uses them, so you never repeat them."
       />
+      <ClearMessageParams />
       {welcome ? (
         <Notice>{`${label} is connected. Two minutes here and every product is ready to publish.`}</Notice>
       ) : null}

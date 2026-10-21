@@ -22,7 +22,7 @@ export default async function ConnectOnBuyPage(props: PageProps<"/connect/onbuy"
   return (
     <div className="mx-auto max-w-xl">
       <PageHeader
-        eyebrow="Connections"
+        eyebrow="Marketplaces"
         title="Connect OnBuy"
         description="OnBuy gives each seller API keys instead of a sign-in. Find them in Seller Control Panel → Settings → API."
       />

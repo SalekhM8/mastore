@@ -4,7 +4,7 @@ import { listMembers, listOpenInvites, ownerEmail } from "@/db/team";
 import { currentPlan } from "@/domain/billing";
 import { hasFeature, PLANS, planFor } from "@/domain/plans";
 import { requireWorkspace } from "@/lib/workspace";
-import { cancelInvite, inviteMember, removeTeamMember } from "./actions";
+import { cancelInvite, inviteMember, removeTeamMember, renameWorkspaceAction } from "./actions";
 
 function day(d: Date): string {
   return new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
@@ -32,6 +32,29 @@ export default async function TeamPage(props: PageProps<"/app/team">) {
       <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
+
+      {owner ? (
+        <Card className="mb-8">
+          <form action={renameWorkspaceAction} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <Field label="Workspace name" htmlFor="workspace-name">
+                <input
+                  id="workspace-name"
+                  name="name"
+                  required
+                  minLength={1}
+                  maxLength={80}
+                  defaultValue={workspace.name}
+                  className={inputClass}
+                />
+              </Field>
+            </div>
+            <Button type="submit" tone="secondary">
+              Save name
+            </Button>
+          </form>
+        </Card>
+      ) : null}
 
       {!allowed ? (
         <Card className="mb-8">
@@ -73,7 +96,8 @@ export default async function TeamPage(props: PageProps<"/app/team">) {
           </form>
           <p className="mt-3 t-small text-ink-2">
             {used} of {seats} logins used, including invites waiting to be accepted. Members can do everything except
-            billing, the team, connecting, reconnecting or disconnecting marketplaces, pausing sync and AI assistants.
+            billing, the team, connecting, reconnecting or disconnecting marketplaces, pausing sync, AI assistants,
+            downloading the data, closing the workspace and the weekly email setting.
           </p>
         </Card>
       ) : null}

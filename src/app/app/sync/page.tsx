@@ -60,7 +60,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
   const error = typeof sp.error === "string" ? sp.error : null;
   const supabase = await supabaseServer();
   const ws = workspace.id;
-  const [jobs, stopped, problems] = await Promise.all([
+  const [jobs, stopped, openProblems] = await Promise.all([
     supabase
       .from("push_jobs")
       .select(
@@ -73,11 +73,14 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
     stoppedUpdates(ws),
     listOpenProblems(ws),
   ]);
+  // A stopped update shows once, under Needs attention with its Retry. Its problem closes by itself
+  // when an update to that listing goes through, so it is not listed here as well.
+  const problems = openProblems.filter((p) => p.kind !== "push_dead");
 
   return (
     <div>
       <PageHeader
-        eyebrow="Marketplaces"
+        eyebrow="Updates"
         title="Updates"
         description="Every change Mastore sends to your marketplaces, and anything that needs you."
         actions={

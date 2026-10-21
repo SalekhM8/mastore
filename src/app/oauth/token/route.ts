@@ -2,7 +2,7 @@ import { safeEqual } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { resolveClient } from "@/lib/mcp/clients";
 import { json, preflight } from "@/lib/mcp/metadata";
-import { assistantsAllowed, isMember, issueTokens, principalFrom, tokenGeneration } from "@/lib/mcp/session";
+import { assistantsAllowed, isOwner, issueTokens, principalFrom, tokenGeneration } from "@/lib/mcp/session";
 import { clientSecretFor, pkceMatches, readClaims } from "@/lib/mcp/tokens";
 
 function fail(error: string, description: string, status = 400): Response {
@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (
       (await tokenGeneration(code.w)) !== code.g ||
-      !(await isMember(code.w, code.u)) ||
+      !(await isOwner(code.w, code.u)) ||
       !(await assistantsAllowed(code.w))
     ) {
       return fail("invalid_grant", "Access was withdrawn. Connect again.");

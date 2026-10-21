@@ -91,6 +91,8 @@ export function renderWeekly(input: {
   returnsWaiting?: number;
   /** Items sold after they had sold out, last week. */
   oversells?: number;
+  /** The plan includes the Sales page; without it the button opens the Dashboard. */
+  salesPage?: boolean;
 }): Rendered {
   const app = input.appUrl.replace(/\/$/, "");
   const money = (m: number) =>
@@ -118,8 +120,7 @@ export function renderWeekly(input: {
       `${plural(input.returnsWaiting ?? 0, "return")} waiting for you to decide whether ${(input.returnsWaiting ?? 0) === 1 ? "it goes" : "they go"} back on sale: ${app}/app/returns`,
     );
   const otherProblems = Math.max(0, (input.openProblems ?? 0) - disconnected.length - (input.oversells ?? 0));
-  if (otherProblems > 0)
-    todo.push(`${plural(otherProblems, "other problem")} to look at on Updates: ${app}/app/sync#problems`);
+  if (otherProblems > 0) todo.push(`${plural(otherProblems, "other problem")} to look at on Updates: ${app}/app/sync`);
   if (todo.length > 0) blocks.push({ p: "Needs you:" }, ...todo.map((t) => ({ p: `- ${t}` })));
 
   if (input.orders > 0) {
@@ -141,11 +142,11 @@ export function renderWeekly(input: {
     });
   }
   blocks.push(
-    todo.length > 0 && input.orders === 0
+    (todo.length > 0 && input.orders === 0) || input.salesPage === false
       ? { button: { label: "Open Mastore", href: `${app}/app` } }
       : { button: { label: "See your sales", href: `${app}/app/sales?days=7` } },
   );
-  blocks.push({ p: `Don't want this email? Turn it off at ${app}/app/billing#emails.` });
+  blocks.push({ p: `Don't want this email? Turn it off at ${app}/app/account#emails.` });
   const subject =
     input.orders > 0
       ? `Your week: ${money(input.revenueMinor)} across ${plural(input.orders, "order")}${todo.length ? `, ${plural(todo.length, "thing")} need${todo.length === 1 ? "s" : ""} you` : ""}`
@@ -214,7 +215,7 @@ export function renderInvite(input: {
  */
 export function renderSyncStop(
   kind: "stopping" | "stopped",
-  input: { appUrl: string; workspaceName: string; why: string; stopsOn: Date },
+  input: { appUrl: string; workspaceName: string; why: string; stopsOn: Date; action: string },
 ): Rendered {
   const app = input.appUrl.replace(/\/$/, "");
   const day = input.stopsOn.toLocaleDateString("en-GB", {
@@ -229,7 +230,7 @@ export function renderSyncStop(
       {
         p: "After that, a sale on one marketplace no longer changes stock on the others, so the same item could sell twice. Your listings stay exactly as they are.",
       },
-      { button: { label: "Choose a plan", href: `${app}/app/billing` } },
+      { button: { label: input.action, href: `${app}/app/billing` } },
     ]);
   }
   return render(`Mastore has stopped syncing ${input.workspaceName}`, [
@@ -237,9 +238,9 @@ export function renderSyncStop(
       p: "Stock is no longer kept in sync across your marketplaces. A sale on one no longer changes stock on the others, so check your stock before the same item sells twice.",
     },
     {
-      p: "Your listings are exactly as they were. Choose a plan and Mastore catches up with the orders and stock changes it missed.",
+      p: `Your listings are exactly as they were. ${input.action} and Mastore catches up with the orders and stock changes it missed.`,
     },
-    { button: { label: "Choose a plan", href: `${app}/app/billing` } },
+    { button: { label: input.action, href: `${app}/app/billing` } },
   ]);
 }
 

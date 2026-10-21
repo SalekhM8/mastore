@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import {
   Badge,
@@ -25,6 +26,25 @@ const PAGE_SIZE = 50;
 function pounds(minor: number | null | undefined): string {
   if (minor === null || minor === undefined) return "";
   return `£${(minor / 100).toFixed(2)}`;
+}
+
+/** A listing's state on a marketplace, in plain words, for the chip's hover text. */
+function listingStatusWords(managed: boolean, status: string): string {
+  if (!managed) return "not kept in sync by Mastore";
+  switch (status) {
+    case "active":
+      return "live and in sync";
+    case "error":
+      return "has a problem, open the product to see it";
+    case "ended":
+      return "ended";
+    case "pending":
+      return "being listed";
+    case "draft":
+      return "not listed yet";
+    default:
+      return "not kept in sync by Mastore";
+  }
 }
 
 export default async function CataloguePage(props: PageProps<"/app/catalogue">) {
@@ -89,6 +109,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
           </ButtonLink>
         }
       />
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       <ReviewPrompt workspaceId={workspace.id} />
@@ -245,7 +266,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
                           <span
                             key={l.id}
                             className="relative"
-                            title={`${channelName(l.channel_accounts?.channel ?? "")}: ${l.managed ? l.status : "not synced"}`}
+                            title={`${channelName(l.channel_accounts?.channel ?? "")}: ${listingStatusWords(l.managed, l.status)}`}
                           >
                             <ChannelChip channel={l.channel_accounts?.channel ?? ""} />
                             <span
@@ -328,6 +349,7 @@ async function RemovedView({
           description="Products you removed in the last 30 days. Restoring one brings it back to your products with its stock history. It is not listed anywhere until you publish it again."
         />
       </div>
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       {removed.length === 0 ? (

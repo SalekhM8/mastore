@@ -127,6 +127,16 @@ export async function createPendingListing(input: {
       -- Publishing again after a failure, or after the seller ended it there, starts over: the row shows
       -- Publishing, Mastore keeps it in sync, and the old reason is cleared.
       status = case when public.channel_listings.status in ('error','ended') then 'pending' else public.channel_listings.status end,
+      -- An ended listing is gone from the marketplace: the new one gets its own id when it is created,
+      -- and the old id is kept for history. A live listing whose update failed keeps its id.
+      external_listing_id = case when public.channel_listings.status = 'ended' then excluded.external_listing_id
+                                 else public.channel_listings.external_listing_id end,
+      external_ids = case when public.channel_listings.status = 'ended' then '{}'::jsonb
+                          else public.channel_listings.external_ids end,
+      channel_payload = case when public.channel_listings.status = 'ended'
+                             then coalesce(public.channel_listings.channel_payload, '{}'::jsonb)
+                                  || jsonb_build_object('previous_listing_id', public.channel_listings.external_listing_id)
+                             else public.channel_listings.channel_payload end,
       managed = public.channel_listings.managed or public.channel_listings.status in ('error','ended'),
       last_error = case when public.channel_listings.status in ('error','ended') then null else public.channel_listings.last_error end
     returning id`;

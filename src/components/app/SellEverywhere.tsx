@@ -329,12 +329,15 @@ export function SellEverywhere({
   plans,
   action,
   keep = [],
+  isOwner,
 }: {
   productId: string;
   plans: PlanView[];
   action: (fd: FormData) => Promise<void>;
   /** Shops the seller had ticked before a category change reloaded the page. Otherwise every ready shop is ticked. */
   keep?: string[];
+  /** Only the owner can connect a marketplace; a member is told who can. */
+  isOwner?: boolean;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const intent = useRef<HTMLInputElement>(null);
@@ -346,10 +349,16 @@ export function SellEverywhere({
     return (
       <p className="px-5 py-4 text-sm text-ink-2">
         No marketplaces connected yet.{" "}
-        <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
-          Connect one
-        </a>
-        .
+        {isOwner === false ? (
+          "Ask the workspace owner to connect one."
+        ) : (
+          <>
+            <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+              Connect one
+            </a>
+            .
+          </>
+        )}
       </p>
     );
   }

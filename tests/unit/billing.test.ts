@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   access,
+  accessFor,
   type BillingState,
   changeTerms,
   currentPlan,
@@ -160,5 +161,26 @@ describe("plan change wording matches what is billed", () => {
     const r = t(["growth", "month"], ["growth", "year"], true);
     expect(r.text).toContain("nothing is charged now");
     expect(r.text).toContain("Monday 2 November");
+  });
+});
+
+describe("access while closing", () => {
+  const over: BillingState = {
+    ...base,
+    status: "trialing",
+    subscriptionId: null,
+    trialEndsAt: new Date(NOW.getTime() - day).toISOString(),
+  };
+  it("a workspace waiting to close keeps working until its closure date, then locks as normal", () => {
+    expect(accessFor(over, NOW, {}).kind).toBe("locked");
+    const asked = new Date(NOW.getTime() - 10 * day).toISOString();
+    expect(accessFor(over, NOW, { closure_requested_at: asked }).kind).toBe("ok");
+    const long = new Date(NOW.getTime() - 31 * day).toISOString();
+    expect(accessFor(over, NOW, { closure_requested_at: long }).kind).toBe("locked");
+  });
+  it("reads the failed-payment date from settings", () => {
+    const due: BillingState = { ...base, status: "past_due", subscriptionId: "sub_1" };
+    const failed = new Date(NOW.getTime() - 8 * day).toISOString();
+    expect(accessFor(due, NOW, { billing_past_due_since: failed })).toEqual({ kind: "locked", reason: "past_due" });
   });
 });

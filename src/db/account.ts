@@ -11,6 +11,11 @@ async function mergeSettings(workspaceId: string, patch: Record<string, unknown>
   await sql`update public.workspaces set settings = settings || ${json(sql, patch)} where id = ${workspaceId}`;
 }
 
+/** Renames the workspace. The caller checks the name (1 to 80 characters) and that they own it. */
+export async function renameWorkspace(workspaceId: string, name: string): Promise<void> {
+  await db()`update public.workspaces set name = ${name} where id = ${workspaceId}`;
+}
+
 export async function setWeeklyEmail(workspaceId: string, on: boolean): Promise<void> {
   await mergeSettings(workspaceId, { weekly_email: on });
 }

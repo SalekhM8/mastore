@@ -7,7 +7,7 @@ import { Badge, Button, ButtonLink, Card, Notice, PageHeader } from "@/component
 import { getWorkspaceBilling } from "@/db/billing";
 import { ownerEmail } from "@/db/team";
 import { memberCount, ordersThisMonth } from "@/db/usage";
-import { access, currentPlan, describe, syncStopsAt, trialRunning, ukDate } from "@/domain/billing";
+import { accessFor, currentPlan, describe, syncStopsAt, trialRunning, ukDate } from "@/domain/billing";
 import { downgradeLosses, type Interval, PLAN_ORDER, PLANS, TRIAL_PLAN, usage } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
 import { myWorkspaces, requireWorkspace } from "@/lib/workspace";
@@ -28,14 +28,14 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const done = typeof sp.done === "string" ? sp.done : null;
   const changed = typeof sp.changed === "string" ? sp.changed : null;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
-  const locked = sp.locked === "1";
   const interval: Interval = sp.interval === "year" ? "year" : (billing.interval ?? "month");
   const now = new Date();
   const row = await getWorkspaceBilling(workspace.id);
   const settings = row?.settings ?? {};
-  const pastDueSince = typeof settings.billing_past_due_since === "string" ? settings.billing_past_due_since : null;
-  const a = access(billing, now, pastDueSince ? new Date(pastDueSince) : null);
+  const a = accessFor(billing, now, settings);
   const configured = billingConfigured();
+  // The app only locks with billing switched on, so the notice shows exactly when the lock applies.
+  const locked = configured && a.kind === "locked";
   const plan = currentPlan(billing, now);
   const trial = trialRunning(billing, now);
   const orders = await ordersThisMonth(workspace.id, now);
@@ -67,7 +67,9 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
       : a.reason === "past_due"
         ? "A payment failed and the 7-day grace period has ended. Update your card to get back in."
         : a.reason === "paused"
-          ? "Your subscription is paused. Resume it to get back in."
+          ? owner
+            ? 'Your subscription is paused. Resume it with "Resume, update card or cancel" below to get back in.'
+            : "Your subscription is paused."
           : billing.status === "cancelled"
             ? "Your subscription has ended. Choose a plan to get back in."
             : "Your trial has ended. Choose a plan to keep using Mastore.";
@@ -99,7 +101,13 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
       ) : null}
       {notice ? <Notice>{notice}</Notice> : null}
       {changed ? (
-        <Notice>You are now on {PLANS[changed as keyof typeof PLANS]?.name ?? "your new plan"}.</Notice>
+        <Notice>
+          {trialEndsOn &&
+          changed in PLANS &&
+          PLAN_ORDER.indexOf(changed as keyof typeof PLANS) < PLAN_ORDER.indexOf(TRIAL_PLAN)
+            ? `${PLANS[changed as keyof typeof PLANS]?.name ?? "Your new plan"} starts when your trial ends on ${trialEndsOn}. Until then you keep ${PLANS[TRIAL_PLAN].name}.`
+            : `You are now on ${PLANS[changed as keyof typeof PLANS]?.name ?? "your new plan"}.`}
+        </Notice>
       ) : null}
       {locked && lockedWhy ? (
         <Notice kind="error">
@@ -107,7 +115,13 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           {configured ? syncLine : ""} Your listings are exactly as they were.
           {owner
             ? ""
-            : ` Only the workspace owner can choose a plan: ask ${askOwner ?? "them"} to sign in and choose one here.`}
+            : ` Only the workspace owner can change billing: ask ${askOwner ?? "them"} to ${
+                a.kind === "locked" && a.reason === "past_due"
+                  ? "update the card"
+                  : a.kind === "locked" && a.reason === "paused"
+                    ? "resume the subscription"
+                    : "choose a plan"
+              }.`}
         </Notice>
       ) : null}
       {otherWorkspaces.length > 0 ? (
@@ -188,8 +202,8 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
         ) : null}
         {configured && row?.stripe_customer_id && owner ? (
           <form action={openPortal} className="mt-6">
-            <Button type="submit" tone="tertiary">
-              Card, invoices and cancellation
+            <Button type="submit" tone={billing.status === "paused" ? "primary" : "tertiary"}>
+              {billing.status === "paused" ? "Resume, update card or cancel" : "Card, invoices and cancellation"}
             </Button>
           </form>
         ) : null}

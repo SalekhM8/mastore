@@ -23,6 +23,15 @@ export default async function FeedbackPage(props: PageProps<"/feedback">) {
   const token = typeof sp.t === "string" ? sp.t : "";
   const answer = typeof sp.a === "string" ? sp.a : "";
   const saved = sp.saved === "1";
+  if (sp.invalid === "1") {
+    return (
+      <AuthShell title="Your answer wasn't saved">
+        <p className="mt-4 text-ink-2">
+          The link in the email has expired or was changed. If you'd like to tell us anything, just reply to the email.
+        </p>
+      </AuthShell>
+    );
+  }
   const claims = readFeedback(env().OAUTH_STATE_SECRET, token);
   if (!claims || !ANSWERS[claims.q].includes(answer)) {
     return (

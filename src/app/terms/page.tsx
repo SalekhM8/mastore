@@ -43,8 +43,9 @@ export default function TermsPage() {
         </li>
         <li>
           The free trial lasts 14 days from sign-up and includes the Growth plan. No payment card is needed to start.
-          Nothing is charged before the trial ends; if you have not chosen a plan by then, the service pauses until you
-          do. Your data and listings are kept as they are.
+          Nothing is charged before the trial ends; if you have not chosen a plan by then, the app pauses and stock
+          stays in sync for 7 more days, then sync stops until you choose one. Your data and listings are kept as they
+          are.
         </li>
         <li>
           Each plan includes a number of orders a calendar month (UK time). An order is one purchase on a connected

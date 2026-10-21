@@ -2,6 +2,8 @@ import { db } from "@/db/client";
 import { claimEmail, releaseEmail } from "@/db/lifecycle";
 import { problemSummary } from "@/db/ops";
 import { lowStock, salesSummary } from "@/db/sales";
+import { type BillingColumns, billingState, currentPlan } from "@/domain/billing";
+import { hasFeature } from "@/domain/plans";
 import { renderWeekly } from "@/emails/lifecycle";
 import { sendEmail } from "@/lib/email";
 import { env } from "@/lib/env";
@@ -47,8 +49,9 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
   const log = withContext({ channel: "email" });
   const { from, to, key } = lastWeek(now);
   const before = new Date(from.getTime() - 7 * 86_400_000);
-  const rows = await db()<{ id: string; name: string; owner_email: string | null }[]>`
-    select w.id, w.name,
+  const rows = await db()<({ id: string; name: string; owner_email: string | null } & BillingColumns)[]>`
+    select w.id, w.name, w.billing_status, w.stripe_subscription_id, w.trial_ends_at, w.feature_flags, w.plan,
+           w.billing_interval,
            (select u.email from public.workspace_members m join auth.users u on u.id = m.user_id
              where m.workspace_id = w.id and m.role = 'owner' order by m.created_at limit 1) as owner_email
     from public.workspaces w
@@ -91,6 +94,7 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
       openProblems: problems.openProblems,
       returnsWaiting: problems.returnsWaiting,
       oversells: problems.oversells,
+      salesPage: hasFeature(currentPlan(billingState(w), now), "dashboard"),
     });
     const res = await sendEmail({ to: w.owner_email, ...msg });
     if (res.ok) sent++;

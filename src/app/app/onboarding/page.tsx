@@ -13,7 +13,7 @@ export default async function OnboardingPage(props: PageProps<"/app/onboarding">
       <PageHeader
         eyebrow="Welcome"
         title="Name your workspace"
-        description="Usually your shop name. You can change it later."
+        description="You're not in any workspace yet. Name one to start your own, or open the invite link from your email to join someone else's."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
       <Card>
@@ -29,7 +29,11 @@ export default async function OnboardingPage(props: PageProps<"/app/onboarding">
             maxLength={60}
             placeholder="Northside Vintage"
             className={inputClass}
+            aria-describedby="name-hint"
           />
+          <p id="name-hint" className="t-small text-ink-2">
+            Usually your shop name. You can change it later on the Team page.
+          </p>
           <Button type="submit" className="mt-2 self-start">
             Create workspace
           </Button>

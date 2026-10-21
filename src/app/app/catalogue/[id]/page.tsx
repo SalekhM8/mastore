@@ -54,7 +54,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   const error = typeof sp.error === "string" ? sp.error : null;
   const saved = sp.saved === "1";
   const keep = typeof sp.keep === "string" ? sp.keep.split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)) : [];
-  const { workspace } = await requireWorkspace();
+  const { workspace, role } = await requireWorkspace();
   const supabase = await supabaseServer();
 
   const { data: product } = await supabase
@@ -195,7 +195,10 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           <Button type="submit" tone="secondary" size="sm">
             Update stock everywhere
           </Button>
-          <span className="t-small text-ink-2">Every live listing gets the new quantity within a minute.</span>
+          <span className="t-small text-ink-2">
+            Every live listing gets the new quantity, less any hold-back. Most marketplaces show it within a minute;
+            Amazon takes 5 to 15 minutes and shows 1 fewer by default.
+          </span>
         </form>
         <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
           <div>
@@ -316,7 +319,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                         <div className="mt-1 t-small text-ink-2">
                           {hold.text}{" "}
                           <Link
-                            href={`/app/channels/${l.channel_account_id}/settings`}
+                            href={`/app/channels/${l.channel_account_id}/settings?next=${encodeURIComponent(`/app/catalogue/${product.id}`)}`}
                             className="font-semibold text-orange-600 underline-offset-4 hover:underline"
                           >
                             Change hold-back
@@ -489,6 +492,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           productId={product.id}
           action={publishEverywhere}
           keep={keep}
+          isOwner={role === "owner"}
           plans={(planned?.plans ?? []).map((p) => ({
             accountId: p.accountId,
             label: p.label,

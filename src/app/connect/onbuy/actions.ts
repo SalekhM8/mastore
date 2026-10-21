@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { upsertConnectedAccount } from "@/db/channel-accounts";
+import { findAccountByExternalId, upsertConnectedAccount } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
 import type { CredentialBundle } from "@/domain/channels/types";
 import { EVENTS, inngest } from "@/jobs/client";
@@ -54,6 +54,9 @@ export async function connectOnBuy(formData: FormData): Promise<void> {
         : "OnBuy could not confirm that seller id with those keys.",
     );
   }
+  const known = (await findAccountByExternalId("onbuy", identity.value.externalAccountId)).some(
+    (a) => a.workspace_id === workspace.id,
+  );
   const accountId = await upsertConnectedAccount({
     workspaceId: workspace.id,
     channel: "onbuy",
@@ -65,7 +68,7 @@ export async function connectOnBuy(formData: FormData): Promise<void> {
   await logActivity({
     workspaceId: workspace.id,
     channelAccountId: accountId,
-    message: `OnBuy account ${identity.value.displayName} connected. Sync is off until you turn it on.`,
+    message: `OnBuy account ${identity.value.displayName} connected.`,
   });
   try {
     await inngest.send({
@@ -75,5 +78,10 @@ export async function connectOnBuy(formData: FormData): Promise<void> {
   } catch (e) {
     log.warn({ err: e }, "could not emit account.connected");
   }
-  redirect(`/app/channels?notice=${encodeURIComponent(`OnBuy connected as ${identity.value.displayName}.`)}`);
+  // A new shop goes to its settings first, like every other marketplace; a reconnected one back to the list.
+  redirect(
+    known
+      ? `/app/channels?notice=${encodeURIComponent(`OnBuy reconnected as ${identity.value.displayName}.`)}`
+      : `/app/channels/${accountId}/settings?welcome=1`,
+  );
 }

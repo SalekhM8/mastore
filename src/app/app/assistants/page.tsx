@@ -1,3 +1,4 @@
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { CopyText } from "@/components/app/CopyText";
 import { Button, ButtonLink, Card, Notice, PageHeader, SectionTitle } from "@/components/ui";
 import { assistantEverConnected } from "@/db/account";
@@ -30,10 +31,11 @@ export default async function AssistantsPage(props: PageProps<"/app/assistants">
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
-        eyebrow="Connections"
+        eyebrow="Account"
         title="AI assistants"
         description="Run Mastore from Claude or ChatGPT: add and publish products, change stock and prices, check sales and returns, all from a chat."
       />
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {allowed ? null : (
         <Card className="mb-8">

@@ -245,7 +245,7 @@ async function announceAdded(row: ChannelAccountRow, added: number): Promise<voi
   await logActivity({
     workspaceId: row.workspace_id,
     channelAccountId: row.id,
-    message: `${label}: ${added} new listing${added === 1 ? "" : "s"} found on ${label} and added to your catalogue.${row.sync_enabled ? ` Sync is on, so Mastore now manages ${added === 1 ? "it." : "them."}` : ""}`,
+    message: `${label}: ${added} new listing${added === 1 ? "" : "s"} found on ${label} and added to Products.${row.sync_enabled ? ` Sync is on, so Mastore now manages ${added === 1 ? "it." : "them."}` : ""}`,
   });
 }
 

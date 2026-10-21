@@ -3,6 +3,7 @@
  * told us; these functions decide what that means for access.
  */
 
+import { closureDue, closureRequestedAt } from "./account";
 import { effectivePlan, type Interval, PLAN_ORDER, PLANS, type PlanId, pounds, TRIAL_PLAN } from "./plans";
 
 export type BillingStatus = "trialing" | "active" | "past_due" | "cancelled" | "paused";
@@ -73,6 +74,22 @@ export const PAST_DUE_GRACE_DAYS = 7;
 /** The moment a past-due workspace locks. */
 export function graceEndsAt(pastDueSince: Date): Date {
   return new Date(pastDueSince.getTime() + PAST_DUE_GRACE_DAYS * 86_400_000);
+}
+
+/**
+ * Access read from the workspace's stored settings: the date a payment first failed, and a closure
+ * the owner asked for. A workspace waiting to close keeps working until its closure date, as the
+ * Account page promises, even if its last paid period or its trial ends first.
+ */
+export function accessFor(
+  state: BillingState,
+  now: Date,
+  settings: Readonly<Record<string, unknown>> | null | undefined,
+): Access {
+  const closing = closureRequestedAt(settings ?? null);
+  if (closing && !closureDue(closing, now)) return { kind: "ok" };
+  const since = settings?.billing_past_due_since;
+  return access(state, now, typeof since === "string" ? new Date(since) : null);
 }
 
 /** Once the app locks, stock stays in sync this long, then sync stops until there is a plan again. */
