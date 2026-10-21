@@ -33,11 +33,6 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   }
   const attrs = (product.attributes ?? {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const asin = typeof attrs.asin === "string" ? attrs.asin : "";
-  const etsyTaxonomy = typeof attrs.etsy_taxonomy_id === "string" ? attrs.etsy_taxonomy_id : "";
-  const tiktokCategory = typeof attrs.tiktok_category_id === "string" ? attrs.tiktok_category_id : "";
-  const depopDepartment = typeof attrs.depop_department === "string" ? attrs.depop_department : "";
-  const depopProductType = typeof attrs.depop_product_type === "string" ? attrs.depop_product_type : "";
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";

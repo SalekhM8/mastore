@@ -1,6 +1,6 @@
 import type { CredentialBundle, PushResult, WorkspaceId } from "@/domain/channels/types";
 import { APP_SCOPES, type EbayConfig, endpoints, USER_SCOPES } from "./config";
-import { apiUrl, classifyRest, exchange, restHeaders } from "./http";
+import { classifyRest, exchange, restHeaders } from "./http";
 import { IdentityUser, OAuthError, TokenResponse } from "./schemas";
 
 function basicAuth(cfg: EbayConfig): string {

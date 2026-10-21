@@ -59,7 +59,7 @@ export async function runPushJob(
   });
 
   const listing = await getListing(job.channel_listing_id);
-  if (!listing || !listing.sku_id) {
+  if (!listing?.sku_id) {
     await finishPushJob(jobId, {
       status: "dead",
       error: { kind: "terminal", message: "Listing is no longer linked to a SKU.", attempt: job.attempts },

@@ -29,7 +29,7 @@ export async function createWorkspaceFor(userId: string): Promise<string> {
   const slug = `ws-${randomUUID().slice(0, 8)}`;
   const rows = await asUser(
     userId,
-    (tx) => tx<{ create_workspace: string }[]>`select public.create_workspace(${"Test " + slug}, ${slug})`,
+    (tx) => tx<{ create_workspace: string }[]>`select public.create_workspace(${`Test ${slug}`}, ${slug})`,
   );
   return rows[0].create_workspace;
 }

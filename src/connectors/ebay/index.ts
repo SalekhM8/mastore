@@ -224,8 +224,7 @@ export class EbayConnector implements ChannelConnector {
       return {
         kind: "terminal",
         code: "ebay.draft.shape",
-        messageForSeller:
-          "The listing is missing something eBay needs: " + parsed.error.issues.map((i) => i.path.join(".")).join(", "),
+        messageForSeller: `The listing is missing something eBay needs: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`,
       };
     }
     const d = parsed.data;

@@ -10,7 +10,7 @@ import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
-import { followMastore, publishToChannel, removeProduct, setListingOwn, setStock } from "../actions";
+import { followMastore, removeProduct, setListingOwn, setStock } from "../actions";
 import { publishEverywhere } from "../publish-actions";
 
 function pounds(minor: number | string | null | undefined): string {
@@ -37,23 +37,15 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   const { workspace } = await requireWorkspace();
   const supabase = await supabaseServer();
 
-  const [{ data: product }, { data: accounts }] = await Promise.all([
-    supabase
-      .from("products")
-      .select(
-        "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, external_ids, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_payload, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
-      )
-      .eq("workspace_id", workspace.id)
-      .eq("id", id)
-      .is("deleted_at", null)
-      .maybeSingle(),
-    supabase
-      .from("channel_accounts")
-      .select("id, channel, display_name, status")
-      .eq("workspace_id", workspace.id)
-      .is("deleted_at", null)
-      .order("created_at"),
-  ]);
+  const { data: product } = await supabase
+    .from("products")
+    .select(
+      "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, status, created_at, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, external_listing_id, external_ids, pushed_quantity, last_error, channel_account_id, price_minor, title_snapshot, own_fields, channel_payload, channel_accounts(channel, display_name, deleted_at))), product_photos(storage_path, position)",
+    )
+    .eq("workspace_id", workspace.id)
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
 
   if (!product) {
     return (
@@ -104,7 +96,6 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
   const listings = (sku?.channel_listings ?? []).filter(
     (l) => l.channel_accounts && l.channel_accounts.deleted_at === null,
   );
-  const listedOn = new Set(listings.map((l) => l.channel_account_id));
   const photos = ((product.product_photos ?? []) as Array<{ storage_path: string; position: number }>).sort(
     (a, b) => a.position - b.position,
   );
