@@ -5,6 +5,7 @@
  * The emails and their purpose: docs/master-plan.md section 4, Gates 2 and 3.
  */
 
+import { graceEndsAt } from "./billing";
 import { monthStartUk, type PlanId, usage } from "./plans";
 
 export type LifecycleKind =
@@ -14,7 +15,9 @@ export type LifecycleKind =
   | "trial_ending"
   | "trial_ended"
   | "paid_day30_question"
-  | `over_limit_${string}`;
+  | `over_limit_${string}`
+  | `payment_failed_${string}`
+  | `payment_reminder_${string}`;
 
 export interface LifecycleFacts {
   readonly createdAt: Date;
@@ -26,6 +29,8 @@ export interface LifecycleFacts {
   readonly connectedMarketplaces: number;
   readonly ordersThisMonth: number;
   readonly sent: ReadonlySet<string>;
+  /** settings.billing_past_due_since: when the current unpaid spell began. */
+  readonly pastDueSince?: Date | null;
 }
 
 const H = 3_600_000;
@@ -60,6 +65,18 @@ export function dueEmails(f: LifecycleFacts, now: Date): LifecycleKind[] {
   }
 
   if (f.subscribed && usage(f.plan, f.ordersThisMonth).kind === "over") out.push(`over_limit_${monthKey(now)}`);
+
+  // One "payment failed" and one reminder 2 days before the grace ends, per unpaid spell (keyed on its start).
+  if (f.status === "past_due" && f.pastDueSince) {
+    const s = f.pastDueSince.getTime();
+    const g = graceEndsAt(f.pastDueSince).getTime();
+    const key = f.pastDueSince.toISOString().slice(0, 10);
+    const failed: LifecycleKind = `payment_failed_${key}`;
+    // A missed first email is sent late rather than alongside the reminder.
+    if (!f.sent.has(failed)) {
+      if (within(now, s, g)) out.push(failed);
+    } else if (within(now, g - 2 * D, g)) out.push(`payment_reminder_${key}`);
+  }
 
   return out.filter((k) => !f.sent.has(k));
 }

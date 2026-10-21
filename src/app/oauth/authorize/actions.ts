@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { markAssistantConnected } from "@/db/account";
 import { logActivity } from "@/db/ops";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, backTo, checkAuthorize } from "@/lib/mcp/authorize";
@@ -54,6 +55,7 @@ export async function decideConnection(formData: FormData): Promise<void> {
     exp: nowS() + CODE_TTL_S,
     j: jti(),
   });
+  await markAssistantConnected(workspace.id, new Date());
   await logActivity({
     workspaceId: workspace.id,
     message: `${check.client.name} was connected to Mastore by ${user.email ?? "a team member"}. It can now manage this workspace.`,

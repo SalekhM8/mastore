@@ -1,7 +1,14 @@
 import type { CategoryOption, SellerAction } from "@/connectors/contract";
 import { getProductForListing, type ProductForListing } from "@/db/catalogue";
 import { db, json } from "@/db/client";
-import { isIsbn, type Requirement, resolveAll, type SharedDetails } from "@/domain/catalogue/requirements";
+import {
+  isIsbn,
+  type Requirement,
+  resolveAll,
+  type SharedDetails,
+  sharedFromAnswers,
+  type ValueSource,
+} from "@/domain/catalogue/requirements";
 import type { Channel, ListingDraft } from "@/domain/channels/types";
 import { describeRule, priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
@@ -38,6 +45,8 @@ export interface ChannelPlan {
   readonly canSearch: boolean;
   readonly requirements: readonly Requirement[];
   readonly values: Readonly<Record<string, string>>;
+  /** Where each filled value came from, so the seller can tell a guess from their own answer. */
+  readonly sources: Readonly<Record<string, ValueSource>>;
   readonly missing: readonly Requirement[];
   /** Things the seller must fix on the product itself (photo, price), in plain words. */
   readonly problems: readonly string[];
@@ -46,6 +55,8 @@ export interface ChannelPlan {
   readonly listing: {
     status: string;
     externalId: string;
+    /** False for a listing found on the marketplace that Mastore does not keep in sync yet. */
+    managed: boolean;
     error?: string;
     ownPriceMinor?: number;
     /** The marketplace is still processing the new listing, or reported a problem with it. */
@@ -133,6 +144,19 @@ export async function saveChoice(
              coalesce(attributes->'channels'->${accountId}->'values', '{}'::jsonb) || ${json(sql, choice.values ?? {})}),
       true)
     where id = ${productId} and workspace_id = ${workspaceId}`;
+  // An answer for a shared detail (colour, size, material, brand) fills the product's own detail when
+  // it has none, so the next marketplace that asks for it is not asked again.
+  const shared = sharedFromAnswers(choice.values ?? {});
+  const { brand, ...attrs } = shared;
+  if (brand) {
+    await sql`update public.products set brand = ${brand}
+              where id = ${productId} and workspace_id = ${workspaceId} and coalesce(brand, '') = ''`;
+  }
+  for (const [key, value] of Object.entries(attrs)) {
+    await sql`
+      update public.products set attributes = attributes || ${json(sql, { [key]: value })}
+      where id = ${productId} and workspace_id = ${workspaceId} and coalesce(attributes->>${key}, '') = ''`;
+  }
 }
 
 interface AccountRow {
@@ -167,6 +191,7 @@ async function planOne(
     canSearch: false,
     requirements: [],
     values: {},
+    sources: {},
     missing: [],
     problems: [],
   };
@@ -236,6 +261,7 @@ async function planOne(
     canSearch: Boolean(connector.searchCategories),
     requirements: reqs,
     values: resolved.values,
+    sources: resolved.sources,
     missing: resolved.missing,
     problems,
     ready: problems.length === 0 && resolved.missing.length === 0 && !blocker,
@@ -258,6 +284,7 @@ export async function planProduct(
     {
       channel_account_id: string;
       status: string;
+      managed: boolean;
       external_listing_id: string;
       last_error: { message?: string; messageForSeller?: string } | null;
       own_fields: string[] | null;
@@ -267,7 +294,7 @@ export async function planProduct(
       } | null;
     }[]
   >`
-    select channel_account_id, status, external_listing_id, last_error, own_fields, price_minor, channel_payload
+    select channel_account_id, status, managed, external_listing_id, last_error, own_fields, price_minor, channel_payload
     from public.channel_listings where sku_id = ${product.sku_id}`;
   const saved = choices(product);
   const plans = await Promise.all(
@@ -281,6 +308,7 @@ export async function planProduct(
           ? {
               status: l.status,
               externalId: l.external_listing_id,
+              managed: l.managed,
               ...((l.last_error?.messageForSeller ?? l.last_error?.message)
                 ? { error: (l.last_error?.messageForSeller ?? l.last_error?.message) as string }
                 : {}),

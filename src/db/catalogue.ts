@@ -124,9 +124,11 @@ export async function createPendingListing(input: {
       (${input.workspaceId}, ${input.channelAccountId}, ${input.skuId}, ${`pending:${crypto.randomUUID()}`}, 'pending', true,
        ${input.priceMinor}, ${input.quantity}, ${input.titleSnapshot.slice(0, 300)})
     on conflict (channel_account_id, sku_id) where sku_id is not null do update set
-      -- Publishing again after a failure starts over: the row shows Publishing and the old reason is cleared.
-      status = case when public.channel_listings.status = 'error' then 'pending' else public.channel_listings.status end,
-      last_error = case when public.channel_listings.status = 'error' then null else public.channel_listings.last_error end
+      -- Publishing again after a failure, or after the seller ended it there, starts over: the row shows
+      -- Publishing, Mastore keeps it in sync, and the old reason is cleared.
+      status = case when public.channel_listings.status in ('error','ended') then 'pending' else public.channel_listings.status end,
+      managed = public.channel_listings.managed or public.channel_listings.status in ('error','ended'),
+      last_error = case when public.channel_listings.status in ('error','ended') then null else public.channel_listings.last_error end
     returning id`;
   const row = rows[0];
   if (!row) throw new Error("pending listing insert returned no row");
@@ -181,4 +183,80 @@ export async function getProductForListing(workspaceId: string, productId: strin
     where p.id = ${productId} and p.workspace_id = ${workspaceId} and p.deleted_at is null
     limit 1`;
   return rows[0] ?? null;
+}
+
+export interface ProductSearch {
+  /** Matches the title, the SKU or the barcode. */
+  q?: string;
+  stock?: "in" | "low" | "out";
+  /** A connected account id, with whether the product must be listed there or not. */
+  account?: { id: string; listed: boolean };
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * One page of the Products list for a workspace: the matching product ids, newest change first, and
+ * how many match in all. The rows themselves are read through the RLS client by the page.
+ */
+export async function searchProductIds(
+  workspaceId: string,
+  s: ProductSearch,
+): Promise<{ ids: string[]; total: number }> {
+  const sql = db();
+  const q = s.q?.trim() ? `%${s.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  const stock = s.stock ?? null;
+  const accountId = s.account?.id ?? null;
+  const listed = s.account?.listed ?? true;
+  const rows = await sql<{ id: string; total: number }[]>`
+    select p.id, count(*) over ()::int as total
+    from public.products p
+    left join public.skus sk on sk.product_id = p.id and sk.deleted_at is null
+    left join public.sku_stock st on st.sku_id = sk.id
+    where p.workspace_id = ${workspaceId} and p.deleted_at is null
+      and (${q}::text is null or p.title ilike ${q} or sk.sku ilike ${q} or sk.barcode ilike ${q})
+      and (${stock}::text is null
+        or (${stock} = 'out' and coalesce(st.on_hand, 0) <= 0)
+        or (${stock} = 'low' and p.item_type = 'stocked' and coalesce(st.on_hand, 0) between 1 and 3)
+        or (${stock} = 'in' and coalesce(st.on_hand, 0) > 0
+            and not (p.item_type = 'stocked' and coalesce(st.on_hand, 0) <= 3)))
+      and (${accountId}::uuid is null or ${listed} = exists (
+        select 1 from public.channel_listings cl
+        where cl.sku_id = sk.id and cl.channel_account_id = ${accountId}::uuid and cl.status in ('active','pending')))
+    order by p.updated_at desc, p.id
+    limit ${s.pageSize} offset ${Math.max(s.page - 1, 0) * s.pageSize}`;
+  return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0 };
+}
+
+/** Products the seller removed in the last 30 days, newest first. Merged duplicates are not listed. */
+export async function removedProducts(
+  workspaceId: string,
+): Promise<{ id: string; title: string; sku: string | null; removed_at: string }[]> {
+  return db()<{ id: string; title: string; sku: string | null; removed_at: string }[]>`
+    select p.id, p.title, p.deleted_at as removed_at,
+           (select s.sku from public.skus s where s.product_id = p.id order by s.deleted_at desc nulls first limit 1) as sku
+    from public.products p
+    where p.workspace_id = ${workspaceId} and p.deleted_at > now() - interval '30 days'
+      and p.attributes ? 'removed_at'
+    order by p.deleted_at desc
+    limit 200`;
+}
+
+/**
+ * Bring back a removed product and its SKU. Its listings stay ended and its stock stays as it was
+ * (0 after removal): nothing goes back on sale until the seller says so. Null when not found.
+ */
+export async function restoreRemovedProduct(workspaceId: string, productId: string): Promise<{ title: string } | null> {
+  const sql = db();
+  return sql.begin(async (tx) => {
+    const [p] = await tx<{ id: string; title: string }[]>`
+      update public.products set deleted_at = null, status = 'active', attributes = attributes - 'removed_at'
+      where id = ${productId} and workspace_id = ${workspaceId} and deleted_at is not null and attributes ? 'removed_at'
+      returning id, title`;
+    if (!p) return null;
+    await tx`
+      update public.skus set deleted_at = null
+      where id = (select id from public.skus where product_id = ${productId} order by deleted_at desc nulls first limit 1)`;
+    return { title: p.title };
+  });
 }

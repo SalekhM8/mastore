@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { PhotoPicker } from "@/components/app/PhotoPicker";
 import { Button, Card, ChannelChip, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { ITEM_TYPE_HELP } from "@/domain/catalogue/item-type";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { updateProduct } from "../../actions";
@@ -15,7 +16,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const { data: product } = await supabase
     .from("products")
     .select(
-      "id, title, description, brand, condition, base_price_minor, cost_minor, attributes, product_photos(storage_path, position), skus(barcode, deleted_at, channel_listings(id, status, managed, own_fields, channel_accounts(channel, display_name, deleted_at)))",
+      "id, title, description, brand, condition, item_type, base_price_minor, cost_minor, attributes, product_photos(storage_path, position), skus(barcode, deleted_at, channel_listings(id, status, managed, own_fields, channel_accounts(channel, display_name, deleted_at)))",
     )
     .eq("workspace_id", workspace.id)
     .eq("id", id)
@@ -26,7 +27,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
       <p className="text-sm text-ink-2">
         Product not found.{" "}
         <Link href="/app/catalogue" className="underline">
-          Back to catalogue
+          Back to products
         </Link>
       </p>
     );
@@ -36,6 +37,8 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
   const barcode =
     ((product.skus ?? []) as Array<{ barcode: string | null; deleted_at: string | null }>).find((s) => !s.deleted_at)
       ?.barcode ?? "";
+  const book =
+    attrs.book && typeof attrs.book === "object" ? (attrs.book as { title?: string; author?: string }) : null;
   const live = (
     (product.skus ?? []) as Array<{
       deleted_at: string | null;
@@ -105,7 +108,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
               defaultValue={product.description}
               className={inputClass}
             />,
-            "Leave empty to keep each marketplace's own description. Only fields you change are sent.",
+            "Only fields you change are sent. Leave it empty to leave every marketplace's description as it is; your saved description is kept for new listings.",
             true,
           )}
           {field(
@@ -157,7 +160,24 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
               defaultValue={barcode}
               className={inputClass}
             />,
-            "Amazon matches its catalogue by barcode.",
+            book?.title
+              ? `Found: ${book.title}${book.author ? ` by ${book.author}` : ""}. Amazon matches its catalogue by barcode.`
+              : "Amazon matches its catalogue by barcode.",
+          )}
+          {field(
+            "item_type",
+            "Type",
+            <select
+              id="item_type"
+              name="item_type"
+              className={inputClass}
+              defaultValue={product.item_type === "unique" ? "unique" : "stocked"}
+            >
+              <option value="unique">One-off item</option>
+              <option value="stocked">Stocked item</option>
+            </select>,
+            `One-off: ${ITEM_TYPE_HELP.unique} Stocked: ${ITEM_TYPE_HELP.stocked}`,
+            true,
           )}
           {field(
             "colour",
@@ -235,7 +255,7 @@ export default async function EditProductPage(props: PageProps<"/app/catalogue/[
               })}
               <span className="t-small text-ink-2">
                 Untick a marketplace to leave it as it is. It then keeps its own title, price or description until you
-                choose "Use Mastore's" on the product. Stock is always shared.
+                choose "Use the product's" on the product page. Stock is always shared.
               </span>
             </fieldset>
           ) : null}

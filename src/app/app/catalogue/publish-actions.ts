@@ -57,7 +57,7 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
   if (intent === "save") redirect(`${back}?${keep}saved=1#sell-on`);
   const notice = r.sent.length ? `Publishing to ${r.sent.join(", ")}.` : "Nothing was published.";
   redirect(
-    `${back}?${r.blocked.length ? `error=${encodeURIComponent(`${notice} Not ready: ${r.blocked.join(". ")}`)}` : `notice=${encodeURIComponent(notice)}`}`,
+    `${back}?${r.blocked.length ? `error=${encodeURIComponent(`${notice} Not ready: ${r.blocked.join(" ")}`)}` : `notice=${encodeURIComponent(notice)}`}`,
   );
 }
 
@@ -82,6 +82,8 @@ export async function publishMany(formData: FormData): Promise<void> {
     for (const plan of planned.plans) {
       if (!accounts.has(plan.accountId) || !plan.ready) continue;
       if (plan.listing && (plan.listing.status === "active" || plan.listing.status === "pending")) continue;
+      // Already on the marketplace with a failed update: publishing would make a second listing.
+      if (plan.listing?.status === "error" && !plan.listing.externalId.startsWith("pending:")) continue;
       const draft = draftFor(planned.product, plan);
       const listingId = await createPendingListing({
         workspaceId: workspace.id,

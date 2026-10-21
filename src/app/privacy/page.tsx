@@ -110,7 +110,10 @@ export default function PrivacyPage() {
           closure.
         </li>
         <li>Order identifiers: 12 months, for stock reconciliation and dispute resolution.</li>
-        <li>Marketplace tokens: deleted immediately when you disconnect an account or close your account.</li>
+        <li>
+          Marketplace tokens: deleted immediately when you disconnect a marketplace, and when your account closes (30
+          days after you ask to close it).
+        </li>
         <li>Service logs: 30 days.</li>
         <li>Billing records: 6 years, as UK tax law requires.</li>
       </ul>

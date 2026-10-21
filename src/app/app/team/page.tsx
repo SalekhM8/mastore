@@ -1,6 +1,6 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { Badge, Button, ButtonLink, Card, Field, inputClass, Notice, PageHeader, SectionTitle } from "@/components/ui";
-import { listMembers, listOpenInvites } from "@/db/team";
+import { listMembers, listOpenInvites, ownerEmail } from "@/db/team";
 import { currentPlan } from "@/domain/billing";
 import { hasFeature, PLANS, planFor } from "@/domain/plans";
 import { requireWorkspace } from "@/lib/workspace";
@@ -44,7 +44,11 @@ export default async function TeamPage(props: PageProps<"/app/team">) {
             <ButtonLink href="/app/billing" className="mt-4">
               See plans
             </ButtonLink>
-          ) : null}
+          ) : (
+            <p className="mt-4 t-small text-ink-2">
+              Ask {(await ownerEmail(workspace.id)) ?? "the workspace owner"} to upgrade.
+            </p>
+          )}
         </Card>
       ) : null}
 
@@ -69,7 +73,7 @@ export default async function TeamPage(props: PageProps<"/app/team">) {
           </form>
           <p className="mt-3 t-small text-ink-2">
             {used} of {seats} logins used, including invites waiting to be accepted. Members can do everything except
-            billing, the team, disconnecting marketplaces and AI assistants.
+            billing, the team, connecting, reconnecting or disconnecting marketplaces, pausing sync and AI assistants.
           </p>
         </Card>
       ) : null}

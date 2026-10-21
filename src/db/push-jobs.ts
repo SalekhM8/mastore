@@ -97,7 +97,7 @@ export async function enqueueStockJob(input: {
   priority: number;
   kind?: "stock" | "delist";
   /** Why a delist was asked for, so the activity feed says the right thing. */
-  reason?: "removed";
+  reason?: "removed" | "ended_by_seller";
 }): Promise<string> {
   const sql = db();
   const rows = await sql<{ id: string }[]>`
@@ -140,4 +140,66 @@ export async function enqueueListingUpdateJob(input: {
   const row = rows[0];
   if (!row) throw new Error("enqueueListingUpdateJob returned no row");
   return row.id;
+}
+
+export interface StoppedUpdate {
+  id: string;
+  kind: PushJobRow["kind"];
+  channel: Channel;
+  channel_account_id: string;
+  channel_listing_id: string;
+  listing_title: string | null;
+  external_listing_id: string;
+  product_id: string | null;
+  product_title: string | null;
+  desired: PushJobRow["desired"];
+  last_error: unknown;
+  finished_at: Date | null;
+  created_at: Date;
+}
+
+/**
+ * Updates that stopped and still matter: the newest dead job per listing and kind, on a shop still
+ * connected, with no later update of the same kind that succeeded. An old failure a later update
+ * fixed is history, not something to act on.
+ */
+export async function stoppedUpdates(workspaceId: string, limit = 100): Promise<StoppedUpdate[]> {
+  return db()<StoppedUpdate[]>`
+    select * from (
+      select distinct on (j.channel_listing_id, j.kind)
+             j.id, j.kind, a.channel, j.channel_account_id, j.channel_listing_id,
+             l.title_snapshot as listing_title, l.external_listing_id,
+             p.id as product_id, p.title as product_title,
+             j.desired, j.last_error, j.finished_at, j.created_at
+      from public.push_jobs j
+      join public.channel_accounts a on a.id = j.channel_account_id and a.deleted_at is null
+      join public.channel_listings l on l.id = j.channel_listing_id
+      left join public.skus s on s.id = l.sku_id
+      left join public.products p on p.id = s.product_id
+      where j.workspace_id = ${workspaceId} and j.status = 'dead'
+      order by j.channel_listing_id, j.kind, j.created_at desc
+    ) d
+    where not exists (
+      select 1 from public.push_jobs n
+      where n.channel_listing_id = d.channel_listing_id and n.kind = d.kind
+        and n.status = 'succeeded' and n.created_at > d.created_at)
+    order by d.created_at desc
+    limit ${limit}`;
+}
+
+/** How many updates need the seller, for the dashboard. Same rule as stoppedUpdates. */
+export async function countStoppedUpdates(workspaceId: string): Promise<number> {
+  const rows = await db()<{ n: number }[]>`
+    select count(*)::int as n from (
+      select distinct on (j.channel_listing_id, j.kind) j.channel_listing_id, j.kind, j.created_at
+      from public.push_jobs j
+      join public.channel_accounts a on a.id = j.channel_account_id and a.deleted_at is null
+      where j.workspace_id = ${workspaceId} and j.status = 'dead'
+      order by j.channel_listing_id, j.kind, j.created_at desc
+    ) d
+    where not exists (
+      select 1 from public.push_jobs n
+      where n.channel_listing_id = d.channel_listing_id and n.kind = d.kind
+        and n.status = 'succeeded' and n.created_at > d.created_at)`;
+  return rows[0]?.n ?? 0;
 }

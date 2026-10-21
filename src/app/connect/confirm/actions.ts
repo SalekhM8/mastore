@@ -40,9 +40,7 @@ export async function confirmConnection(): Promise<void> {
       "could not emit account.connected",
     );
   }
-  redirect(
-    `/app/channels?notice=${encodeURIComponent(`${label} connected as ${claimed.pending.displayName}. Ready to publish.`)}`,
-  );
+  redirect(`/app/channels/${claimed.accountId}/settings?welcome=1`);
 }
 
 /** Drops the waiting connection without connecting anything. */

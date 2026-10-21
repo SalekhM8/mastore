@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { Button, ButtonLink, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
 import { getChannelAccount } from "@/db/channel-accounts";
 import { bufferFor } from "@/domain/ledger/buffer";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
@@ -39,7 +39,7 @@ const WHEN: [string, string][] = [
 ];
 
 export default async function ShopSettingsPage(props: PageProps<"/app/channels/[id]/settings">) {
-  const { workspace } = await requireWorkspace();
+  const { workspace, role } = await requireWorkspace();
   const { id } = await props.params;
   const sp = await props.searchParams;
   const row = await getChannelAccount(id);
@@ -48,6 +48,16 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
   const error = typeof sp.error === "string" ? sp.error : null;
   const welcome = sp.welcome === "1";
   const next = typeof sp.next === "string" ? sp.next : "";
+  const s = row.account_settings as { instant_updates?: unknown; instant_updates_expire_at?: unknown };
+  const instantUntil =
+    s.instant_updates === true && typeof s.instant_updates_expire_at === "string"
+      ? new Date(s.instant_updates_expire_at).toLocaleDateString("en-GB", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+          timeZone: "Europe/London",
+        })
+      : null;
   const label = CHANNEL_LABEL[row.channel];
   const field = (fid: string, text: string, control: React.ReactNode, hint?: string) => (
     <div className="flex flex-col gap-1">
@@ -311,6 +321,28 @@ export default async function ShopSettingsPage(props: PageProps<"/app/channels/[
           </div>
         </form>
       </Card>
+      {row.channel === "ebay" ? (
+        <Card className="mt-6">
+          <h2 className="text-[17px] font-semibold text-ink">Instant updates from eBay</h2>
+          <p className="mt-1 text-ink-2">
+            {instantUntil
+              ? `On until ${instantUntil}. eBay tells Mastore about a sale the moment it happens, so stock moves on your other marketplaces within seconds.`
+              : "Off. Mastore still checks eBay for sales every few minutes. With instant updates on, eBay tells Mastore about a sale the moment it happens."}
+          </p>
+          {role === "owner" ? (
+            <ButtonLink href={`/connect/instant?account=${row.id}`} tone="secondary" className="mt-4">
+              {instantUntil ? "Renew with eBay" : "Turn on with eBay"}
+            </ButtonLink>
+          ) : (
+            <p className="mt-2 t-small text-ink-3">Only the workspace owner can turn this on.</p>
+          )}
+        </Card>
+      ) : null}
+      <p className="mt-6 t-small">
+        <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+          Back to Marketplaces
+        </a>
+      </p>
     </div>
   );
 }

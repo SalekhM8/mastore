@@ -10,7 +10,7 @@ import { logActivity } from "@/db/ops";
 import { fromStripeStatus } from "@/domain/billing";
 import { fromLookupKey } from "@/domain/plans";
 import { withContext } from "@/lib/log";
-import { enforcePlan } from "@/lib/operations/plan";
+import { enforceCurrentPlan } from "@/lib/operations/plan";
 
 /**
  * Turns a verified Stripe event into workspace billing state. Idempotent on Stripe's event id.
@@ -44,7 +44,8 @@ async function applyFromSubscription(sub: Stripe.Subscription, now: Date): Promi
     now,
     plan,
   });
-  if (plan && status !== "cancelled") await enforcePlan(workspaceId, plan.plan);
+  // The plan that decides access now: a smaller plan chosen during the trial waits for the trial to end.
+  if (plan && status !== "cancelled") await enforceCurrentPlan(workspaceId, now);
   return workspaceId;
 }
 

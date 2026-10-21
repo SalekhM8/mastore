@@ -117,36 +117,50 @@ export function matchValue(values: readonly string[], text: string): string | un
   return best?.v;
 }
 
+/** Where a filled value came from, so the seller knows which ones to check. */
+export type ValueSource = "saved" | "product" | "title" | "shop_default" | "not_applicable";
+
 /**
- * The value Mastore will send for one requirement: the seller's saved answer for this channel,
- * else a shared detail, else a match from the title, else the shop default. Undefined means ask.
+ * The value Mastore will send for one requirement, and where it came from: the seller's saved
+ * answer for this channel, else a shared detail, else a match from the title, else the shop
+ * default. Undefined means ask.
  */
+export function resolveWithSource(
+  req: Requirement,
+  product: SharedDetails,
+  saved: Readonly<Record<string, string>> = {},
+): { value: string; source: ValueSource } | undefined {
+  const explicit = saved[req.name]?.trim();
+  if (explicit) return { value: explicit, source: "saved" };
+  const key = NAME_TO_SHARED[req.name.trim().toLowerCase()];
+  const shared = key ? product[key]?.trim() : undefined;
+  if (shared) {
+    if (!req.selectionOnly || !req.values?.length) return { value: shared, source: "product" };
+    const hit = matchValue(req.values, shared);
+    if (hit) return { value: hit, source: "product" };
+  }
+  // Title matching only for details the marketplace requires, and never for factual claims.
+  if (req.required && req.values?.length && !NEVER_FROM_TITLE.has(req.name.trim().toLowerCase())) {
+    const hit = matchValue(req.values, product.title);
+    if (hit) return { value: hit, source: "title" };
+  }
+  if (req.defaultValue) return { value: req.defaultValue, source: "shop_default" };
+  if (DOES_NOT_APPLY.has(req.name.trim().toLowerCase())) return { value: "Does not apply", source: "not_applicable" };
+  return undefined;
+}
+
 export function resolveRequirement(
   req: Requirement,
   product: SharedDetails,
   saved: Readonly<Record<string, string>> = {},
 ): string | undefined {
-  const explicit = saved[req.name]?.trim();
-  if (explicit) return explicit;
-  const key = NAME_TO_SHARED[req.name.trim().toLowerCase()];
-  const shared = key ? product[key]?.trim() : undefined;
-  if (shared) {
-    if (!req.selectionOnly || !req.values?.length) return shared;
-    const hit = matchValue(req.values, shared);
-    if (hit) return hit;
-  }
-  // Title matching only for details the marketplace requires, and never for factual claims.
-  if (req.required && req.values?.length && !NEVER_FROM_TITLE.has(req.name.trim().toLowerCase())) {
-    const hit = matchValue(req.values, product.title);
-    if (hit) return hit;
-  }
-  if (req.defaultValue) return req.defaultValue;
-  if (DOES_NOT_APPLY.has(req.name.trim().toLowerCase())) return "Does not apply";
-  return undefined;
+  return resolveWithSource(req, product, saved)?.value;
 }
 
 export interface ResolvedRequirements {
   readonly values: Readonly<Record<string, string>>;
+  /** Where each filled value came from, by requirement name. */
+  readonly sources: Readonly<Record<string, ValueSource>>;
   /** Required fields Mastore could not fill. The seller is asked for exactly these. */
   readonly missing: readonly Requirement[];
 }
@@ -157,11 +171,37 @@ export function resolveAll(
   saved: Readonly<Record<string, string>> = {},
 ): ResolvedRequirements {
   const values: Record<string, string> = {};
+  const sources: Record<string, ValueSource> = {};
   const missing: Requirement[] = [];
   for (const r of reqs) {
-    const v = resolveRequirement(r, product, saved);
-    if (v !== undefined) values[r.name] = v;
-    else if (r.required) missing.push(r);
+    const v = resolveWithSource(r, product, saved);
+    if (v !== undefined) {
+      values[r.name] = v.value;
+      sources[r.name] = v.source;
+    } else if (r.required) missing.push(r);
   }
-  return { values, missing };
+  return { values, sources, missing };
+}
+
+/** Marketplace names whose answer is not the shared detail itself ("Size type: Regular" is not a size). */
+const NOT_WRITTEN_BACK = new Set(["size type"]);
+
+/**
+ * The shared details an answer to one marketplace's question gives the product, so the next
+ * marketplace that asks for the same detail reuses it. Identifiers and book facts are never taken
+ * from an answer, and neither is "Does not apply".
+ */
+export function sharedFromAnswers(
+  answers: Readonly<Record<string, string>>,
+): Partial<Record<(typeof SHARED_DETAIL_KEYS)[number], string>> {
+  const out: Partial<Record<(typeof SHARED_DETAIL_KEYS)[number], string>> = {};
+  for (const [name, raw] of Object.entries(answers)) {
+    const n = name.trim().toLowerCase();
+    if (NOT_WRITTEN_BACK.has(n)) continue;
+    const key = NAME_TO_SHARED[n];
+    const value = raw.trim();
+    if (!value || value.toLowerCase() === "does not apply") continue;
+    if (key === "brand" || key === "colour" || key === "size" || key === "material") out[key] ??= value;
+  }
+  return out;
 }

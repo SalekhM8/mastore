@@ -1,6 +1,8 @@
+import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { Button, Card, Empty, Notice, PageHeader } from "@/components/ui";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { supabaseServer } from "@/lib/supabase/server";
+import { ukDateTime } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspace";
 import { decideReturn } from "./actions";
 
@@ -9,6 +11,7 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
   const { workspace } = await requireWorkspace();
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
+  const error = typeof sp.error === "string" ? sp.error : null;
   const supabase = await supabaseServer();
   const { data } = await supabase
     .from("return_requests")
@@ -37,7 +40,7 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
       <span className="font-medium text-ink">{r.skus?.products?.title ?? r.skus?.sku ?? "Unknown item"}</span>
       <span className="t-small text-ink-2">
         {r.channel_accounts ? CHANNEL_LABEL[r.channel_accounts.channel] : ""} · order {r.external_order_id} · ×
-        {r.quantity} · {new Date(r.occurred_at).toLocaleString("en-GB")}
+        {r.quantity} · {ukDateTime(r.occurred_at)}
         {r.reason ? ` · ${r.reason}` : ""}
       </span>
     </div>
@@ -49,7 +52,9 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
         title="Returns"
         description="A returned item only goes back on sale when you say so, in case it came back damaged. Cancellations before dispatch restock on their own."
       />
+      <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
+      {error ? <Notice kind="error">{error}</Notice> : null}
       {pending.length === 0 ? (
         <Empty>No returns waiting for you.</Empty>
       ) : (

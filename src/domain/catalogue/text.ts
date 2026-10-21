@@ -39,3 +39,14 @@ export function htmlToText(html: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+/** One sentence: trimmed, with a full stop added when it has no closing punctuation. */
+export function asSentence(s: string): string {
+  const t = s.trim();
+  return !t || /[.?!]$/.test(t) ? t : `${t}.`;
+}
+
+/** Several reasons as sentences, separated by spaces: "Add a photo. Pick a category." */
+export function sentences(parts: readonly string[]): string {
+  return parts.map(asSentence).filter(Boolean).join(" ");
+}

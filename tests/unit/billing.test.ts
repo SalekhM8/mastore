@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   access,
   type BillingState,
+  changeTerms,
+  currentPlan,
   describe as describeState,
   fromStripeStatus,
+  graceEndsAt,
   PAST_DUE_GRACE_DAYS,
   syncStopStep,
   syncStopsAt,
@@ -101,5 +104,61 @@ describe("sync stop", () => {
     expect(syncStopStep({ locked: false, lockedSince: NOW, stopped: true, now: t(30) })).toBe("resume");
     expect(syncStopStep({ locked: false, lockedSince: NOW, stopped: false, now: t(2) })).toBe("resume");
     expect(syncStopsAt(NOW)).toEqual(t(7));
+  });
+});
+
+describe("trial features until the trial ends", () => {
+  const sub: BillingState = { ...base, subscriptionId: "sub_1", plan: "starter", interval: "month" };
+  it("a Starter subscription chosen during the trial keeps Growth until the trial's end", () => {
+    expect(currentPlan(sub, NOW)).toBe("growth");
+    expect(currentPlan(sub, new Date(NOW.getTime() + 10 * day))).toBe("starter");
+  });
+  it("once Stripe says active, the chosen plan applies even if the old trial date is ahead", () => {
+    expect(currentPlan({ ...sub, status: "active" }, NOW)).toBe("starter");
+  });
+  it("a bigger plan chosen during the trial applies at once; exempt is always Pro", () => {
+    expect(currentPlan({ ...sub, plan: "pro" }, NOW)).toBe("pro");
+    expect(currentPlan({ ...sub, exempt: true }, NOW)).toBe("pro");
+    expect(currentPlan({ ...base, plan: "starter" }, NOW)).toBe("growth");
+  });
+});
+
+describe("past due grace", () => {
+  it("ends PAST_DUE_GRACE_DAYS after the first failure", () => {
+    expect(graceEndsAt(NOW)).toEqual(new Date(NOW.getTime() + PAST_DUE_GRACE_DAYS * day));
+  });
+});
+
+describe("plan change wording matches what is billed", () => {
+  const t = (from: [string, string], to: [string, string], trialing = false) =>
+    changeTerms({
+      from: { plan: from[0] as "starter", interval: from[1] as "month" },
+      to: { plan: to[0] as "starter", interval: to[1] as "month" },
+      trialing,
+      trialEndsAt: "2026-11-02T12:00:00Z",
+    });
+  it("monthly to yearly on the same plan is charged now and says so", () => {
+    const r = t(["growth", "month"], ["growth", "year"]);
+    expect(r.chargeNow).toBe(true);
+    expect(r.text).toContain("You are charged £490 now");
+  });
+  it("a tier rise on the same interval charges the difference; a drop credits the next invoice", () => {
+    expect(t(["starter", "month"], ["growth", "month"])).toEqual({
+      chargeNow: true,
+      text: "You are charged the difference for the rest of this billing period today.",
+    });
+    const down = t(["pro", "month"], ["growth", "month"]);
+    expect(down.chargeNow).toBe(false);
+    expect(down.text).toContain("comes off your next invoice");
+  });
+  it("yearly to monthly moves the billing date and says what is charged", () => {
+    const r = t(["growth", "year"], ["growth", "month"]);
+    expect(r.chargeNow).toBe(false);
+    expect(r.text).toContain("Your billing date moves to today. You are charged £49 now");
+  });
+  it("nothing is charged during a trial", () => {
+    const r = t(["growth", "month"], ["growth", "year"], true);
+    expect(r.text).toContain("nothing is charged now");
+    expect(r.text).toContain("Monday 2 November");
   });
 });

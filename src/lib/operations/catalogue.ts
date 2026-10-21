@@ -1,12 +1,27 @@
 import { randomBytes } from "node:crypto";
-import { createPendingListing, createProductWithSku, getProductForListing } from "@/db/catalogue";
+import {
+  createPendingListing,
+  createProductWithSku,
+  getProductForListing,
+  restoreRemovedProduct,
+} from "@/db/catalogue";
 import { getChannelAccount } from "@/db/channel-accounts";
 import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
-import { addOwnFields, getListing, liveListingsForSku, mastoreValuesForListing, removeOwnField } from "@/db/listings";
+import {
+  addOwnFields,
+  getListing,
+  liveListingsForSku,
+  manageImportedListing,
+  mastoreValuesForListing,
+  removeOwnField,
+} from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { enqueueListingCreateJob, enqueueListingUpdateJob, enqueueStockJob } from "@/db/push-jobs";
 import { decideReturnRequest, getReturnRequest } from "@/db/returns";
+import { itemTypeForStock } from "@/domain/catalogue/item-type";
+import { sentences } from "@/domain/catalogue/text";
+import type { ItemType } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
 import { priceFor, ruleFrom } from "@/domain/pricing/rules";
@@ -114,10 +129,13 @@ export async function setStock(
   actor: Actor,
   productId: string,
   quantity: number,
-): Promise<{ title: string; onHand: number; updates: number; unchanged: boolean }> {
+): Promise<{ title: string; onHand: number; updates: number; unchanged: boolean; madeStocked: boolean }> {
   const product = await productOrThrow(actor, productId);
+  // More than 1 of a one-off item means the seller has several: it becomes stocked, before the stock
+  // change, so every shop's hold-back applies to the new count.
+  const madeStocked = await switchToStockedIfMore(actor, product.id, product.item_type, quantity);
   const delta = quantity - product.on_hand;
-  if (delta === 0) return { title: product.title, onHand: product.on_hand, updates: 0, unchanged: true };
+  if (delta === 0) return { title: product.title, onHand: product.on_hand, updates: 0, unchanged: true, madeStocked };
   const result = await applyLedgerEvent({
     workspaceId: actor.workspaceId,
     skuId: product.sku_id,
@@ -136,15 +154,36 @@ export async function setStock(
     workspaceId: actor.workspaceId,
     actorUserId: actor.userId,
     skuId: product.sku_id,
-    message: `${product.title}: stock set to ${result.on_hand}. ${plural(result.job_ids.length, "channel update")} queued.`,
+    message: `${product.title}: stock set to ${result.on_hand}. ${plural(result.job_ids.length, "marketplace update")} queued.`,
   });
   await requestPushesOrRun(result.job_ids);
-  return { title: product.title, onHand: result.on_hand, updates: result.job_ids.length, unchanged: false };
+  return {
+    title: product.title,
+    onHand: result.on_hand,
+    updates: result.job_ids.length,
+    unchanged: false,
+    madeStocked,
+  };
 }
+
+/** A one-off item set to more than 1 becomes stocked. True when it switched. */
+export async function switchToStockedIfMore(
+  actor: Actor,
+  productId: string,
+  current: ItemType,
+  quantity: number,
+): Promise<boolean> {
+  if (itemTypeForStock(current, quantity) === current) return false;
+  await db()`update public.products set item_type = 'stocked' where id = ${productId} and workspace_id = ${actor.workspaceId}`;
+  return true;
+}
+
+/** Marketplaces that refuse a listing without a photo. */
+const PHOTO_REQUIRED = new Set(["ebay", "etsy", "tiktok", "depop"]);
 
 export interface ProductPatch {
   title?: string;
-  /** Empty string leaves each marketplace's own description alone. */
+  /** Empty string changes nothing: the saved description stays, and each marketplace keeps its own. */
   description?: string;
   priceMinor?: number;
   condition?: Condition;
@@ -156,6 +195,8 @@ export interface ProductPatch {
   barcode?: string;
   /** Replaces the photos when given. */
   photoUrls?: readonly string[];
+  /** One-off or stocked. */
+  itemType?: ItemType;
 }
 
 /**
@@ -170,9 +211,25 @@ export async function updateProduct(
   sendTo: ReadonlySet<string> | null = null,
 ): Promise<{ title: string; updated: number; kept: number; changed: boolean }> {
   const product = await productOrThrow(actor, productId);
+  // Most marketplaces refuse a listing with no photo: removing the last one is refused while it is live on one.
+  if (patch.photoUrls !== undefined && patch.photoUrls.length === 0 && product.photo_urls.length > 0) {
+    const needs = (await liveListingsForSku(product.sku_id)).filter((l) => PHOTO_REQUIRED.has(l.channel));
+    if (needs.length) {
+      const names = [...new Set(needs.map((l) => CHANNEL_LABEL[l.channel as keyof typeof CHANNEL_LABEL]))];
+      throw new OperationError(
+        `${names.join(" and ")} ${names.length === 1 ? "needs" : "need"} at least one photo while this product is listed there. Keep at least one photo, or end the listing there first. Nothing was saved.`,
+      );
+    }
+  }
+  if (patch.itemType === "unique" && product.item_type !== "unique" && product.on_hand > 1) {
+    throw new OperationError(
+      `A one-off item has at most 1 in stock, and this one has ${product.on_hand}. Set stock to 1 first, or keep it as a stocked item. Nothing was saved.`,
+    );
+  }
   const next = {
     title: patch.title ?? product.title,
-    description: patch.description ?? product.description,
+    // Empty keeps the saved description: it is what new listings use.
+    description: patch.description ? patch.description : product.description,
     priceMinor: patch.priceMinor ?? Number(product.base_price_minor),
     condition: patch.condition ?? product.condition,
     brand: patch.brand ?? product.brand ?? "",
@@ -181,6 +238,8 @@ export async function updateProduct(
   await sql`update public.products set title = ${next.title}, description = ${next.description}, base_price_minor = ${next.priceMinor},
             condition = ${next.condition}, brand = ${next.brand || null}
             where id = ${productId} and workspace_id = ${actor.workspaceId}`;
+  if (patch.itemType !== undefined && patch.itemType !== product.item_type)
+    await sql`update public.products set item_type = ${patch.itemType} where id = ${productId} and workspace_id = ${actor.workspaceId}`;
   if (patch.costMinor !== undefined)
     await sql`update public.products set cost_minor = ${patch.costMinor} where id = ${productId} and workspace_id = ${actor.workspaceId}`;
   const attrs: Record<string, string | null> = {};
@@ -290,13 +349,18 @@ export async function publish(
       alreadyLive.push(plan.label);
       continue;
     }
+    // A listing the marketplace has, whose last update failed: publishing would make a second one.
+    if (plan.listing?.status === "error" && !plan.listing.externalId.startsWith("pending:")) {
+      blocked.push(`${plan.label}: already listed there. Use Try again under Listed on.`);
+      continue;
+    }
     if (!plan.ready) {
       const why = [
         ...(plan.blocker ? [plan.blocker.message] : []),
         ...plan.problems,
         ...plan.missing.map((m) => `${m.label ?? m.name} is needed`),
       ];
-      blocked.push(`${plan.label}: ${why.join(", ") || plan.unavailable || "not ready"}`);
+      blocked.push(`${plan.label}: ${sentences(why) || plan.unavailable || "Not ready."}`);
       continue;
     }
     const draft = draftFor(product, plan);
@@ -380,7 +444,10 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
   }
   const sql = db();
   await sql`update public.channel_listings set managed = false where sku_id = ${product.sku_id} and status = 'pending'`;
-  await sql`update public.products set status = 'archived', deleted_at = now() where id = ${product.id} and workspace_id = ${actor.workspaceId}`;
+  // removed_at marks a seller's removal (not a merged duplicate), so Products > Removed can offer it back.
+  await sql`update public.products set status = 'archived', deleted_at = now(),
+            attributes = attributes || jsonb_build_object('removed_at', now())
+            where id = ${product.id} and workspace_id = ${actor.workspaceId}`;
   await sql`update public.skus set deleted_at = now() where id = ${product.sku_id}`;
   await logActivity({
     workspaceId: actor.workspaceId,
@@ -390,6 +457,133 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
   });
   await requestPushesOrRun(jobIds);
   return { title: product.title, ending: jobIds.length };
+}
+
+/** Bring back a product removed in the last 30 days. Nothing is relisted: its listings stay ended. */
+export async function restoreProduct(actor: Actor, productId: string): Promise<{ title: string }> {
+  const r = await restoreRemovedProduct(actor.workspaceId, productId);
+  if (!r) throw new OperationError("That removed product was not found.");
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    message: `${r.title} restored to your products. It is not listed anywhere until you publish it.`,
+  });
+  return r;
+}
+
+async function listingOfProduct(actor: Actor, productId: string, listingId: string) {
+  const product = await productOrThrow(actor, productId);
+  const listing = await getListing(listingId);
+  if (!listing || listing.workspace_id !== actor.workspaceId || listing.sku_id !== product.sku_id) {
+    throw new OperationError("That listing was not found.");
+  }
+  const account = await getChannelAccount(listing.channel_account_id);
+  const label = account ? CHANNEL_LABEL[account.channel] : "This marketplace";
+  return { product, listing, label };
+}
+
+/**
+ * End the product on one marketplace only. Stock in Mastore is unchanged and other marketplaces are
+ * untouched; the listing becomes ended and stops getting stock updates. Publishing there again later
+ * makes a new listing.
+ */
+export async function endListing(actor: Actor, productId: string, listingId: string): Promise<{ label: string }> {
+  const { product, listing, label } = await listingOfProduct(actor, productId, listingId);
+  if (listing.external_listing_id.startsWith("pending:")) {
+    throw new OperationError(`${label} is still publishing this. Wait until it is live, then end it.`);
+  }
+  if (!listing.managed || !["active", "error"].includes(listing.status)) {
+    throw new OperationError(`This is not a listing Mastore can end on ${label}.`);
+  }
+  // Ending it makes any stock change still waiting for it moot.
+  await db()`
+    update public.push_jobs set status = 'superseded', finished_at = now()
+    where channel_listing_id = ${listing.id} and kind in ('stock','relist','price','listing_update') and status = 'queued'`;
+  const jobId = await enqueueStockJob({
+    workspaceId: actor.workspaceId,
+    channelAccountId: listing.channel_account_id,
+    channelListingId: listing.id,
+    quantity: 0,
+    ledgerSeq: Number(product.last_event_seq),
+    priority: 0,
+    kind: "delist",
+    reason: "ended_by_seller",
+  });
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    skuId: product.sku_id,
+    channelAccountId: listing.channel_account_id,
+    message: `${product.title}: ending on ${label} at your request. Stock and your other marketplaces are unchanged.`,
+  });
+  await requestPushesOrRun([jobId]);
+  return { label };
+}
+
+/**
+ * "Try again" on a failed listing. A listing the marketplace never accepted is published again; one
+ * it has, whose last update failed, gets the current stock again (a success clears the failure).
+ */
+export async function retryListing(
+  actor: Actor,
+  productId: string,
+  listingId: string,
+): Promise<{ label: string; republished: boolean; blocked: string | null }> {
+  const { product, listing, label } = await listingOfProduct(actor, productId, listingId);
+  if (listing.status !== "error") throw new OperationError(`${label}: this listing has not failed.`);
+  if (listing.external_listing_id.startsWith("pending:")) {
+    const r = await publish(actor, productId, new Set([listing.channel_account_id]));
+    return { label, republished: true, blocked: r.blocked[0] ?? null };
+  }
+  const jobId = await enqueueStockJob({
+    workspaceId: actor.workspaceId,
+    channelAccountId: listing.channel_account_id,
+    channelListingId: listing.id,
+    quantity: product.on_hand,
+    ledgerSeq: Number(product.last_event_seq),
+    priority: 0,
+  });
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    skuId: product.sku_id,
+    channelAccountId: listing.channel_account_id,
+    message: `${product.title}: trying ${label} again with ${product.on_hand} in stock.`,
+  });
+  await requestPushesOrRun([jobId]);
+  return { label, republished: false, blocked: null };
+}
+
+/**
+ * Start syncing one listing that was already on a marketplace. From now on it follows Mastore's
+ * stock: it is sent the current count straight away.
+ */
+export async function startSyncingListing(
+  actor: Actor,
+  productId: string,
+  listingId: string,
+): Promise<{ label: string; quantity: number }> {
+  const { product, listing, label } = await listingOfProduct(actor, productId, listingId);
+  if (!(await manageImportedListing(actor.workspaceId, listing.id))) {
+    throw new OperationError(`${label}: this listing is already synced, or is no longer live.`);
+  }
+  const jobId = await enqueueStockJob({
+    workspaceId: actor.workspaceId,
+    channelAccountId: listing.channel_account_id,
+    channelListingId: listing.id,
+    quantity: product.on_hand,
+    ledgerSeq: Number(product.last_event_seq),
+    priority: 3,
+  });
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    skuId: product.sku_id,
+    channelAccountId: listing.channel_account_id,
+    message: `${product.title}: Mastore now keeps ${label} in sync, starting at ${product.on_hand} in stock.`,
+  });
+  await requestPushesOrRun([jobId]);
+  return { label, quantity: product.on_hand };
 }
 
 /** One listing follows the product again for one field, and gets Mastore's value now. */
@@ -435,7 +629,7 @@ export async function followMastore(
 
 /**
  * Gives one listing its own price and/or title, set from Mastore: only that marketplace changes, the
- * product and every other listing stay as they are. "Use Mastore's" undoes it.
+ * product and every other listing stay as they are. "Use the product's" undoes it.
  */
 export async function setListingOwn(
   actor: Actor,
@@ -528,7 +722,7 @@ export async function decideReturn(
     actorUserId: actor.userId,
     skuId: r.sku_id,
     message: restock
-      ? `Return on order ${r.external_order_id}: ${r.quantity} put back on sale on every channel.`
+      ? `Return on order ${r.external_order_id}: ${r.quantity} put back on sale on every marketplace.`
       : `Return on order ${r.external_order_id}: not put back on sale.`,
   });
   return { orderId: r.external_order_id, restocked: restock, alreadyDecided: false };

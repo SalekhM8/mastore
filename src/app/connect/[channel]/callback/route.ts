@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import type { EbayConnector } from "@/connectors/ebay";
 import {
+  findAccountByExternalId,
   loadAccountContext,
   mergeAccountSettings,
   PENDING_CONNECTION_MINUTES,
@@ -81,11 +82,11 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     verified.state.channel !== channel.data
   ) {
     log.warn({ reason: verified.ok ? "mismatch" : verified.reason }, "oauth state rejected");
-    fail("That connection link was not valid. Start again from the Channels page.");
+    fail("That connection link was not valid. Start again from the Marketplaces page.");
   }
 
   const connector = getConnector(channel.data);
-  if (!connector) fail("This channel is not configured.");
+  if (!connector) fail("This marketplace is not set up in Mastore yet.");
   const redirectUri = `${env().APP_URL}/connect/${channel.data}/callback`;
   const exchanged = await connector.exchangeAuthCode({ code, redirectUri, params });
   if (exchanged.kind !== "ok") {
@@ -98,6 +99,9 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     fail(withReason(`${label} signed you in, but Mastore could not confirm the account.`, identity));
   }
 
+  const known = (await findAccountByExternalId(channel.data, identity.value.externalAccountId)).some(
+    (a) => a.workspace_id === workspace.id,
+  );
   const accountId = await upsertConnectedAccount({
     workspaceId: workspace.id,
     channel: channel.data,
@@ -121,8 +125,11 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     log.warn({ err: e }, "could not emit account.connected");
   }
 
-  // Back to the list, ready to publish. Shop settings are optional defaults, one click away.
-  const next = `/app/channels?notice=${encodeURIComponent(`${label} connected as ${identity.value.displayName}. Ready to publish.`)}`;
+  // A new shop goes straight to its settings: what every listing there needs is answered once, up front.
+  // A reconnected one goes back to the list.
+  const next = known
+    ? `/app/channels?notice=${encodeURIComponent(`${label} reconnected as ${identity.value.displayName}.`)}`
+    : `/app/channels/${accountId}/settings?welcome=1`;
   const headers = new Headers({ Location: next });
   headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return new Response(null, { status: 302, headers });
@@ -144,14 +151,14 @@ async function finishEbayInstantUpdates(
   };
   const loaded = dot > 0 ? await loadAccountContext(accountId) : null;
   if (!loaded || loaded.row.workspace_id !== workspaceId || loaded.row.channel !== "ebay") {
-    return done("That eBay approval did not match a connected account. Start again from Channels.", false);
+    return done("That eBay approval did not match a connected account. Start again from Marketplaces.", false);
   }
   const connector = getConnector("ebay") as EbayConnector | null;
   if (!connector) return done("eBay is not configured.", false);
   const finished = await connector.finishNotificationConsent(sessionId);
   if (finished.kind !== "ok") {
     log.warn({ result: finished.kind }, "eBay instant-updates token fetch failed");
-    return done("eBay did not confirm the approval for instant updates. Try again from Channels.", false);
+    return done("eBay did not confirm the approval for instant updates. Try again from Marketplaces.", false);
   }
   if (finished.value.userId.toLowerCase() !== loaded.row.external_account_id.toLowerCase()) {
     return done(
@@ -175,7 +182,7 @@ async function finishEbayInstantUpdates(
   });
   if (sub.kind !== "ok") {
     log.warn({ result: sub.kind }, "eBay notification registration with Auth'n'Auth token failed");
-    return done("eBay approved, but registering instant updates failed. Try again from Channels.", false);
+    return done("eBay approved, but registering instant updates failed. Try again from Marketplaces.", false);
   }
   await logActivity({
     workspaceId,

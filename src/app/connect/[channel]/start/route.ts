@@ -25,7 +25,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   }
   if (channel.data === "onbuy") redirect("/connect/onbuy");
   const connector = getConnector(channel.data);
-  if (!connector) redirect(`/app/channels?error=${encodeURIComponent("This channel is not configured yet.")}`);
+  if (!connector)
+    redirect(`/app/channels?error=${encodeURIComponent("This marketplace is not set up in Mastore yet.")}`);
   const e = env();
   const { state, nonce } = createOAuthState(e.OAUTH_STATE_SECRET, {
     workspaceId: workspace.id,

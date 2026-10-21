@@ -79,3 +79,22 @@ export async function recordStripeEvent(id: string, type: string, payload: unkno
 export async function markStripeEventProcessed(id: string): Promise<void> {
   await db()`update public.stripe_events set processed_at = now() where id = ${id}`;
 }
+
+/**
+ * Subscribed workspaces whose trial ended in the last 3 days and whose chosen plan has not been
+ * applied since: the hourly backstop for the webhook that normally does it when the trial ends.
+ */
+export async function trialsEndedUnapplied(now: Date): Promise<{ id: string }[]> {
+  const since = new Date(now.getTime() - 3 * 86_400_000);
+  return db()<{ id: string }[]>`
+    select id from public.workspaces
+    where deleted_at is null and stripe_subscription_id is not null
+      and trial_ends_at <= ${now} and trial_ends_at > ${since}
+      and not coalesce((settings->>'trial_plan_applied_at')::timestamptz >= trial_ends_at, false)`;
+}
+
+export async function markTrialPlanApplied(workspaceId: string, now: Date): Promise<void> {
+  const sql = db();
+  await sql`update public.workspaces set settings = settings || ${json(sql, { trial_plan_applied_at: now.toISOString() })}
+    where id = ${workspaceId}`;
+}

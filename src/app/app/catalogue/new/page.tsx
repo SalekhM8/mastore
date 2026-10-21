@@ -22,9 +22,10 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
       <PageHeader
         eyebrow="Products"
         title="New product"
-        description="Fill this in once. Publish it to any channel from the product page."
+        description="Fill this in once. Publish it to any marketplace from the product page."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <p className="mb-4 t-small text-ink-2">Selling sizes or colours? Add each one as its own product for now.</p>
       <Card>
         <form action={createProduct} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {field(
@@ -82,7 +83,7 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
               required
               className={inputClass}
             />,
-            "1 makes it a unique item. More makes it stocked.",
+            "1 makes it a one-off item. More than 1 makes it a stocked item.",
           )}
           {field(
             "condition",
@@ -147,7 +148,7 @@ export default async function NewProductPage(props: PageProps<"/app/catalogue/ne
           )}
           {field(
             "sku",
-            "SKU (optional)",
+            "SKU, your stock code (optional)",
             <input
               id="sku"
               name="sku"

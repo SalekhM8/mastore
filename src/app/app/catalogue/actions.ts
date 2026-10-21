@@ -69,6 +69,37 @@ const ProductForm = z.object({
   photos: z.string().optional(),
 });
 
+/** The form's field names in the seller's words, for "Check: Price, Stock". */
+const FIELD_LABEL: Record<string, string> = {
+  title: "Title",
+  description: "Description",
+  price: "Price",
+  quantity: "Stock",
+  condition: "Condition",
+  brand: "Brand",
+  colour: "Colour",
+  size: "Size",
+  material: "Material",
+  cost: "Cost price",
+  sku: "SKU",
+  barcode: "Barcode",
+  asin: "ASIN",
+  etsy_taxonomy_id: "Etsy category",
+  etsy_who_made: "Etsy: who made it",
+  etsy_is_supply: "Etsy: finished product or supply",
+  etsy_when_made: "Etsy: when it was made",
+  tiktok_category_id: "TikTok category",
+  depop_department: "Depop department",
+  depop_product_type: "Depop product type",
+  photos: "Photos",
+  item_type: "Type",
+};
+
+function checkFields(issues: readonly { path: readonly PropertyKey[] }[]): string {
+  const names = [...new Set(issues.map((i) => String(i.path[0] ?? "")))].map((k) => FIELD_LABEL[k] ?? k);
+  return `Check: ${names.join(", ")}.`;
+}
+
 function photoLines(raw: string | undefined): string[] {
   return (raw ?? "")
     .split(/\r?\n/)
@@ -80,9 +111,7 @@ export async function createProduct(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const parsed = ProductForm.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
-    redirect(
-      `/app/catalogue/new?error=${encodeURIComponent(`Check: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`)}`,
-    );
+    redirect(`/app/catalogue/new?error=${encodeURIComponent(checkFields(parsed.error.issues))}`);
   }
   const f = parsed.data;
   const attributes: Record<string, string> = {
@@ -226,10 +255,13 @@ export async function setStock(formData: FormData): Promise<void> {
     if (e instanceof ops.OperationError) redirect(`${back}?error=${encodeURIComponent(e.message)}`);
     throw e;
   }
-  if (r.unchanged) redirect(`${back}?notice=${encodeURIComponent("Stock already at that number.")}`);
+  const switched = r.madeStocked
+    ? " It is now a stocked item, because you have more than 1. Change this under Edit details."
+    : "";
   revalidatePath(back);
+  if (r.unchanged) redirect(`${back}?notice=${encodeURIComponent(`Stock already at that number.${switched}`)}`);
   redirect(
-    `${back}?notice=${encodeURIComponent(`Stock set to ${r.onHand}. ${r.updates} channel update${r.updates === 1 ? "" : "s"} sent.`)}`,
+    `${back}?notice=${encodeURIComponent(`Stock set to ${r.onHand}. ${r.updates} marketplace update${r.updates === 1 ? "" : "s"} sent.${switched}`)}`,
   );
 }
 
@@ -263,6 +295,7 @@ const EditForm = z.object({
   depop_department: z.string().trim().max(40).optional(),
   depop_product_type: z.string().trim().max(60).optional(),
   photos: z.string().optional(),
+  item_type: z.enum(["unique", "stocked"]).optional(),
 });
 
 /** Edit the product once; every live listing gets the changed fields. */
@@ -271,9 +304,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
   const parsed = EditForm.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) {
     const id = String(formData.get("productId") ?? "");
-    redirect(
-      `/app/catalogue/${id}/edit?error=${encodeURIComponent(`Check: ${parsed.error.issues.map((i) => i.path.join(".")).join(", ")}`)}`,
-    );
+    redirect(`/app/catalogue/${id}/edit?error=${encodeURIComponent(checkFields(parsed.error.issues))}`);
   }
   const f = parsed.data;
   const back = `/app/catalogue/${f.productId}`;
@@ -296,11 +327,12 @@ export async function updateProduct(formData: FormData): Promise<void> {
         costMinor: f.cost === "" || f.cost === undefined ? null : Math.round(f.cost * 100),
         barcode: f.barcode ?? "",
         photoUrls: photoLines(f.photos),
+        ...(f.item_type ? { itemType: f.item_type } : {}),
       },
       sendTo,
     );
   } catch (e) {
-    if (e instanceof ops.OperationError) redirect(`/app/catalogue?error=${encodeURIComponent(e.message)}`);
+    if (e instanceof ops.OperationError) redirect(`${back}/edit?error=${encodeURIComponent(e.message)}`);
     throw e;
   }
   revalidatePath(back);
@@ -338,7 +370,7 @@ export async function followMastore(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(back);
-  redirect(`${back}?notice=${encodeURIComponent(`${label} now uses your Mastore ${FIELD_WORD[f.field]}.`)}`);
+  redirect(`${back}?notice=${encodeURIComponent(`${label} now uses the product's ${FIELD_WORD[f.field]}.`)}#listed-on`);
 }
 
 const OwnForm = z.object({
@@ -393,7 +425,7 @@ export async function setListingOwn(formData: FormData): Promise<void> {
 
 const RemoveForm = z.object({ productId: z.string().uuid(), confirm: z.literal("on") });
 
-/** End the item on every channel it is live on, then archive it here. Stock history is kept. */
+/** End the item on every marketplace it is live on, then archive it here. Stock history is kept. */
 export async function removeProduct(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const parsed = RemoveForm.safeParse({ productId: formData.get("productId"), confirm: formData.get("confirm") });
@@ -410,6 +442,87 @@ export async function removeProduct(formData: FormData): Promise<void> {
   }
   revalidatePath("/app/catalogue");
   redirect(
-    `/app/catalogue?notice=${encodeURIComponent(`${r.title} removed. ${r.ending} listing${r.ending === 1 ? "" : "s"} being ended.`)}`,
+    `/app/catalogue?notice=${encodeURIComponent(`${r.title} removed. ${r.ending} listing${r.ending === 1 ? "" : "s"} being ended. You can restore it from Removed for 30 days.`)}`,
+  );
+}
+
+const ListingForm = z.object({ productId: z.string().uuid(), listingId: z.string().uuid() });
+
+function listingForm(formData: FormData) {
+  const parsed = ListingForm.safeParse({ productId: formData.get("productId"), listingId: formData.get("listingId") });
+  if (!parsed.success) redirect("/app/catalogue?error=Not+found");
+  return { ...parsed.data, back: `/app/catalogue/${parsed.data.productId}` };
+}
+
+/** End this product on one marketplace only. Stock and the other marketplaces stay as they are. */
+export async function endListing(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const f = listingForm(formData);
+  if (formData.get("confirm") !== "on") {
+    redirect(`${f.back}?error=${encodeURIComponent("Tick the box to confirm ending this listing.")}#listed-on`);
+  }
+  let label: string;
+  try {
+    ({ label } = await ops.endListing({ workspaceId: workspace.id, userId }, f.productId, f.listingId));
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${f.back}?error=${encodeURIComponent(e.message)}#listed-on`);
+    throw e;
+  }
+  revalidatePath(f.back);
+  redirect(
+    `${f.back}?notice=${encodeURIComponent(`Ending on ${label}. Your stock and other marketplaces are unchanged. You can publish to ${label} again later.`)}#listed-on`,
+  );
+}
+
+/** "Try again" on a failed listing. */
+export async function retryListing(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const f = listingForm(formData);
+  let r: Awaited<ReturnType<typeof ops.retryListing>>;
+  try {
+    r = await ops.retryListing({ workspaceId: workspace.id, userId }, f.productId, f.listingId);
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${f.back}?error=${encodeURIComponent(e.message)}#listed-on`);
+    throw e;
+  }
+  revalidatePath(f.back);
+  if (r.blocked) redirect(`${f.back}?error=${encodeURIComponent(`Not sent. ${r.blocked}`)}#sell-on`);
+  redirect(
+    `${f.back}?notice=${encodeURIComponent(r.republished ? `Publishing to ${r.label}.` : `${r.label}: sending the current stock again. The row below updates by itself.`)}#listed-on`,
+  );
+}
+
+/** Start syncing one listing that was already on a marketplace before Mastore. */
+export async function startSyncing(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const f = listingForm(formData);
+  let r: Awaited<ReturnType<typeof ops.startSyncingListing>>;
+  try {
+    r = await ops.startSyncingListing({ workspaceId: workspace.id, userId }, f.productId, f.listingId);
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`${f.back}?error=${encodeURIComponent(e.message)}#listed-on`);
+    throw e;
+  }
+  revalidatePath(f.back);
+  redirect(
+    `${f.back}?notice=${encodeURIComponent(`Mastore now keeps ${r.label} in sync. It is being set to ${r.quantity} in stock.`)}#listed-on`,
+  );
+}
+
+/** Bring back a removed product. It is not relisted anywhere. */
+export async function restoreProduct(formData: FormData): Promise<void> {
+  const { workspace, userId } = await requireWorkspace();
+  const id = String(formData.get("productId") ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(id)) redirect("/app/catalogue?view=removed&error=Not+found");
+  let r: Awaited<ReturnType<typeof ops.restoreProduct>>;
+  try {
+    r = await ops.restoreProduct({ workspaceId: workspace.id, userId }, id);
+  } catch (e) {
+    if (e instanceof ops.OperationError) redirect(`/app/catalogue?view=removed&error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
+  revalidatePath("/app/catalogue");
+  redirect(
+    `/app/catalogue/${id}?notice=${encodeURIComponent(`${r.title} restored. It is not listed anywhere yet: set the stock, then publish it where you want to sell it.`)}`,
   );
 }

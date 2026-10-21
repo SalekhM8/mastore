@@ -34,6 +34,17 @@ export async function listMembers(workspaceId: string): Promise<MemberRow[]> {
     order by m.role = 'owner' desc, m.created_at`;
 }
 
+/**
+ * The owner's email, so a member can be told who to ask. Only ever called for the caller's own
+ * workspace (the workspace id comes from requireWorkspace), where members already see each other.
+ */
+export async function ownerEmail(workspaceId: string): Promise<string | null> {
+  const rows = await db()<{ email: string | null }[]>`
+    select u.email from public.workspace_members m join auth.users u on u.id = m.user_id
+    where m.workspace_id = ${workspaceId} and m.role = 'owner' order by m.created_at limit 1`;
+  return rows[0]?.email ?? null;
+}
+
 export async function listOpenInvites(workspaceId: string, now = new Date()): Promise<InviteRow[]> {
   return db()<InviteRow[]>`
     select id, email, created_at, expires_at from public.workspace_invites

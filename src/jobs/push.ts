@@ -1,5 +1,5 @@
 import { finalizeCreatedListing } from "@/db/catalogue";
-import { setAccountStatus, touchAccount } from "@/db/channel-accounts";
+import { touchAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import {
   addOwnFields,
@@ -12,7 +12,7 @@ import {
   skuLastEventSeq,
   toListingRef,
 } from "@/db/listings";
-import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
+import { getConnectorSwitch, logActivity, productTitleForSku, raiseIncident, resolveIncidents } from "@/db/ops";
 import { claimPushJob, deferPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
 import { syncStopped } from "@/db/sync-stop";
 import type { Channel, PushResult } from "@/domain/channels/types";
@@ -20,6 +20,7 @@ import { bufferFor, shownQuantity } from "@/domain/ledger/buffer";
 import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
 import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
+import { reportSignInLost } from "./alerts";
 import { EVENTS, inngest, PushRequestedData } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
@@ -91,19 +92,12 @@ export async function runPushJob(
     const transition = decideTransition(loaded.result, job.attempts, now());
     await finishPushJob(jobId, transition);
     if (transition.status === "dead" && transition.sideEffect === "account_auth_revoked") {
-      await raiseIncident({
-        workspaceId: job.workspace_id,
-        kind: "auth_revoked",
-        severity: 1,
-        channelAccountId: job.channel_account_id,
-        details: { job_id: jobId },
-      });
-      await logActivity({
+      await reportSignInLost({
         workspaceId: job.workspace_id,
         channelAccountId: job.channel_account_id,
-        level: "error",
-        message: `${CHANNEL_LABEL[channel]} has disconnected. Reconnect it to resume syncing.`,
-        context: { job_id: jobId },
+        channel,
+        detail: transition.error.message,
+        jobId,
       });
       return { outcome: "dead", sideEffect: "account_auth_revoked" };
     }
@@ -117,7 +111,14 @@ export async function runPushJob(
       error: { kind: "auth_revoked", message: "No credentials stored for this account.", attempt: job.attempts },
       sideEffect: "account_auth_revoked",
     });
-    await setAccountStatus(job.channel_account_id, "auth_revoked", "no credentials");
+    // No sign-in stored at all: the same as the marketplace refusing it, and the seller is told the same way.
+    await reportSignInLost({
+      workspaceId: job.workspace_id,
+      channelAccountId: job.channel_account_id,
+      channel,
+      detail: "no credentials",
+      jobId,
+    });
     return { outcome: "dead", sideEffect: "account_auth_revoked" };
   }
 
@@ -226,13 +227,31 @@ export async function runPushJob(
   const transition = decideTransition(result, job.attempts, now());
   await finishPushJob(jobId, transition);
   const label = CHANNEL_LABEL[channel];
-  const title = listing.title_snapshot ?? listing.external_listing_id;
+  const title = (await productTitleForSku(listing.sku_id)) ?? listing.title_snapshot ?? listing.external_listing_id;
 
   switch (transition.status) {
     case "succeeded": {
-      const quantity = job.desired.quantity ?? 0;
-      await recordPushApplied({ listingId: listing.id, ledgerSeq: Number(job.ledger_seq), quantity, kind: job.kind });
+      // Recorded as what the shop was sent (after its hold-back), which is what the listing check
+      // compares the live number with. A price or details update leaves the recorded quantity alone.
+      const sent =
+        job.kind === "delist"
+          ? 0
+          : job.kind === "price" || job.kind === "listing_update"
+            ? Number(listing.pushed_quantity ?? quantity)
+            : quantity;
+      await recordPushApplied({
+        listingId: listing.id,
+        ledgerSeq: Number(job.ledger_seq),
+        quantity: sent,
+        kind: job.kind,
+      });
       await touchAccount(job.channel_account_id, "outbound");
+      // A later update that landed means an earlier one that stopped no longer matters.
+      await resolveIncidents({ workspaceId: job.workspace_id, kind: "push_dead", channelListingId: listing.id });
+      // What the shop shows: the real count less its hold-back, which the seller set on purpose.
+      const heldBack = real - quantity;
+      const shown = `${quantity}${heldBack > 0 ? ` (${heldBack} held back)` : ""}`;
+      const lag = channel === "amazon" ? " Amazon can take up to 15 minutes to show it." : "";
       await logActivity({
         workspaceId: job.workspace_id,
         channelAccountId: job.channel_account_id,
@@ -241,13 +260,15 @@ export async function runPushJob(
           job.kind === "delist"
             ? (job.desired as { reason?: string }).reason === "removed"
               ? `${label}: ${title} ended because you removed it from Mastore.`
-              : `${label}: ${title} ended after stock reached 0.`
+              : (job.desired as { reason?: string }).reason === "ended_by_seller"
+                ? `${label}: ${title} ended. Stock in Mastore is unchanged; publish it again from the product page any time.`
+                : `${label}: ${title} ended after stock reached 0.`
             : job.kind === "listing_create"
-              ? `${label}: ${title} listed with quantity ${quantity}.`
+              ? `${label}: ${title} listed with quantity ${shown}.${lag}`
               : job.kind === "listing_update"
                 ? `${label}: ${title} details updated.`
-                : `${label}: ${title} set to ${quantity}.`,
-        context: { job_id: jobId, kind: job.kind, quantity, duration_ms: durationMs },
+                : `${label}: ${title} set to ${shown}.${lag}`,
+        context: { job_id: jobId, kind: job.kind, quantity: real, shown: quantity, duration_ms: durationMs },
       });
       jlog.info({ durationMs }, "push succeeded");
       return { outcome: "succeeded" };
@@ -258,58 +279,52 @@ export async function runPushJob(
     case "dead": {
       jlog.error({ durationMs, error: transition.error, sideEffect: transition.sideEffect }, "push dead");
       if (transition.sideEffect === "account_auth_revoked") {
-        await setAccountStatus(job.channel_account_id, "auth_revoked", transition.error.message);
-        await raiseIncident({
-          workspaceId: job.workspace_id,
-          kind: "auth_revoked",
-          severity: 1,
-          channelAccountId: job.channel_account_id,
-          details: { job_id: jobId },
-        });
-        await logActivity({
+        await reportSignInLost({
           workspaceId: job.workspace_id,
           channelAccountId: job.channel_account_id,
-          level: "error",
-          message: `${label} has disconnected. Reconnect it to resume syncing.`,
-          context: { job_id: jobId },
+          channel,
+          detail: transition.error.message,
+          jobId,
         });
       } else if (transition.sideEffect === "listing_error") {
         await setListingError(listing.id, transition.error);
-        await raiseIncident({
+        const incident = await raiseIncident({
           workspaceId: job.workspace_id,
           kind: "push_dead",
           severity: 2,
           skuId: listing.sku_id,
           channelAccountId: job.channel_account_id,
           channelListingId: listing.id,
-          details: { job_id: jobId, error: transition.error },
+          details: { job_id: jobId, error: transition.error, kind: job.kind },
         });
-        await logActivity({
-          workspaceId: job.workspace_id,
-          channelAccountId: job.channel_account_id,
-          skuId: listing.sku_id,
-          level: "error",
-          message: `${label} rejected the update for ${title}: ${transition.error.message}`,
-          context: { job_id: jobId },
-        });
+        if (incident.fresh)
+          await logActivity({
+            workspaceId: job.workspace_id,
+            channelAccountId: job.channel_account_id,
+            skuId: listing.sku_id,
+            level: "error",
+            message: `${label} turned down the update for ${title}: ${sentence(transition.error.message)} Fix it on the product, then press Retry on Updates.`,
+            context: { job_id: jobId },
+          });
       } else {
-        await raiseIncident({
+        const incident = await raiseIncident({
           workspaceId: job.workspace_id,
           kind: "push_dead",
           severity: 2,
           skuId: listing.sku_id,
           channelAccountId: job.channel_account_id,
           channelListingId: listing.id,
-          details: { job_id: jobId, error: transition.error },
+          details: { job_id: jobId, error: transition.error, kind: job.kind },
         });
-        await logActivity({
-          workspaceId: job.workspace_id,
-          channelAccountId: job.channel_account_id,
-          skuId: listing.sku_id,
-          level: "error",
-          message: `${label} update for ${title} failed after ${transition.error.attempt} attempts. Retry from the sync page.`,
-          context: { job_id: jobId },
-        });
+        if (incident.fresh)
+          await logActivity({
+            workspaceId: job.workspace_id,
+            channelAccountId: job.channel_account_id,
+            skuId: listing.sku_id,
+            level: "error",
+            message: `${label} did not answer after ${transition.error.attempt} tries, so the update for ${title} has stopped. Press Retry on Updates when ${label} is working again.`,
+            context: { job_id: jobId },
+          });
       }
       // A publish that can never finish must not leave the listing on "Publishing…": mark it failed with the
       // reason, so the seller sees why and can publish again once it is fixed.
@@ -319,6 +334,12 @@ export async function runPushJob(
       return { outcome: "dead", sideEffect: transition.sideEffect };
     }
   }
+}
+
+/** The marketplace's own words, ending in a full stop so the next sentence reads on. */
+function sentence(m: string): string {
+  const t = m.trim();
+  return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
 /** Emit push.requested for a set of job ids (after apply_ledger_event or a reconcile enqueue). */

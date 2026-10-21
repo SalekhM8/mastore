@@ -9,6 +9,7 @@ import {
   monthStartUk,
   planFor,
   planForOrders,
+  seatCuts,
   usage,
 } from "@/domain/plans";
 
@@ -60,10 +61,42 @@ describe("plans", () => {
   it("says what a downgrade takes away, and nothing for an upgrade", () => {
     expect(downgradeLosses("starter", "pro", 1)).toEqual([]);
     expect(downgradeLosses("growth", "starter", 1)).toEqual([
-      "The sales dashboard",
+      "The Sales page (revenue, orders, best sellers)",
       "Claude and ChatGPT: connected assistants are signed out",
     ]);
     expect(downgradeLosses("pro", "growth", 4)).toEqual(["Team logins: 3 members lose access"]);
+  });
+
+  it("names who is removed and which invites go, and says when the month is already over the new limit", () => {
+    expect(
+      downgradeLosses("pro", "growth", 3, { removed: ["c@x.uk", "b@x.uk"], invitesCancelled: ["d@x.uk"] }),
+    ).toEqual(["Team logins: c@x.uk, b@x.uk lose access", "Open invite to d@x.uk cancelled"]);
+    expect(downgradeLosses("pro", "growth", 2, { removed: ["b@x.uk"] })).toEqual(["Team logins: b@x.uk loses access"]);
+    expect(downgradeLosses("growth", "starter", 1, { ordersThisMonth: 151 })).toContain(
+      "Orders: 151 this month already, over Starter's 150. Sync carries on, and you will be asked to move up",
+    );
+    expect(downgradeLosses("growth", "starter", 1, { ordersThisMonth: 150 }).some((l) => l.startsWith("Orders"))).toBe(
+      false,
+    );
+  });
+
+  it("cuts members newest first, then invites beyond what is left, never the owner", () => {
+    // Pro to Growth: 1 seat, held by the owner.
+    expect(seatCuts({ seats: 1, owners: 1, members: ["new", "old"], invites: ["i2", "i1"] })).toEqual({
+      removed: ["new", "old"],
+      invitesCancelled: ["i2", "i1"],
+    });
+    // 5 seats, owner + 2 members: 2 invites fit, the newest of 3 goes.
+    expect(seatCuts({ seats: 5, owners: 1, members: ["b", "a"], invites: ["i3", "i2", "i1"] })).toEqual({
+      removed: [],
+      invitesCancelled: ["i3"],
+    });
+    expect(seatCuts({ seats: 5, owners: 1, members: [], invites: [] })).toEqual({ removed: [], invitesCancelled: [] });
+    // 2 seats (owner + 1): the newest of 3 members stay out, the oldest keeps their login.
+    expect(seatCuts({ seats: 2, owners: 1, members: ["c", "b", "a"], invites: ["i1"] })).toEqual({
+      removed: ["c", "b"],
+      invitesCancelled: ["i1"],
+    });
   });
 
   it("starts the month at midnight UK time in winter and in summer", () => {

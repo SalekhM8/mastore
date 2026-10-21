@@ -3,13 +3,12 @@
 import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { applySubscription, getWorkspaceBilling, setStripeCustomer } from "@/db/billing";
-import { db } from "@/db/client";
 import { logActivity } from "@/db/ops";
-import { fromStripeStatus } from "@/domain/billing";
-import { PLAN_ORDER, PLANS } from "@/domain/plans";
+import { changeTerms, fromStripeStatus } from "@/domain/billing";
+import { PLANS } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
-import { enforcePlan } from "@/lib/operations/plan";
+import { enforceCurrentPlan } from "@/lib/operations/plan";
 import { billingConfigured, priceIdFor, stripe } from "@/lib/stripe";
 import { requireOwner } from "@/lib/workspace";
 
@@ -104,9 +103,13 @@ export async function changePlan(formData: FormData): Promise<void> {
   if (!priceId) fail("Billing is not configured.");
   if (choice.plan === billing.plan && choice.interval === billing.interval) redirect("/app/billing");
   const log = withContext({ workspaceId: workspace.id, channel: "stripe" });
-  const upgrade =
-    PLAN_ORDER.indexOf(choice.plan) > PLAN_ORDER.indexOf(billing.plan) ||
-    (choice.plan === billing.plan && choice.interval === "year");
+  // Same rule as the change page's wording (domain/billing.ts changeTerms), so the page says what happens.
+  const upgrade = changeTerms({
+    from: { plan: billing.plan, interval: billing.interval },
+    to: choice,
+    trialing: billing.status === "trialing",
+    trialEndsAt: billing.trialEndsAt,
+  }).chargeNow;
   try {
     const sub = await client.subscriptions.retrieve(billing.subscriptionId);
     const item = sub.items.data[0];
@@ -124,7 +127,8 @@ export async function changePlan(formData: FormData): Promise<void> {
       now: new Date(),
       plan: choice,
     });
-    await enforcePlan(workspace.id, choice.plan);
+    // During a trial this keeps Growth's features until the trial ends, whatever was chosen.
+    await enforceCurrentPlan(workspace.id);
     await logActivity({
       workspaceId: workspace.id,
       message: `Plan changed to ${PLANS[choice.plan].name}, billed ${choice.interval === "year" ? "yearly" : "monthly"}.`,
@@ -137,7 +141,7 @@ export async function changePlan(formData: FormData): Promise<void> {
   redirect(`/app/billing?changed=${choice.plan}`);
 }
 
-/** Stripe's hosted portal: update card, see invoices, cancel. */
+/** Stripe's hosted portal: update card, see invoices, cancel. Open to any workspace with a Stripe customer. */
 export async function openPortal(): Promise<void> {
   const { workspace } = await requireOwner({ gate: false });
   const client = stripe();
@@ -157,16 +161,4 @@ export async function openPortal(): Promise<void> {
   }
   if (!url) fail("Stripe did not return the portal.");
   redirect(url);
-}
-
-/** Weekly sales email on or off. */
-export async function setWeeklyEmail(formData: FormData): Promise<void> {
-  const { workspace } = await requireOwner({ gate: false });
-  const on = formData.get("on") === "1";
-  await db()`
-    update public.workspaces set settings = settings || jsonb_build_object('weekly_email', ${on}::boolean)
-    where id = ${workspace.id}`;
-  redirect(
-    `/app/billing?notice=${encodeURIComponent(on ? "Weekly sales email turned on." : "Weekly sales email turned off.")}#emails`,
-  );
 }

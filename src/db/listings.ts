@@ -178,6 +178,25 @@ export async function manageImportedListings(workspaceId: string, channelAccount
   return rows.length;
 }
 
+/**
+ * The seller's opt-in for one imported listing, the per-listing form of manageImportedListings: it
+ * comes under management with its desired quantity from the ledger. False when it is not a live,
+ * unmanaged listing of this workspace.
+ */
+export async function manageImportedListing(workspaceId: string, listingId: string): Promise<boolean> {
+  const rows = await db()<{ id: string }[]>`
+    update public.channel_listings cl
+    set managed = true,
+        desired_quantity = coalesce((select ss.on_hand from public.sku_stock ss where ss.sku_id = cl.sku_id), cl.desired_quantity)
+    where cl.id = ${listingId}
+      and cl.workspace_id = ${workspaceId}
+      and not cl.managed
+      and cl.sku_id is not null
+      and cl.status = 'active'
+    returning cl.id`;
+  return rows.length > 0;
+}
+
 /** Listings a product change must reach: managed and live, with the account channel. */
 export async function liveListingsForSku(skuId: string): Promise<(ChannelListingRow & { channel: string })[]> {
   return db()<(ChannelListingRow & { channel: string })[]>`

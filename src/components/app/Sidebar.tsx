@@ -12,6 +12,7 @@ import {
   IconChat,
   IconChevron,
   IconExit,
+  IconGear,
   IconHome,
   IconLink,
   IconMenu,
@@ -31,11 +32,12 @@ const NAV = [
   { href: "/app/catalogue", label: "Products", icon: IconBox },
   { href: "/app/sales", label: "Sales", icon: IconChart },
   { href: "/app/channels", label: "Marketplaces", icon: IconLink },
-  { href: "/app/sync", label: "Sync activity", icon: IconSync },
+  { href: "/app/sync", label: "Updates", icon: IconSync },
   { href: "/app/returns", label: "Returns", icon: IconReturn },
   { href: "/app/assistants", label: "AI assistants", icon: IconChat },
   { href: "/app/team", label: "Team", icon: IconUsers },
   { href: "/app/billing", label: "Billing", icon: IconCard },
+  { href: "/app/account", label: "Account", icon: IconGear },
 ] as const;
 
 const KEY = "mastore.sidebar.collapsed";

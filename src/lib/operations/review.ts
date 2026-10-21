@@ -4,10 +4,11 @@ import { manageImportedListings } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import { type MatchReason, STRONG, suggestMatches } from "@/domain/catalogue/matching";
+import type { ItemType } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { requestPushesOrRun } from "@/jobs/push";
-import { type Actor, OperationError } from "./catalogue";
+import { type Actor, OperationError, switchToStockedIfMore } from "./catalogue";
 
 /**
  * The check after an import: listings that were already on a marketplace wait here until the seller
@@ -212,14 +213,24 @@ async function mergeInto(workspaceId: string, keepId: string, otherIds: readonly
   });
 }
 
-/** Set a product's stock to the confirmed number and make every live listing show it. */
-async function confirmStock(actor: Actor, productId: string, stock: number): Promise<string[]> {
+/**
+ * Set a product's stock to the confirmed number and make every live listing show it. A one-off item
+ * confirmed at more than 1 becomes stocked first (madeStocked).
+ */
+async function confirmStock(
+  actor: Actor,
+  productId: string,
+  stock: number,
+): Promise<{ jobs: string[]; madeStocked: boolean }> {
   const sql = db();
+  const [t] = await sql<{ item_type: ItemType }[]>`
+    select item_type from public.products where id = ${productId} and workspace_id = ${actor.workspaceId}`;
+  const madeStocked = t ? await switchToStockedIfMore(actor, productId, t.item_type, stock) : false;
   const [p] = await sql<{ sku_id: string; on_hand: number | null; last_event_seq: string | null }[]>`
     select s.id as sku_id, st.on_hand, st.last_event_seq from public.skus s
     left join public.sku_stock st on st.sku_id = s.id
     where s.product_id = ${productId} and s.deleted_at is null limit 1`;
-  if (!p) return [];
+  if (!p) return { jobs: [], madeStocked };
   const delta = stock - (p.on_hand ?? 0);
   if (delta !== 0) {
     const r = await applyLedgerEvent({
@@ -236,7 +247,7 @@ async function confirmStock(actor: Actor, productId: string, stock: number): Pro
       actor: `user:${actor.userId}`,
       metadata: { reason: "confirmed after import", set_to: stock },
     });
-    return [...r.job_ids];
+    return { jobs: [...r.job_ids], madeStocked };
   }
   // Stock already right in Mastore: bring any marketplace that shows a different number into line.
   const off = await sql<{ id: string; channel_account_id: string }[]>`
@@ -255,13 +266,13 @@ async function confirmStock(actor: Actor, productId: string, stock: number): Pro
       }),
     );
   }
-  return jobs;
+  return { jobs, madeStocked };
 }
 
 export async function applyReview(
   actor: Actor,
   decisions: readonly ReviewDecision[],
-): Promise<{ merged: number; keptApart: number; syncing: number }> {
+): Promise<{ merged: number; keptApart: number; syncing: number; madeStocked: number }> {
   const all = toProducts(await rows(actor.workspaceId));
   let merged = 0;
   let keptApart = 0;
@@ -311,12 +322,17 @@ export async function applyReview(
   for (const a of accountIds) syncing += await manageImportedListings(actor.workspaceId, a.id);
 
   const jobs: string[] = [];
-  for (const c of confirm) jobs.push(...(await confirmStock(actor, c.productId, c.stock)));
+  let madeStocked = 0;
+  for (const c of confirm) {
+    const r = await confirmStock(actor, c.productId, c.stock);
+    jobs.push(...r.jobs);
+    if (r.madeStocked) madeStocked++;
+  }
   await logActivity({
     workspaceId: actor.workspaceId,
     actorUserId: actor.userId,
     message: `Imported listings checked: ${merged} merged into one product each, ${keptApart} kept as separate items. Mastore now keeps ${syncing} more listing${syncing === 1 ? "" : "s"} in sync.`,
   });
   await requestPushesOrRun(jobs);
-  return { merged, keptApart, syncing };
+  return { merged, keptApart, syncing, madeStocked };
 }

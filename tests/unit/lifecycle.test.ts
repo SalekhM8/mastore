@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanSource } from "@/domain/attribution";
 import { dueEmails, type LifecycleFacts, monthKey } from "@/domain/lifecycle";
-import { renderLifecycle } from "@/emails/lifecycle";
+import { renderClosure, renderLifecycle, renderMemberRemoved } from "@/emails/lifecycle";
 import { readFeedback, signFeedback } from "@/lib/feedback-token";
 
 const H = 3_600_000;
@@ -58,6 +58,26 @@ describe("which emails are due", () => {
     expect(dueEmails({ ...base, sent: new Set(["trial_day1_call"]) }, at(2 * H))).toEqual([]);
   });
 
+  it("emails once when a payment fails and once 2 days before the grace ends, keyed on the unpaid spell", () => {
+    const since = new Date("2026-11-03T10:00:00Z");
+    const pd = {
+      ...base,
+      status: "past_due" as const,
+      subscribed: true,
+      plan: "starter" as const,
+      pastDueSince: since,
+    };
+    const later = (ms: number) => new Date(since.getTime() + ms);
+    expect(dueEmails(pd, later(H))).toContain("payment_failed_2026-11-03");
+    const sent = new Set(["payment_failed_2026-11-03"]);
+    expect(dueEmails({ ...pd, sent }, later(3 * D))).not.toContain("payment_reminder_2026-11-03");
+    expect(dueEmails({ ...pd, sent }, later(5 * D + H))).toContain("payment_reminder_2026-11-03");
+    // Never both at once: a missed first email goes alone.
+    expect(dueEmails(pd, later(5 * D + H))).toEqual(["payment_failed_2026-11-03"]);
+    expect(dueEmails({ ...pd, sent }, later(7 * D + H))).toEqual([]);
+    expect(dueEmails({ ...pd, status: "active" }, later(H))).toEqual([]);
+  });
+
   it("names the month in UK time", () => {
     expect(monthKey(new Date("2026-09-30T23:30:00Z"))).toBe("2026-10");
     expect(monthKey(new Date("2026-12-31T23:30:00Z"))).toBe("2026-12");
@@ -104,6 +124,30 @@ describe("email content", () => {
     expect(over.html).toContain("Bob&#39;s &lt;Books&gt;");
     expect(over.subject).toBe("You've gone over Starter's orders this month");
     expect(over.text).toContain("move to Growth");
+  });
+  it("says plainly what the trial-ended answer does", () => {
+    expect(renderLifecycle("trial_ended", ctx).text).toContain("Your answer decides what I build next.");
+    expect(renderLifecycle("trial_ended", ctx).text).not.toContain("genuinely");
+  });
+  it("gives the failure date and the deadline in the payment emails", () => {
+    const c = { ...ctx, pastDueSince: new Date("2026-11-03T10:00:00Z") };
+    const first = renderLifecycle("payment_failed_2026-11-03", c);
+    expect(first.subject).toBe("A payment for Mastore failed");
+    expect(first.text).toContain("on Tuesday 3 November");
+    expect(first.text).toContain("by Tuesday 10 November");
+    expect(renderLifecycle("payment_reminder_2026-11-03", c).subject).toBe("2 days left to update your card");
+  });
+  it("tells a removed member why, and the owner when the workspace will close", () => {
+    expect(renderMemberRemoved({ workspaceName: "Bob's", planName: "Growth" }).text).toContain(
+      "moved to the Growth plan",
+    );
+    const req = renderClosure("requested", {
+      appUrl: "https://mastorehq.com",
+      workspaceName: "Bob's",
+      closesOn: new Date("2026-11-20T12:00:00Z"),
+    });
+    expect(req.subject).toBe("Bob's will close on Friday 20 November");
+    expect(req.text).toContain("https://mastorehq.com/app/account");
   });
   it("asks for a reply when there is no booking page", () => {
     expect(renderLifecycle("trial_day1_call", ctx).text).toContain("reply to this email");

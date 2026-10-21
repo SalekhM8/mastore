@@ -1,5 +1,4 @@
 import type { ChannelAccountRow } from "@/db/channel-accounts";
-import { setAccountStatus } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import {
@@ -12,13 +11,14 @@ import {
   recordSaleOnOwnShop,
   toListingRef,
 } from "@/db/listings";
-import { logActivity, raiseIncident } from "@/db/ops";
+import { logActivity, productTitleForSku, raiseIncident } from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
 import { planInbound } from "@/domain/ledger/inbound";
 import { withContext } from "@/lib/log";
+import { alertOwner, reportSignInLost } from "./alerts";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { followListingDetails } from "./follow-details";
@@ -69,6 +69,15 @@ async function skuForOrderLine(workspaceId: string, saleKey: string): Promise<st
   return rows[0]?.sku_id ?? null;
 }
 
+/** "updating 2 other marketplaces", for activity lines. */
+export function otherMarketplaces(n: number): string {
+  return n === 0 ? "no other marketplaces to update" : `updating ${n} other marketplace${n === 1 ? "" : "s"}`;
+}
+
+function capitalise(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export async function processInbound(
   account: ChannelAccountRow,
   events: readonly NormalisedInbound[],
@@ -105,12 +114,18 @@ export async function processInbound(
         }
         const saleKey = `${channel}:${account.external_account_id}:orderline:${plan.externalOrderId}/${plan.externalLineId}:sale`;
         const skuId = await skuForOrderLine(account.workspace_id, saleKey);
+        const item = await productTitleForSku(skuId);
+        // On Amazon (seller-fulfilled) a buyer's request cancels nothing: the seller has to cancel the order.
+        const howToCancel =
+          channel === "amazon"
+            ? "Cancel it in Amazon Seller Central (Orders > Manage orders > Cancel order)"
+            : `Cancel it on ${label}`;
         await logActivity({
           workspaceId: account.workspace_id,
           channelAccountId: account.id,
           ...(skuId ? { skuId } : {}),
           level: "warn",
-          message: `${label}: the buyer asked to cancel order ${plan.externalOrderId}${plan.reason ? ` (${plan.reason})` : ""}. Don't post it. ${label} confirms the cancellation shortly, and Mastore then puts the stock back.`,
+          message: `${label}: the buyer asked to cancel order ${plan.externalOrderId}${item ? ` for ${item}` : ""}${plan.reason ? ` (${plan.reason})` : ""}. Don't post it. ${howToCancel}, and Mastore puts the stock back when ${label} confirms the cancellation.`,
           context: {
             cancel_requested_order: plan.externalOrderId,
             cancel_requested_line: plan.externalLineId,
@@ -120,18 +135,11 @@ export async function processInbound(
         continue;
       }
       case "auth_revoked":
-        await setAccountStatus(account.id, "auth_revoked", "channel reported revocation");
-        await raiseIncident({
-          workspaceId: account.workspace_id,
-          kind: "auth_revoked",
-          severity: 1,
-          channelAccountId: account.id,
-        });
-        await logActivity({
+        await reportSignInLost({
           workspaceId: account.workspace_id,
           channelAccountId: account.id,
-          level: "error",
-          message: `${label} revoked access. Reconnect it to resume syncing.`,
+          channel,
+          detail: "channel reported revocation",
         });
         continue;
       case "listing_changed": {
@@ -173,7 +181,7 @@ export async function processInbound(
             workspaceId: account.workspace_id,
             channelAccountId: account.id,
             skuId: listing.sku_id,
-            message: `${label}: listing ${listing.title_snapshot ?? plan.externalListingId} was ended on ${label}.`,
+            message: `${label}: ${(await productTitleForSku(listing.sku_id)) ?? listing.title_snapshot ?? `listing ${plan.externalListingId}`} was ended on ${label}. Mastore no longer updates it there and your stock is unchanged. To sell it on ${label} again, publish it from the product page.`,
           });
         }
         if (quantity !== undefined) {
@@ -202,7 +210,7 @@ export async function processInbound(
                   workspaceId: account.workspace_id,
                   channelAccountId: account.id,
                   skuId: listing.sku_id,
-                  message: `${label}: quantity changed on ${label} to ${quantity}. Stock now ${result.on_hand}, ${result.job_ids.length} other channel${result.job_ids.length === 1 ? "" : "s"} updated.`,
+                  message: `${label}: ${(await productTitleForSku(listing.sku_id)) ?? listing.title_snapshot ?? "a listing"} changed to ${quantity} on ${label}. Mastore followed it: stock now ${result.on_hand}, ${otherMarketplaces(result.job_ids.length)}.`,
                   context: { event_seq: result.event_seq, source },
                 });
               }
@@ -227,25 +235,33 @@ export async function processInbound(
         if (!skuId) {
           summary.unmatched++;
           if (plan.kind === "sale") {
-            await raiseIncident({
+            // Only what Mastore already holds: the listing may be known (imported) but not yet linked.
+            const known = plan.externalListingId
+              ? await findListingByExternalId(account.id, plan.externalListingId)
+              : null;
+            const name = known?.title_snapshot ?? null;
+            const incident = await raiseIncident({
               workspaceId: account.workspace_id,
               kind: "unmatched_sale",
               severity: 2,
               channelAccountId: account.id,
+              key: plan.externalListingId ?? plan.externalOrderId,
               details: {
                 external_order_id: plan.externalOrderId,
                 external_line_id: plan.externalLineId,
                 external_listing_id: plan.externalListingId,
+                listing_title: name,
                 source,
               },
             });
-            await logActivity({
-              workspaceId: account.workspace_id,
-              channelAccountId: account.id,
-              level: "warn",
-              message: `${label}: a sale came in for listing ${plan.externalListingId ?? "unknown"} that is not linked to a SKU. Stock elsewhere was not changed.`,
-              context: { external_order_id: plan.externalOrderId },
-            });
+            if (incident.fresh)
+              await logActivity({
+                workspaceId: account.workspace_id,
+                channelAccountId: account.id,
+                level: "warn",
+                message: `${label}: order ${plan.externalOrderId} sold ${name ? `"${name}"` : `listing ${plan.externalListingId ?? "(no listing number)"}`}, which is not linked to a product in Mastore, so stock on your other marketplaces was not changed. If you sell it elsewhere, lower its stock there by hand, then link the listing to its product (import it from Marketplaces and check it).`,
+                context: { external_order_id: plan.externalOrderId },
+              });
           }
           continue;
         }
@@ -268,7 +284,7 @@ export async function processInbound(
               channelAccountId: account.id,
               skuId,
               level: "warn",
-              message: `${label}: ${plan.quantityDelta} item${plan.quantityDelta === 1 ? "" : "s"} returned on order ${plan.externalOrderId}. Check it and choose whether to put it back on sale (Returns).`,
+              message: `${label}: ${plan.quantityDelta} × ${(await productTitleForSku(skuId)) ?? "item"} returned on order ${plan.externalOrderId}. Check it, then choose on Returns whether to put it back on sale.`,
             });
           } else summary.duplicates++;
           continue;
@@ -331,13 +347,17 @@ export async function processInbound(
           }
           jobIds.push(...ownJobs);
         }
-        const queued = result.job_ids.length + ownJobs.length;
         const verb = plan.kind === "sale" ? "sold" : plan.kind === "cancellation" ? "cancelled" : "returned";
+        const item = (await productTitleForSku(skuId)) ?? "item";
         await logActivity({
           workspaceId: account.workspace_id,
           channelAccountId: account.id,
           skuId,
-          message: `${label}: ${Math.abs(quantityDelta)} ${verb}, stock now ${result.on_hand}. ${queued} channel update${queued === 1 ? "" : "s"} queued.`,
+          message: `${label}: ${Math.abs(quantityDelta)} × ${item} ${verb} (order ${plan.externalOrderId}), stock now ${result.on_hand}. ${
+            ownJobs.length && result.job_ids.length === 0
+              ? `Updating ${label}`
+              : `${capitalise(otherMarketplaces(result.job_ids.length))}${ownJobs.length ? ` and ${label}` : ""}`
+          }.`,
           context: { event_seq: result.event_seq, external_order_id: plan.externalOrderId, source },
         });
         if (result.incident_id) {
@@ -347,8 +367,16 @@ export async function processInbound(
             channelAccountId: account.id,
             skuId,
             level: "error",
-            message: `Oversell: ${label} sold an item that was already out of stock. Check the order and refund if needed.`,
+            message: `Sold when out of stock: ${label} sold ${item} on order ${plan.externalOrderId} after it had sold out. Mastore has set it to 0 everywhere. If you cannot send it, message the buyer, then cancel and refund order ${plan.externalOrderId} on ${label}.`,
             context: { incident_id: result.incident_id, external_order_id: plan.externalOrderId },
+          });
+          await alertOwner({
+            kind: "oversell",
+            workspaceId: account.workspace_id,
+            incidentId: result.incident_id,
+            channel,
+            productTitle: item === "item" ? null : item,
+            orderId: plan.externalOrderId,
           });
         }
       }

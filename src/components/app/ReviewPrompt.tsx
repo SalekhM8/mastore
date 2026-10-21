@@ -18,7 +18,7 @@ export async function ReviewPrompt({ workspaceId }: { workspaceId: string }) {
         before Mastore keeps {n === 1 ? "it" : "them"} in sync.
       </span>
       <span className="inline-flex items-center gap-1 font-semibold text-orange-600">
-        Check now <IconArrowRight size={16} />
+        Check imported listings <IconArrowRight size={16} />
       </span>
     </Link>
   );

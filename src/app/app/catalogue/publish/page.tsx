@@ -24,12 +24,26 @@ function cell(p: ChannelPlan): { text: string; tone: string; publishable: boolea
   if (l?.status === "active" && !l.externalId.startsWith("pending:"))
     return { text: "Live", tone: "text-ok-ink", publishable: false };
   if (l?.status === "pending") return { text: "Publishing…", tone: "text-ink", publishable: false };
+  if (l?.status === "active" && !l.managed)
+    return { text: "Listed, not synced by Mastore", tone: "text-ink-2", publishable: false };
   if (p.unavailable) return { text: "Coming next", tone: "text-ink-2", publishable: false };
-  if (p.ready) return { text: "Ready", tone: "text-ok-ink", publishable: true };
-  const why = [...p.problems, ...p.missing.map((m) => m.label ?? m.name)];
+  // A failed listing the marketplace already has is retried on the product page, never published twice.
+  if (l?.status === "error" && !l.externalId.startsWith("pending:"))
+    return {
+      text: `Failed: ${l.error ?? "the last update was refused"}`,
+      tone: "font-medium text-bad-ink",
+      publishable: false,
+    };
+  if (p.blocker) return { text: p.blocker.message, tone: "font-medium text-warn-ink", publishable: false };
+  const failed = l?.status === "error" ? `Failed: ${l.error ?? "the marketplace refused it"}. ` : "";
+  if (p.ready)
+    return failed
+      ? { text: `${failed}Ready to try again`, tone: "font-medium text-bad-ink", publishable: true }
+      : { text: "Ready", tone: "text-ok-ink", publishable: true };
+  const why = [...p.problems.map((x) => x.replace(/\.$/, "")), ...p.missing.map((m) => m.label ?? m.name)];
   return {
-    text: `Needs: ${why.slice(0, 2).join(", ")}${why.length > 2 ? "…" : ""}`,
-    tone: "font-medium text-warn-ink",
+    text: `${failed}Needs: ${why.slice(0, 2).join(", ") || "a detail on the product page"}${why.length > 2 ? "…" : ""}`,
+    tone: failed ? "font-medium text-bad-ink" : "font-medium text-warn-ink",
     publishable: false,
   };
 }

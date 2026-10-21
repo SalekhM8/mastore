@@ -16,18 +16,22 @@ export async function CancelRequests({ workspaceId }: { workspaceId: string }) {
         <div>
           <p className="font-semibold text-ink">
             Don't post {pending.length === 1 ? "this order" : `these ${pending.length} orders`}: the buyer asked to
-            cancel
+            cancel, and you need to cancel {pending.length === 1 ? "it" : "them"}
           </p>
           <ul className="mt-1 t-small text-ink-2">
             {pending.map((p) => (
               <li key={`${p.channel}-${p.orderId}`}>
                 {channelName(p.channel)} order {p.orderId}
                 {p.title ? ` · ${p.title}` : ""}
+                {p.channel === "amazon"
+                  ? ". Cancel it in Amazon Seller Central (Orders > Manage orders > Cancel order)."
+                  : `. Cancel it on ${channelName(p.channel)}.`}
               </li>
             ))}
           </ul>
           <p className="mt-1 t-small text-ink-3">
-            The marketplace confirms the cancellation shortly; Mastore then puts the stock back and this goes away.
+            The marketplace does not cancel it for you. Once it confirms the cancellation, Mastore puts the stock back
+            and this goes away.
           </p>
         </div>
       </div>

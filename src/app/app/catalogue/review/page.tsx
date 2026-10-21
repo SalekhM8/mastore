@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Button, Card, ChannelChip, Empty, Notice, PageHeader } from "@/components/ui";
+import { Button, ButtonLink, Card, ChannelChip, channelName, Empty, Notice, PageHeader } from "@/components/ui";
 import { IconCheck } from "@/components/ui/icons";
 import { loadReview, type ReviewGroup, type ReviewProduct } from "@/lib/operations/review";
+import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { confirmReview } from "./actions";
 
@@ -62,13 +63,36 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
   const review = await loadReview(workspace.id);
 
   if (review.waiting === 0) {
+    // Say what is actually true: no shops connected, or nothing waiting (and whether sync is on).
+    const supabase = await supabaseServer();
+    const { data: accounts } = await supabase
+      .from("channel_accounts")
+      .select("id, channel, sync_enabled")
+      .eq("workspace_id", workspace.id)
+      .is("deleted_at", null);
+    const off = (accounts ?? []).filter((a) => !a.sync_enabled);
     return (
       <div className="mx-auto max-w-3xl">
         <PageHeader eyebrow="Products" title="Imported listings" />
-        <Empty title="Nothing to check" icon={<IconCheck size={40} />}>
-          Every listing is in sync. When you connect another marketplace, anything already listed there shows up here
-          first.
-        </Empty>
+        {(accounts ?? []).length === 0 ? (
+          <Empty
+            title="No marketplaces connected yet"
+            action={
+              <ButtonLink href="/app/channels" size="sm">
+                Go to Marketplaces
+              </ButtonLink>
+            }
+          >
+            Connect a marketplace and anything already listed there shows up here to check first.
+          </Empty>
+        ) : (
+          <Empty title="Nothing to check" icon={<IconCheck size={40} />}>
+            Every imported listing is linked to a product.
+            {off.length
+              ? ` Sync is off for ${off.map((a) => channelName(a.channel)).join(" and ")}, so stock there is not updated. Turn it on under Marketplaces.`
+              : " When you connect another marketplace, anything already listed there shows up here first."}
+          </Empty>
+        )}
       </div>
     );
   }
@@ -99,6 +123,7 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
           return (
             <Card key={g.products.map((p) => p.productId).join("-")} className="group">
               <input type="hidden" name={`members:${i}`} value={g.products.map((p) => p.productId).join(",")} />
+              <input type="hidden" name={`title:${i}`} value={only?.title ?? ""} />
               <p className="t-small font-semibold uppercase tracking-wide text-orange-600">{WHY[g.reason](g.strong)}</p>
               {sku ? (
                 <p className="mt-1 t-small text-ink-2">

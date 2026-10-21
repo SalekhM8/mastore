@@ -37,8 +37,9 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
           )}
         />
         <p className="mt-4 t-small text-ink-2">
-          {PLANS.starter.name} suits most sellers starting out. Not sure? Start the trial: Mastore shows your orders
-          each month on the Billing page, so you can pick the plan that fits.
+          Order limits count orders on your connected marketplaces in a calendar month. Every plan has the home
+          dashboard. {PLANS.starter.name} suits most sellers starting out. Not sure? Start the trial: Mastore shows your
+          orders each month on the Billing page, so you can pick the plan that fits.
         </p>
 
         <h2 className="t-h3 mt-20 text-ink">Questions people ask</h2>

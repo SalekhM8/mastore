@@ -4,6 +4,7 @@ import { TrackEvent } from "@/components/tracking/Pixels";
 import {
   Badge,
   Button,
+  ButtonLink,
   ChannelChip,
   channelName,
   Empty,
@@ -16,10 +17,11 @@ import {
 } from "@/components/ui";
 import { IconArrowRight, IconLink } from "@/components/ui/icons";
 import type { ReadinessItem } from "@/connectors/contract";
-import type { HealthState } from "@/jobs/health";
+import { type HealthState, nextHealthCheckAt } from "@/jobs/health";
 
 import { canConnect } from "@/lib/launch";
 import { supabaseServer } from "@/lib/supabase/server";
+import { ukDateTime, ukTime } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspace";
 import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
@@ -50,16 +52,11 @@ interface ImportStatus {
   finished_at?: string;
 }
 
-/** "12 Oct, 15:35": short enough to sit on one line in the table. */
-function when(iso: string | null | undefined): string {
-  if (!iso) return "never";
-  return new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Europe/London",
-  });
+const when = (iso: string | null | undefined) => ukDateTime(iso);
+
+/** Where Reconnect starts for a marketplace: the same place as connecting it. */
+function reconnectHref(channel: string): string {
+  return CONNECT.find((c) => c.channel === channel)?.href ?? `/connect/${channel}/start`;
 }
 
 function plural(n: number, one: string): string {
@@ -97,7 +94,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
   return (
     <div>
       <PageHeader
-        eyebrow="Connections"
+        eyebrow="Marketplaces"
         title="Marketplaces"
         description="Listings you publish from Mastore stay in sync from the start. Listings that were already on a marketplace start syncing after a quick check. Switch a shop's sync off to pause it."
       />
@@ -163,6 +160,17 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                   </Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
+                    {a.status === "auth_revoked" ? (
+                      role === "owner" ? (
+                        <div className="mt-2">
+                          <ButtonLink href={reconnectHref(a.channel)} size="sm" prefetch={false}>
+                            Reconnect
+                          </ButtonLink>
+                        </div>
+                      ) : (
+                        <div className="mt-2 max-w-64 t-small text-ink-2">Ask the owner to reconnect it.</div>
+                      )
+                    ) : null}
                     {health && !health.ok ? (
                       <ul className="mt-2 max-w-64 t-small text-warn-ink">
                         {health.failed.map((f) => (
@@ -194,20 +202,19 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                             </li>
                           ))}
                         </ul>
-                        <div className="mt-1.5 t-small text-ink-3">Done it? Press Check now.</div>
+                        <div className="mt-1.5 t-small text-ink-3">Done it? Press Check this shop now.</div>
                       </div>
                     ) : null}
                     {health ? (
-                      <div className="mt-1 t-small tnum whitespace-nowrap text-ink-3">
-                        {health.ok ? "All checks passed" : "Retrying"} · {when(health.checked_at)}
+                      <div className="mt-1 max-w-64 t-small tnum text-ink-3">
+                        {health.ok
+                          ? `All checks passed · ${when(health.checked_at)}`
+                          : `Last checked ${when(health.checked_at)}. Checked every 3 hours; next check about ${ukTime(nextHealthCheckAt())}, or press Check this shop now.`}
                       </div>
                     ) : null}
                   </Td>
                   <Td>
                     <div className="text-ink-2">{describeImport(imp)}</div>
-                    {imp?.finished_at ? (
-                      <div className="t-small tnum whitespace-nowrap text-ink-2">{when(imp.finished_at)}</div>
-                    ) : null}
                     <form action={importListingsAction} className="mt-2">
                       <input type="hidden" name="accountId" value={a.id} />
                       <Button type="submit" tone="tertiary" size="sm">
@@ -216,7 +223,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     </form>
                   </Td>
                   <Td>
-                    <form action={setSyncEnabled}>
+                    <form action={setSyncEnabled} className="flex items-center gap-2">
                       <input type="hidden" name="accountId" value={a.id} />
                       <input type="hidden" name="enabled" value={a.sync_enabled ? "0" : "1"} />
                       <button
@@ -230,15 +237,21 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                           className={`inline-block h-6 w-6 rounded-full bg-white shadow-[0_1px_3px_rgba(26,26,26,.25)] transition-transform duration-200 ${a.sync_enabled ? "translate-x-[22px]" : "translate-x-0.5"}`}
                         />
                       </button>
+                      <span className="t-small whitespace-nowrap text-ink-2">
+                        {a.sync_enabled ? "Sync on" : "Sync off"}
+                      </span>
                     </form>
+                    {role === "owner" ? null : (
+                      <div className="mt-1 t-small text-ink-3">Only the owner can change this.</div>
+                    )}
                   </Td>
                   <Td className="text-ink-2">
-                    <div className="t-small tnum whitespace-nowrap">In: {when(a.last_inbound_at)}</div>
-                    <div className="t-small tnum whitespace-nowrap">Out: {when(a.last_outbound_at)}</div>
+                    <div className="t-small tnum whitespace-nowrap">Orders last checked: {when(a.last_inbound_at)}</div>
+                    <div className="t-small tnum whitespace-nowrap">Last update sent: {when(a.last_outbound_at)}</div>
                     <form action={checkOrdersNow} className="mt-2">
                       <input type="hidden" name="accountId" value={a.id} />
                       <Button type="submit" tone="tertiary" size="sm">
-                        Check now
+                        Check this shop now
                       </Button>
                     </form>
                   </Td>

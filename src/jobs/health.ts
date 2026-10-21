@@ -99,6 +99,16 @@ export async function checkAccountHealth(row: ChannelAccountRow): Promise<Health
   return state;
 }
 
+/** When the scheduled check next runs: minute 41 of every third hour, UTC (the cron below). */
+export function nextHealthCheckAt(now: Date = new Date()): Date {
+  const next = new Date(now);
+  next.setUTCSeconds(0, 0);
+  next.setUTCMinutes(41);
+  next.setUTCHours(next.getUTCHours() - (next.getUTCHours() % 3));
+  while (next <= now) next.setUTCHours(next.getUTCHours() + 3);
+  return next;
+}
+
 export const shopHealthCheck = inngest.createFunction(
   { id: "shop-health-check", triggers: [{ cron: "41 */3 * * *" }], retries: 0, concurrency: { limit: 1 } },
   async ({ step }) => {

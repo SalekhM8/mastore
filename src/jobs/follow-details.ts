@@ -1,6 +1,6 @@
 import type { ChannelListingRow } from "@/db/listings";
 import { addOwnFields, mastoreValuesForListing, recordListingDetails } from "@/db/listings";
-import { logActivity } from "@/db/ops";
+import { logActivity, productTitleForSku } from "@/db/ops";
 import type { Channel } from "@/domain/channels/types";
 import { changedOnMarketplace } from "@/domain/listings/own-fields";
 import { priceFor, ruleFrom } from "@/domain/pricing/rules";
@@ -48,17 +48,18 @@ export async function followListingDetails(input: {
     fields
       .map((f) =>
         f === "price"
-          ? `price ${listing.price_minor !== null ? `from ${pounds(Number(listing.price_minor))} ` : ""}to ${pounds(live.priceMinor)}`
-          : `title to "${live.title}"`,
+          ? `the price ${listing.price_minor !== null ? `from ${pounds(Number(listing.price_minor))} ` : ""}to ${pounds(live.priceMinor)}`
+          : `the title to "${live.title}"`,
       )
       .join(" and ");
   if (kept.length > 0) await addOwnFields(listing.id, kept);
   if (kept.length > 0 || changedAgain.length > 0) {
+    const item = (await productTitleForSku(listing.sku_id)) ?? listing.title_snapshot ?? "a listing";
     await logActivity({
       workspaceId: input.workspaceId,
       channelAccountId: input.accountId,
       skuId: listing.sku_id,
-      message: `${label}: ${what([...kept, ...changedAgain])} changed on ${label}. Only ${label} has it; your product and other marketplaces are unchanged.`,
+      message: `${label}: ${item} had ${what([...kept, ...changedAgain])} changed on ${label}. Mastore keeps that on ${label} only; your product and other marketplaces stay as they were. To send Mastore's value instead, choose "Use Mastore's" on the product.`,
       context: { kept, changed_again: changedAgain, source: input.source },
     });
   }

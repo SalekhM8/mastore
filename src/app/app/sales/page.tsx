@@ -1,6 +1,7 @@
 import { CancelRequests } from "@/components/app/CancelRequests";
 import { ButtonLink, Card, ChannelChip, channelName, PageHeader, SectionTitle } from "@/components/ui";
 import { salesSummary } from "@/db/sales";
+import { ownerEmail } from "@/db/team";
 import { currentPlan } from "@/domain/billing";
 import { hasFeature, planFor } from "@/domain/plans";
 import { requireWorkspace } from "@/lib/workspace";
@@ -27,7 +28,7 @@ function dayLabel(iso: string, long = false): string {
 }
 
 export default async function SalesPage(props: PageProps<"/app/sales">) {
-  const { workspace, billing } = await requireWorkspace();
+  const { workspace, billing, role } = await requireWorkspace();
   const sp = await props.searchParams;
   const days: Period = PERIODS.includes(Number(sp.days) as Period) ? (Number(sp.days) as Period) : 30;
   const plan = currentPlan(billing);
@@ -38,14 +39,20 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
         <PageHeader eyebrow="Insights" title="Sales" />
         <CancelRequests workspaceId={workspace.id} />
         <Card>
-          <h2 className="text-[17px] font-semibold text-ink">The sales dashboard is on {planFor("dashboard").name}</h2>
+          <h2 className="text-[17px] font-semibold text-ink">The Sales page is on {planFor("dashboard").name}</h2>
           <p className="mt-1 text-ink-2">
             Revenue, orders and best sellers by marketplace, compared with the period before. Your weekly sales email
             carries on as normal on Starter.
           </p>
-          <ButtonLink href="/app/billing" className="mt-4">
-            See plans
-          </ButtonLink>
+          {role === "owner" ? (
+            <ButtonLink href="/app/billing" className="mt-4">
+              See plans
+            </ButtonLink>
+          ) : (
+            <p className="mt-4 t-small text-ink-2">
+              Ask {(await ownerEmail(workspace.id)) ?? "the workspace owner"} to upgrade.
+            </p>
+          )}
         </Card>
       </div>
     );
@@ -63,10 +70,10 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
     { label: "Orders", value: s.orders.toLocaleString("en-GB"), delta: change(s.orders, prev.orders) },
     { label: "Items sold", value: s.units.toLocaleString("en-GB"), delta: change(s.units, prev.units) },
     {
-      label: "Oversells prevented",
+      label: "Last units sold safely",
       value: s.overSellsPrevented.toLocaleString("en-GB"),
       delta: null,
-      hint: "Sales that sold your last one, where Mastore took it off everywhere else",
+      hint: "Sales of your last one. Mastore took it off your other marketplaces straight away, so it could not sell twice",
     },
   ];
 

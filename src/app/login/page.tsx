@@ -59,7 +59,6 @@ export default async function LoginPage(props: PageProps<"/login">) {
           name="password"
           type="password"
           required
-          minLength={8}
           autoComplete="current-password"
           className={inputClass}
         />

@@ -15,8 +15,12 @@ import {
   Th,
 } from "@/components/ui";
 import { IconArrowRight, IconBox, IconPlus } from "@/components/ui/icons";
+import { removedProducts, searchProductIds } from "@/db/catalogue";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
+import { restoreProduct } from "./actions";
+
+const PAGE_SIZE = 50;
 
 function pounds(minor: number | null | undefined): string {
   if (minor === null || minor === undefined) return "";
@@ -28,21 +32,55 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
   const { workspace } = await requireWorkspace();
+  if (sp.view === "removed") return <RemovedView workspaceId={workspace.id} notice={notice} error={error} />;
   const supabase = await supabaseServer();
-  const { data: products } = await supabase
-    .from("products")
-    .select(
-      "id, title, item_type, base_price_minor, cost_minor, status, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, channel_accounts(channel, deleted_at))), product_photos(storage_path, position)",
-    )
+
+  // Search and filters come from the query string, so a filtered list can be bookmarked or shared.
+  const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
+  const stock = sp.stock === "in" || sp.stock === "low" || sp.stock === "out" ? sp.stock : undefined;
+  const market = typeof sp.market === "string" ? /^(on|off):([0-9a-f-]{36})$/.exec(sp.market) : null;
+  const page = Math.max(1, Math.min(10000, Number.parseInt(typeof sp.page === "string" ? sp.page : "1", 10) || 1));
+  const { data: accounts } = await supabase
+    .from("channel_accounts")
+    .select("id, channel, display_name")
     .eq("workspace_id", workspace.id)
     .is("deleted_at", null)
-    .order("updated_at", { ascending: false })
-    .limit(500);
+    .order("created_at");
+  const account = market?.[2] && accounts?.some((a) => a.id === market[2]) ? market[2] : null;
+  const found = await searchProductIds(workspace.id, {
+    ...(q.trim() ? { q } : {}),
+    ...(stock ? { stock } : {}),
+    ...(account ? { account: { id: account, listed: market?.[1] === "on" } } : {}),
+    page,
+    pageSize: PAGE_SIZE,
+  });
+  const filtered = Boolean(q.trim() || stock || account);
+  const { data: rows } = found.ids.length
+    ? await supabase
+        .from("products")
+        .select(
+          "id, title, item_type, base_price_minor, cost_minor, status, skus(id, sku, sku_stock(on_hand), channel_listings(id, status, managed, channel_accounts(channel, deleted_at))), product_photos(storage_path, position)",
+        )
+        .eq("workspace_id", workspace.id)
+        .in("id", found.ids)
+    : { data: [] };
+  // Keep the search's order (newest change first).
+  const products = found.ids.map((id) => rows?.find((r) => r.id === id)).filter((r) => r !== undefined);
+  const pages = Math.max(1, Math.ceil(found.total / PAGE_SIZE));
+  const link = (n: number) => {
+    const u = new URLSearchParams();
+    if (q.trim()) u.set("q", q);
+    if (stock) u.set("stock", stock);
+    if (account && market) u.set("market", `${market[1]}:${account}`);
+    if (n > 1) u.set("page", String(n));
+    const qs = u.toString();
+    return `/app/catalogue${qs ? `?${qs}` : ""}`;
+  };
 
   return (
     <div>
       <PageHeader
-        eyebrow={`${products?.length ?? 0} products`}
+        eyebrow={`${found.total} product${found.total === 1 ? "" : "s"}${filtered ? " match" : ""}`}
         title="Products"
         description="One record per item. Tick products to publish them to your marketplaces together, or open one to publish it."
         actions={
@@ -54,7 +92,68 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       <ReviewPrompt workspaceId={workspace.id} />
-      {(products?.length ?? 0) === 0 ? (
+      <form method="get" action="/app/catalogue" className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="flex min-w-56 flex-1 flex-col gap-1 t-small font-medium text-ink-2">
+          Search
+          <input name="q" defaultValue={q} placeholder="Title, SKU or barcode" className="field" />
+        </label>
+        <label className="flex flex-col gap-1 t-small font-medium text-ink-2">
+          Stock
+          <select name="stock" defaultValue={stock ?? ""} className="field">
+            <option value="">Any</option>
+            <option value="in">In stock</option>
+            <option value="low">Low stock</option>
+            <option value="out">Out of stock</option>
+          </select>
+        </label>
+        {(accounts ?? []).length ? (
+          <label className="flex flex-col gap-1 t-small font-medium text-ink-2">
+            Marketplace
+            <select name="market" defaultValue={account && market ? `${market[1]}:${account}` : ""} className="field">
+              <option value="">Any</option>
+              {(accounts ?? []).map((a) => (
+                <optgroup key={a.id} label={`${channelName(a.channel)} (${a.display_name})`}>
+                  <option value={`on:${a.id}`}>Listed on {channelName(a.channel)}</option>
+                  <option value={`off:${a.id}`}>Not listed on {channelName(a.channel)}</option>
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        <Button type="submit" tone="secondary" size="sm">
+          Show
+        </Button>
+        {filtered ? (
+          <Link
+            href="/app/catalogue"
+            className="t-small font-semibold text-orange-600 underline-offset-4 hover:underline"
+          >
+            Clear
+          </Link>
+        ) : null}
+        <Link
+          href="/app/catalogue?view=removed"
+          className="ml-auto t-small font-semibold text-ink-2 underline-offset-4 hover:text-orange-600 hover:underline"
+        >
+          Removed
+        </Link>
+      </form>
+      {products.length === 0 && filtered ? (
+        <Empty title="No products match">
+          Try a different search or filter, or{" "}
+          <Link href="/app/catalogue" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+            show all products
+          </Link>
+          .
+        </Empty>
+      ) : products.length === 0 && page > 1 ? (
+        <Empty title="No more products">
+          <Link href={link(1)} className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+            Back to the first page
+          </Link>
+          .
+        </Empty>
+      ) : products.length === 0 ? (
         <Empty
           title="No products yet"
           action={
@@ -63,7 +162,11 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
             </ButtonLink>
           }
         >
-          Get started by adding your first product or importing from a marketplace.
+          Add your first product here, or{" "}
+          <Link href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+            connect a marketplace
+          </Link>{" "}
+          to bring in what you already sell there.
         </Empty>
       ) : (
         <form action="/app/catalogue/publish" method="get">
@@ -80,7 +183,11 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
                   <span className="sr-only">Select</span>
                 </Th>
                 <Th>Product</Th>
-                <Th>SKU</Th>
+                <Th>
+                  <abbr title="Your stock code" className="cursor-help no-underline">
+                    SKU
+                  </abbr>
+                </Th>
                 <Th className="text-right">Stock</Th>
                 <Th className="text-right">Price</Th>
                 <Th>Marketplaces</Th>
@@ -88,7 +195,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
               </tr>
             </thead>
             <tbody>
-              {products?.map((p) => {
+              {products.map((p) => {
                 const skus = (p.skus ?? []) as Array<{
                   id: string;
                   sku: string;
@@ -165,7 +272,100 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
               })}
             </tbody>
           </Table>
+          {pages > 1 ? (
+            <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-3 t-small text-ink-2">
+              {page > 1 ? (
+                <Link
+                  href={link(page - 1)}
+                  className="font-semibold text-orange-600 underline-offset-4 hover:underline"
+                >
+                  Previous
+                </Link>
+              ) : (
+                <span />
+              )}
+              <span>
+                Page {page} of {pages}
+              </span>
+              {page < pages ? (
+                <Link
+                  href={link(page + 1)}
+                  className="font-semibold text-orange-600 underline-offset-4 hover:underline"
+                >
+                  Next
+                </Link>
+              ) : (
+                <span />
+              )}
+            </nav>
+          ) : null}
         </form>
+      )}
+    </div>
+  );
+}
+
+/** Products removed in the last 30 days, with Restore. Restoring does not relist anything. */
+async function RemovedView({
+  workspaceId,
+  notice,
+  error,
+}: {
+  workspaceId: string;
+  notice: string | null;
+  error: string | null;
+}) {
+  const removed = await removedProducts(workspaceId);
+  return (
+    <div>
+      <Link href="/app/catalogue" className="t-small font-medium text-ink-2 hover:text-orange-600">
+        ← Products
+      </Link>
+      <div className="mt-2">
+        <PageHeader
+          eyebrow="Products"
+          title="Removed"
+          description="Products you removed in the last 30 days. Restoring one brings it back to your products with its stock history. It is not listed anywhere until you publish it again."
+        />
+      </div>
+      {notice ? <Notice>{notice}</Notice> : null}
+      {error ? <Notice kind="error">{error}</Notice> : null}
+      {removed.length === 0 ? (
+        <Empty title="Nothing removed">Products you remove show here for 30 days, so you can bring them back.</Empty>
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <Th>Product</Th>
+              <Th>
+                <abbr title="Your stock code" className="cursor-help no-underline">
+                  SKU
+                </abbr>
+              </Th>
+              <Th>Removed</Th>
+              <Th>
+                <span className="sr-only">Restore</span>
+              </Th>
+            </tr>
+          </thead>
+          <tbody>
+            {removed.map((p) => (
+              <tr key={p.id}>
+                <Td className="max-w-md truncate font-medium text-ink">{p.title}</Td>
+                <Td className="tnum text-ink-2">{p.sku}</Td>
+                <Td className="text-ink-2">{new Date(p.removed_at).toLocaleDateString("en-GB")}</Td>
+                <Td className="text-right">
+                  <form action={restoreProduct}>
+                    <input type="hidden" name="productId" value={p.id} />
+                    <Button type="submit" tone="secondary" size="sm" pending="Restoring…">
+                      Restore
+                    </Button>
+                  </form>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
     </div>
   );

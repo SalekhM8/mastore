@@ -15,8 +15,8 @@ const PILLARS = [
   },
   {
     icon: IconSync,
-    title: "Never oversell",
-    body: "A sale anywhere takes the item off everywhere else, usually within seconds. No double-selling, no refunds, no apologies.",
+    title: "Stop selling the same item twice",
+    body: "A sale anywhere takes the item off everywhere else, usually within seconds. Amazon is slower to update, so it holds back your last unit by default.",
   },
   {
     icon: IconTag,
@@ -33,7 +33,7 @@ const PILLARS = [
 const STEPS = [
   ["Connect", "Sign in to each marketplace once. Mastore imports what you already sell."],
   ["Set shop defaults", "Postage, returns and dispatch time, asked once per shop, never per product."],
-  ["Publish", "Tick the channels, press Publish. From then on a sale anywhere updates the rest."],
+  ["Publish", "Tick the marketplaces, press Publish. From then on a sale anywhere updates the rest."],
 ] as const;
 
 export default function Home() {
@@ -110,7 +110,7 @@ export default function Home() {
       {/* How it works */}
       <section className="mx-auto w-full max-w-6xl px-6 py-16">
         <div className="t-small font-medium text-orange-600">How it works</div>
-        <h2 className="t-h2 mt-2 text-ink">Three steps. Then it runs itself.</h2>
+        <h2 className="t-h2 mt-2 text-ink">Three steps. Then stock looks after itself.</h2>
         <ol className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
           {STEPS.map(([t, b], i) => (
             <li key={t} className="card p-7">

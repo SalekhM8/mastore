@@ -9,7 +9,10 @@ export interface WorkspaceContext {
   email: string | null;
   workspace: { id: string; name: string; slug: string };
   billing: BillingState;
-  /** Owners manage billing, the team, disconnecting shops and AI assistants. */
+  /**
+   * Owners manage billing, the team, connecting, reconnecting and disconnecting marketplaces, pausing
+   * sync, AI assistants and closing the workspace. Members do everything else.
+   */
   role: "owner" | "member";
 }
 

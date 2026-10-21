@@ -113,15 +113,60 @@ export function planForOrders(orders: number): PlanId {
   }) as PlanId;
 }
 
-/** What a downgrade takes away, said before the seller confirms. Empty when nothing is lost. */
-export function downgradeLosses(from: PlanId, to: PlanId, members: number): string[] {
+/**
+ * Who loses a seat when a plan has fewer: members beyond the seats go newest first, then open
+ * invites beyond what is left, newest first. The owner is never cut. Pure: enforcePlan applies it,
+ * and the change page shows it before the seller confirms.
+ */
+export function seatCuts<M, I>(input: {
+  seats: number;
+  owners: number;
+  /** Non-owner members, newest first. */
+  members: readonly M[];
+  /** Open invites, newest first. */
+  invites: readonly I[];
+}): { removed: M[]; invitesCancelled: I[] } {
+  const free = Math.max(0, input.seats - input.owners);
+  // Lists are newest first, so the cut is taken from the front: the longest-standing people stay.
+  const removed = input.members.slice(0, Math.max(0, input.members.length - free));
+  const left = Math.max(0, free - (input.members.length - removed.length));
+  return { removed, invitesCancelled: input.invites.slice(0, Math.max(0, input.invites.length - left)) };
+}
+
+/**
+ * What a downgrade takes away, said before the seller confirms. Empty when nothing is lost.
+ * `removed` and `invitesCancelled` name who goes (from seatCuts); without them only a count is given.
+ */
+export function downgradeLosses(
+  from: PlanId,
+  to: PlanId,
+  members: number,
+  more: {
+    removed?: readonly string[];
+    invitesCancelled?: readonly string[];
+    ordersThisMonth?: number;
+  } = {},
+): string[] {
   const out: string[] = [];
   const lost = PLANS[from].features.filter((f) => !PLANS[to].features.includes(f));
-  if (lost.includes("dashboard")) out.push("The sales dashboard");
+  if (lost.includes("dashboard")) out.push("The Sales page (revenue, orders, best sellers)");
   if (lost.includes("assistants")) out.push("Claude and ChatGPT: connected assistants are signed out");
-  if (members > PLANS[to].seats) {
+  if (more.removed && more.removed.length > 0) {
+    const n = more.removed.length;
+    out.push(`Team logins: ${more.removed.join(", ")} ${n === 1 ? "loses" : "lose"} access`);
+  } else if (!more.removed && members > PLANS[to].seats) {
     const extra = members - PLANS[to].seats;
     out.push(`Team logins: ${extra} member${extra === 1 ? "" : "s"} lose access`);
+  }
+  if (more.invitesCancelled && more.invitesCancelled.length > 0) {
+    const n = more.invitesCancelled.length;
+    out.push(`Open invite${n === 1 ? "" : "s"} to ${more.invitesCancelled.join(", ")} cancelled`);
+  }
+  const limit = PLANS[to].orderLimit;
+  if (limit !== null && more.ordersThisMonth !== undefined && more.ordersThisMonth > limit) {
+    out.push(
+      `Orders: ${more.ordersThisMonth.toLocaleString("en-GB")} this month already, over ${PLANS[to].name}'s ${limit.toLocaleString("en-GB")}. Sync carries on, and you will be asked to move up`,
+    );
   }
   return out;
 }

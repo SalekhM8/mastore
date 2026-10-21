@@ -41,7 +41,9 @@ export async function proxy(request: NextRequest) {
   ) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.searchParams.set("next", path);
+    // The query matters: an install started from Amazon's app store carries its state in it.
+    url.search = "";
+    url.searchParams.set("next", path + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
   if (signedIn && (path === "/login" || path === "/signup")) {

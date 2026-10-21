@@ -119,9 +119,12 @@ describe("inbound sale through to push", () => {
     const activity =
       await sql`select message, level from public.activity_log where workspace_id = ${wsA} and sku_id = ${f.skuId} order by created_at`;
     expect(activity.map((a) => a.message)).toEqual([
-      expect.stringContaining("1 sold, stock now 0. 2 channel updates queued"),
-      expect.stringContaining("Nike Air Max set to 0"),
-      expect.stringContaining("Nike Air Max ended after stock reached 0"),
+      // Lines name the product as it is called in Mastore, and the order.
+      expect.stringMatching(
+        /1 × Test unique \w+ sold \(order o1\), stock now 0\. Updating 1 other marketplace and Storefront\./,
+      ),
+      expect.stringMatching(/Test unique \w+ set to 0\./),
+      expect.stringMatching(/Test unique \w+ ended after stock reached 0/),
     ]);
   });
 
@@ -603,7 +606,8 @@ describe("price edits made on a marketplace that sends no message for them", () 
     expect(Number(again?.price_minor)).toBe(3900);
     const [line] = await sql<{ message: string }[]>`
       select message from public.activity_log where sku_id = ${f.skuId} and message like '%from £45.00 to £39.00%'`;
-    expect(line?.message).toContain("Only Storefront has it");
+    expect(line?.message).toContain("Mastore keeps that on Storefront only");
+    expect(line?.message).toMatch(/^Storefront: Test stocked \w+ had the price from £45\.00 to £39\.00 changed/);
   });
 });
 
@@ -731,5 +735,22 @@ describe("sync stopped for billing", () => {
 
     await sql`update public.workspaces set settings = settings - 'sync_stopped_at' where id = ${ws}`;
     expect((await listAccountsForPull("storefront")).some((a) => a.id === acct)).toBe(true);
+  });
+});
+
+describe("what a held-back shop was sent", () => {
+  it("is recorded as the shown number, so the listing check compares like with like", async () => {
+    const ws = await createWorkspaceFor(await createUser());
+    const acct = await connectedAccount(ws, `store-held-${randomUUID().slice(0, 6)}`);
+    await sql`update public.channel_accounts set account_settings = '{"defaults":{"stock_buffer":"1"}}'::jsonb where id = ${acct}`;
+    const f = await createListedProduct(ws, "stocked", []);
+    const listing = await listingOn(ws, acct, f.skuId, "held-1", "Vase");
+    await apply(sql, { workspaceId: ws, skuId: f.skuId, kind: "import_baseline", delta: 5, key: `base:${f.skuId}` });
+    const [job] = await sql<{ id: string }[]>`select id from public.push_jobs where channel_listing_id = ${listing}`;
+    fake.pushed.length = 0;
+    await runPushJob("storefront", job?.id as string);
+    expect(fake.pushed).toEqual([{ op: "stock", externalListingId: "held-1", value: 4 }]);
+    const [l] = await sql`select pushed_quantity from public.channel_listings where id = ${listing}`;
+    expect(l?.pushed_quantity).toBe(4);
   });
 });

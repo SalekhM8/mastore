@@ -1,5 +1,6 @@
 import { db } from "@/db/client";
 import { claimEmail, releaseEmail } from "@/db/lifecycle";
+import { problemSummary } from "@/db/ops";
 import { lowStock, salesSummary } from "@/db/sales";
 import { renderWeekly } from "@/emails/lifecycle";
 import { sendEmail } from "@/lib/email";
@@ -9,8 +10,10 @@ import { inngest } from "./client";
 import { CHANNEL_LABEL } from "./connectors";
 
 /**
- * Monday 8am UK: last week's sales to each workspace owner. Skipped for a workspace with no orders
- * that week, one that turned it off (settings.weekly_email = false), or one that is locked.
+ * Monday 8am UK: last week's sales, and anything waiting for the seller (a disconnected shop, open
+ * problems, returns to decide, items sold after selling out), to each workspace owner. Skipped for a
+ * workspace with no orders and nothing waiting, one that turned it off (settings.weekly_email =
+ * false), or one that is locked.
  */
 
 /** Last Monday 00:00 to this Monday 00:00, UK time, for a run at `now` (a Monday morning). */
@@ -59,7 +62,9 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
   for (const w of rows) {
     if (!w.owner_email) continue;
     const s = await salesSummary(w.id, from, to);
-    if (s.orders === 0) {
+    const problems = await problemSummary(w.id, from, to);
+    const waiting = problems.disconnected.length + problems.openProblems + problems.returnsWaiting + problems.oversells;
+    if (s.orders === 0 && waiting === 0) {
       skipped++;
       continue;
     }
@@ -79,9 +84,13 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
         ? (CHANNEL_LABEL[s.byMarketplace[0].channel as keyof typeof CHANNEL_LABEL] ?? s.byMarketplace[0].channel)
         : null,
       topSeller: s.bestSellers[0]?.title ?? null,
-      overSellsPrevented: s.overSellsPrevented,
+      lastUnitsSold: s.overSellsPrevented,
       lowStock: await lowStock(w.id),
       previousRevenueMinor: prev.revenueMinor,
+      disconnected: problems.disconnected.map((c) => CHANNEL_LABEL[c] ?? c),
+      openProblems: problems.openProblems,
+      returnsWaiting: problems.returnsWaiting,
+      oversells: problems.oversells,
     });
     const res = await sendEmail({ to: w.owner_email, ...msg });
     if (res.ok) sent++;

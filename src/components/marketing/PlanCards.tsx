@@ -13,10 +13,10 @@ const POINTS: Record<PlanId, readonly string[]> = {
   growth: [
     "Up to 1,000 orders a month",
     "Everything in Starter",
-    "Sales dashboard: revenue and best sellers by marketplace",
+    "Sales page (revenue, orders, best sellers)",
     "Run Mastore from Claude or ChatGPT",
   ],
-  pro: ["Unlimited orders", "Everything in Growth", "5 team logins", "Priority support"],
+  pro: ["Unlimited orders", "Everything in Growth", "5 team logins"],
 };
 
 /** The three plans side by side. The caller supplies each card's button. */

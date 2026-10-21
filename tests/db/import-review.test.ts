@@ -78,7 +78,7 @@ describe("import check", () => {
     const review = await loadReview(ws);
     const ids = review.groups[0]?.products.map((p) => p.productId) ?? [];
     const r = await applyReview({ workspaceId: ws, userId }, [{ productIds: ids, merge: true, stock: 3 }]);
-    expect(r).toEqual({ merged: 1, keptApart: 0, syncing: 4 });
+    expect(r).toEqual({ merged: 1, keptApart: 0, syncing: 4, madeStocked: 0 });
     expect(await waitingCount(ws)).toBe(0);
 
     const live = await sql<{ id: string; deleted_at: string | null }[]>`
@@ -102,7 +102,7 @@ describe("import check", () => {
     expect(first.groups).toHaveLength(1);
     const ids = first.groups[0]?.products.map((p) => p.productId) ?? [];
     const r = await applyReview({ workspaceId: other, userId }, [{ productIds: ids, merge: false, stock: 0 }]);
-    expect(r).toEqual({ merged: 0, keptApart: 1, syncing: 2 });
+    expect(r).toEqual({ merged: 0, keptApart: 1, syncing: 2, madeStocked: 0 });
 
     // A new listing arrives later: the candles must not come back as a suggestion.
     await importInto(b, [listing("Oak chopping board", 1)]);

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
+import { access, billingState } from "@/domain/billing";
 import { env } from "@/lib/env";
 import { AUTHORIZE_KEYS, type AuthorizeParams, checkAuthorize } from "@/lib/mcp/authorize";
 import { assistantAccess, isOwner } from "@/lib/mcp/session";
@@ -56,14 +57,39 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
   }
   const allowed = await assistantAccess(workspace.id);
   if (allowed === "locked") {
+    // Say why, so the owner knows what to do: a failed payment needs a card, anything else a plan.
+    const since = workspace.settings?.billing_past_due_since;
+    const a = access(billingState(workspace), new Date(), typeof since === "string" ? new Date(since) : null);
+    const reason = a.kind === "locked" ? a.reason : "trial_over";
+    const lock = {
+      past_due: {
+        title: "A payment for Mastore failed",
+        body: "has an unpaid invoice and the 7-day grace period has ended. Update the card on the Billing page, then add the connector again.",
+        link: "Update your card",
+      },
+      paused: {
+        title: "This Mastore subscription is paused",
+        body: "has a paused subscription. Resume it from the Billing page, then add the connector again.",
+        link: "Go to Billing",
+      },
+      cancelled: {
+        title: "This Mastore subscription has ended",
+        body: "has no active plan. Choose a plan, then add the connector again.",
+        link: "Choose a plan",
+      },
+      trial_over: {
+        title: "Your Mastore trial has ended",
+        body: "has no plan yet. Choose a plan, then add the connector again.",
+        link: "Choose a plan",
+      },
+    }[reason];
     return (
-      <AuthShell title="This Mastore account is paused">
+      <AuthShell title={lock.title}>
         <p className="text-ink-2">
-          The <span className="font-semibold text-ink">{workspace.name}</span> workspace has no active plan. Choose a
-          plan, then add the connector again.
+          The <span className="font-semibold text-ink">{workspace.name}</span> workspace {lock.body}
         </p>
         <Link href="/app/billing" className="mt-4 inline-block t-small font-semibold text-orange-600 hover:underline">
-          Go to Billing
+          {lock.link}
         </Link>
       </AuthShell>
     );

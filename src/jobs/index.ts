@@ -1,4 +1,5 @@
 import { CHANNELS } from "@/domain/channels/types";
+import { closurePass } from "./closure";
 import { shopHealthCheck } from "./health";
 import { importListings, makeListingDiscovery } from "./import";
 import { lifecycleEmails } from "./lifecycle";
@@ -16,6 +17,7 @@ export const functions = [
   importListings,
   lifecycleEmails,
   syncStopPass,
+  closurePass,
   weeklyEmails,
   listingReviewCheck,
   shopHealthCheck,

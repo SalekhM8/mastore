@@ -1,14 +1,17 @@
+import Link from "next/link";
+import { switchWorkspace } from "@/app/app/team/actions";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { IntervalSwitch, PlanCards } from "@/components/marketing/PlanCards";
 import { TrackEvent } from "@/components/tracking/Pixels";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
 import { getWorkspaceBilling } from "@/db/billing";
-import { ordersThisMonth } from "@/db/usage";
-import { access, currentPlan, describe, syncStopsAt } from "@/domain/billing";
-import { type Interval, PLANS, usage } from "@/domain/plans";
+import { ownerEmail } from "@/db/team";
+import { memberCount, ordersThisMonth } from "@/db/usage";
+import { access, currentPlan, describe, syncStopsAt, trialRunning, ukDate } from "@/domain/billing";
+import { downgradeLosses, type Interval, PLAN_ORDER, PLANS, TRIAL_PLAN, usage } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
-import { requireWorkspace } from "@/lib/workspace";
-import { openPortal, setWeeklyEmail, startCheckout } from "./actions";
+import { myWorkspaces, requireWorkspace } from "@/lib/workspace";
+import { openPortal, startCheckout } from "./actions";
 
 const TONE: Record<string, "ok" | "warn" | "bad" | "neutral"> = {
   trialing: "neutral",
@@ -28,23 +31,36 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const locked = sp.locked === "1";
   const interval: Interval = sp.interval === "year" ? "year" : (billing.interval ?? "month");
   const now = new Date();
-  const settings = (await getWorkspaceBilling(workspace.id))?.settings ?? {};
+  const row = await getWorkspaceBilling(workspace.id);
+  const settings = row?.settings ?? {};
   const pastDueSince = typeof settings.billing_past_due_since === "string" ? settings.billing_past_due_since : null;
   const a = access(billing, now, pastDueSince ? new Date(pastDueSince) : null);
   const configured = billingConfigured();
-  const plan = currentPlan(billing);
+  const plan = currentPlan(billing, now);
+  const trial = trialRunning(billing, now);
   const orders = await ordersThisMonth(workspace.id, now);
   const u = usage(plan, orders);
   const subscribed = billing.subscriptionId !== null && billing.status !== "cancelled";
   const canChoose = configured && !billing.exempt && role === "owner";
-  const weeklyOn = settings.weekly_email !== false;
+  const owner = role === "owner";
+  // A smaller plan chosen during the trial starts when the trial ends; say what goes then.
+  const afterTrial =
+    subscribed && trial && billing.trialEndsAt && PLAN_ORDER.indexOf(billing.plan) < PLAN_ORDER.indexOf(TRIAL_PLAN)
+      ? {
+          on: ukDate(new Date(billing.trialEndsAt)),
+          losses: downgradeLosses(TRIAL_PLAN, billing.plan, await memberCount(workspace.id), {
+            ordersThisMonth: orders,
+          }),
+        }
+      : null;
+  const trialEndsOn = trial && billing.trialEndsAt ? ukDate(new Date(billing.trialEndsAt)) : null;
   // Sync carries on for SYNC_STOP_DAYS after the app locks; say until when, or that it has stopped.
   const lockedSince =
     typeof settings.billing_locked_since === "string" ? new Date(settings.billing_locked_since) : null;
   const syncLine =
     "sync_stopped_at" in settings
       ? " Sync has stopped: a sale on one marketplace no longer changes stock on the others."
-      : ` Stock stays in sync until ${syncStopsAt(lockedSince ?? now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" })}, then sync stops.`;
+      : ` Stock stays in sync until ${ukDate(syncStopsAt(lockedSince ?? now))}, then sync stops.`;
   const lockedWhy =
     a.kind !== "locked"
       ? null
@@ -55,6 +71,13 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           : billing.status === "cancelled"
             ? "Your subscription has ended. Choose a plan to get back in."
             : "Your trial has ended. Choose a plan to keep using Mastore.";
+
+  // A member in a locked workspace: who to ask, and a way into any other workspace they belong to.
+  const askOwner = !owner ? await ownerEmail(workspace.id) : null;
+  const otherWorkspaces =
+    !owner && locked
+      ? (await myWorkspaces()).filter((w) => w.id !== workspace.id)
+      : ([] as { id: string; name: string }[]);
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -68,7 +91,10 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
       {error ? <Notice kind="error">{error}</Notice> : null}
       {done ? (
         <Notice>
-          {PLANS[done as keyof typeof PLANS]?.name ?? "Plan"} chosen. Nothing is charged until your trial ends.
+          {PLANS[done as keyof typeof PLANS]?.name ?? "Plan"} chosen.{" "}
+          {trialEndsOn
+            ? `Nothing is charged until your trial ends on ${trialEndsOn}.`
+            : "Stripe takes the first payment now; the receipt is under Card, invoices and cancellation."}
         </Notice>
       ) : null}
       {notice ? <Notice>{notice}</Notice> : null}
@@ -79,8 +105,25 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
         <Notice kind="error">
           {lockedWhy}
           {configured ? syncLine : ""} Your listings are exactly as they were.
-          {role === "owner" ? "" : " Only the workspace owner can choose a plan: ask them to sign in here."}
+          {owner
+            ? ""
+            : ` Only the workspace owner can choose a plan: ask ${askOwner ?? "them"} to sign in and choose one here.`}
         </Notice>
+      ) : null}
+      {otherWorkspaces.length > 0 ? (
+        <Card className="mb-6">
+          <p className="text-[15px] text-ink">You also belong to:</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {otherWorkspaces.map((w) => (
+              <form key={w.id} action={switchWorkspace}>
+                <input type="hidden" name="workspaceId" value={w.id} />
+                <Button type="submit" tone="secondary" size="sm">
+                  Switch to {w.name}
+                </Button>
+              </form>
+            ))}
+          </div>
+        </Card>
       ) : null}
 
       <Card>
@@ -95,6 +138,15 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
                   : `${PLANS[plan].name} trial`}
             </div>
             <p className="mt-2 text-sm text-ink">{describe(billing, now)}</p>
+            {afterTrial ? (
+              <p className="mt-2 text-sm text-ink">
+                Your trial runs on {PLANS[TRIAL_PLAN].name} until {afterTrial.on}; then you move to{" "}
+                {PLANS[billing.plan].name}
+                {afterTrial.losses.length > 0
+                  ? `: you'll lose ${afterTrial.losses.map((l) => l.replace(/^The /, "the ")).join("; ")}.`
+                  : "."}
+              </p>
+            ) : null}
           </div>
           <Badge tone={billing.exempt ? "ok" : (TONE[billing.status] ?? "neutral")}>
             {billing.exempt
@@ -134,15 +186,17 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
         {!configured ? (
           <p className="mt-4 t-small text-ink-2">Billing is not switched on in this environment.</p>
         ) : null}
-        {configured && subscribed && role === "owner" ? (
+        {configured && row?.stripe_customer_id && owner ? (
           <form action={openPortal} className="mt-6">
             <Button type="submit" tone="tertiary">
               Card, invoices and cancellation
             </Button>
           </form>
         ) : null}
-        {role !== "owner" ? (
-          <p className="mt-4 t-small text-ink-2">Only the workspace owner can change billing.</p>
+        {!owner ? (
+          <p className="mt-4 t-small text-ink-2">
+            Only the workspace owner{askOwner ? ` (${askOwner})` : ""} can change billing.
+          </p>
         ) : null}
       </Card>
 
@@ -184,27 +238,22 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           />
           {!subscribed ? (
             <p className="mt-4 t-small text-ink-2">
-              Whatever is left of your 14-day trial carries over. Nothing is charged until it ends.
+              {trialEndsOn
+                ? `Whatever is left of your 14-day trial carries over: you keep ${PLANS[TRIAL_PLAN].name}'s features until ${trialEndsOn}, and nothing is charged until then.`
+                : "Stripe takes the first payment when you confirm."}
             </p>
           ) : null}
         </section>
       ) : null}
 
-      {role === "owner" ? (
-        <div id="emails" className="card mt-10 flex flex-wrap items-center justify-between gap-4 p-6">
-          <div>
-            <h2 className="text-[17px] font-semibold text-ink">Weekly sales email</h2>
-            <p className="mt-1 text-ink-2">
-              Every Monday at 8am: last week's sales, best marketplace, oversells prevented and anything running low.
-            </p>
-          </div>
-          <form action={setWeeklyEmail}>
-            <input type="hidden" name="on" value={weeklyOn ? "0" : "1"} />
-            <Button type="submit" tone="secondary" size="sm">
-              {weeklyOn ? "Turn off" : "Turn on"}
-            </Button>
-          </form>
-        </div>
+      {owner ? (
+        <p id="emails" className="mt-10 t-small text-ink-2">
+          Turn the weekly sales email on or off on the{" "}
+          <Link href="/app/account#emails" className="font-semibold text-orange-600 hover:underline">
+            Account page
+          </Link>
+          .
+        </p>
       ) : null}
 
       <p className="mt-8 t-small text-ink-2">

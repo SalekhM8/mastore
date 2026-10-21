@@ -9,7 +9,14 @@ import {
   recordRemoteQuantity,
   toListingRef,
 } from "@/db/listings";
-import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
+import {
+  getConnectorSwitch,
+  logActivity,
+  productTitleForSku,
+  raiseIncident,
+  resolveIncidents,
+  resolveLinkedUnmatchedSales,
+} from "@/db/ops";
 import { enqueueStockJob } from "@/db/push-jobs";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
@@ -18,7 +25,7 @@ import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { followListingDetails } from "./follow-details";
-import { processInbound } from "./inbound";
+import { otherMarketplaces, processInbound } from "./inbound";
 import { requestPushesOrRun } from "./push";
 
 /**
@@ -183,7 +190,7 @@ export async function reconcileListingsForAccount(
           workspaceId: row.workspace_id,
           channelAccountId: row.id,
           skuId: l.sku_id,
-          message: `${label}: quantity changed on ${label} to ${q}. Stock now ${result.on_hand}, ${result.job_ids.length} other channel${result.job_ids.length === 1 ? "" : "s"} updated.`,
+          message: `${label}: ${(await productTitleForSku(l.sku_id)) ?? l.title_snapshot ?? "a listing"} changed to ${q} on ${label}. Mastore followed it: stock now ${result.on_hand}, ${otherMarketplaces(result.job_ids.length)}.`,
           context: { event_seq: result.event_seq, source: "listing_poll" },
         });
       }
@@ -213,24 +220,40 @@ export async function reconcileListingsForAccount(
     }
   }
 
+  // A sale on a listing that has since been linked to a product is no longer a loose end.
+  await resolveLinkedUnmatchedSales(row.workspace_id, row.id);
+
   if (drifted.length / listings.length > MAX_DRIFT_RATIO && drifted.length > 2) {
-    await raiseIncident({
+    // One problem per shop while it lasts: this check runs every few minutes.
+    const incident = await raiseIncident({
       workspaceId: row.workspace_id,
       kind: "drift",
       severity: 2,
       channelAccountId: row.id,
-      details: { drifted: drifted.length, checked: listings.length, auto_correct: false },
+      details: {
+        drifted: drifted.length,
+        checked: listings.length,
+        auto_correct: false,
+        examples: drifted.slice(0, 10).map((l) => ({
+          title: l.title_snapshot ?? l.external_listing_id,
+          shows: l.remote_quantity,
+          should: expected(l),
+        })),
+      },
     });
-    await logActivity({
-      workspaceId: row.workspace_id,
-      channelAccountId: row.id,
-      level: "error",
-      message: `${label}: ${drifted.length} of ${listings.length} listings disagree with Sync. Automatic correction is paused for this account until you review it.`,
-    });
+    if (incident.fresh)
+      await logActivity({
+        workspaceId: row.workspace_id,
+        channelAccountId: row.id,
+        level: "error",
+        message: `${label} shows a different stock count from Mastore on ${drifted.length} of ${listings.length} listings. So many at once can mean Mastore's counts are wrong, so it has not changed them on ${label}. Compare them on Updates, correct any wrong count on the product in Mastore, and this clears once they agree.`,
+      });
     log.error({ drifted: drifted.length, checked: listings.length }, "drift above threshold; not correcting");
     return { checked: listings.length, drift: drifted.length, corrected: 0, followed };
   }
 
+  // Few enough to correct: any earlier "too many differ" problem on this shop is over.
+  await resolveIncidents({ workspaceId: row.workspace_id, kind: "drift", channelAccountId: row.id });
   const jobIds: string[] = [];
   for (const l of drifted) {
     const remoteQty = l.remote_quantity ?? 0;

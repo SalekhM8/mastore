@@ -95,9 +95,11 @@ export default function TermsPage() {
 
       <h2>9. Ending the agreement</h2>
       <p>
-        You can close your account at any time. We may suspend or close an account that breaches these terms, harms the
-        service or other sellers, or where a marketplace requires it, with notice where practicable. Your listings on
-        the marketplaces are unaffected by closure; Mastore never removes them unless you instruct it to.
+        You can close your account at any time from the Account page. It closes 30 days after you ask, and you can
+        cancel until then; your subscription stops renewing as soon as you ask. We may suspend or close an account that
+        breaches these terms, harms the service or other sellers, or where a marketplace requires it, with notice where
+        practicable. Your listings on the marketplaces are unaffected by closure; Mastore never removes them unless you
+        instruct it to.
       </p>
 
       <h2>10. Changes</h2>

@@ -10,7 +10,10 @@ export async function decideReturn(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
   const id = String(formData.get("id") ?? "");
   const restock = formData.get("decision") === "restock";
-  if (!/^[0-9a-f-]{36}$/.test(id)) redirect("/app/returns?error=Not+found");
+  if (!/^[0-9a-f-]{36}$/.test(id))
+    redirect(
+      `/app/returns?error=${encodeURIComponent("That return could not be found. Refresh the page and try again.")}`,
+    );
   let r: Awaited<ReturnType<typeof decide>>;
   try {
     r = await decide({ workspaceId: workspace.id, userId }, id, restock);

@@ -3,7 +3,7 @@
  * told us; these functions decide what that means for access.
  */
 
-import { effectivePlan, type Interval, PLANS, type PlanId, pounds } from "./plans";
+import { effectivePlan, type Interval, PLAN_ORDER, PLANS, type PlanId, pounds, TRIAL_PLAN } from "./plans";
 
 export type BillingStatus = "trialing" | "active" | "past_due" | "cancelled" | "paused";
 
@@ -43,9 +43,23 @@ export function billingState(row: BillingColumns): BillingState {
   };
 }
 
-/** The plan that decides access now: Pro when exempt, Growth during a trial without a subscription. */
-export function currentPlan(state: BillingState): PlanId {
-  return effectivePlan({ plan: state.plan, subscribed: state.subscriptionId !== null, exempt: state.exempt });
+/** Stripe still says trialing and the trial's end is ahead: trial features stay whatever plan was chosen. */
+export function trialRunning(state: BillingState, now: Date): boolean {
+  return (
+    state.status === "trialing" && state.trialEndsAt !== null && new Date(state.trialEndsAt).getTime() > now.getTime()
+  );
+}
+
+/**
+ * The plan that decides access now: Pro when exempt, Growth during a trial without a subscription.
+ * A seller who chose a smaller plan during the trial keeps Growth until the trial ends; the chosen
+ * plan takes over when Stripe moves the subscription off trialing (or the trial end passes).
+ */
+export function currentPlan(state: BillingState, now: Date = new Date()): PlanId {
+  const plan = effectivePlan({ plan: state.plan, subscribed: state.subscriptionId !== null, exempt: state.exempt });
+  if (!state.exempt && trialRunning(state, now) && PLAN_ORDER.indexOf(plan) < PLAN_ORDER.indexOf(TRIAL_PLAN))
+    return TRIAL_PLAN;
+  return plan;
 }
 
 function priceLine(state: BillingState): string {
@@ -55,6 +69,11 @@ function priceLine(state: BillingState): string {
 
 /** Unpaid invoices get this long before the app locks. Sync keeps running throughout. */
 export const PAST_DUE_GRACE_DAYS = 7;
+
+/** The moment a past-due workspace locks. */
+export function graceEndsAt(pastDueSince: Date): Date {
+  return new Date(pastDueSince.getTime() + PAST_DUE_GRACE_DAYS * 86_400_000);
+}
 
 /** Once the app locks, stock stays in sync this long, then sync stops until there is a plan again. */
 export const SYNC_STOP_DAYS = 7;
@@ -115,8 +134,7 @@ export function access(state: BillingState, now: Date, pastDueSince?: Date | nul
     case "active":
       return { kind: "ok" };
     case "past_due": {
-      const since = pastDueSince ?? now;
-      const graceEnds = since.getTime() + PAST_DUE_GRACE_DAYS * 86_400_000;
+      const graceEnds = graceEndsAt(pastDueSince ?? now).getTime();
       return now.getTime() < graceEnds ? { kind: "ok" } : { kind: "locked", reason: "past_due" };
     }
     case "paused":
@@ -150,4 +168,46 @@ export function describe(state: BillingState, now: Date): string {
     default:
       return "Cancelled. Choose a plan to continue.";
   }
+}
+
+/**
+ * Moving an existing subscription to another plan or interval: whether Stripe charges straight away
+ * (billing/actions.ts changePlan uses `chargeNow` for proration) and the sentence the change page
+ * shows, so the two can never disagree. A rise in tier, or monthly to yearly on the same plan,
+ * is charged now. Any change of interval moves the billing date to today, so Stripe invoices at once
+ * with the unused part of the old period taken off.
+ */
+export function changeTerms(input: {
+  from: { plan: PlanId; interval: Interval | null };
+  to: { plan: PlanId; interval: Interval };
+  trialing: boolean;
+  trialEndsAt: string | null;
+}): { chargeNow: boolean; text: string } {
+  const { from, to } = input;
+  const chargeNow =
+    PLAN_ORDER.indexOf(to.plan) > PLAN_ORDER.indexOf(from.plan) || (to.plan === from.plan && to.interval === "year");
+  const next = PLANS[to.plan];
+  const price = to.interval === "year" ? `${pounds(next.yearly)} a year` : `${pounds(next.monthly)} a month`;
+  if (input.trialing) {
+    const end = input.trialEndsAt ? ` on ${ukDate(new Date(input.trialEndsAt))}` : "";
+    return {
+      chargeNow,
+      text: `You are still in your trial, so nothing is charged now. ${next.name} at ${price} starts when the trial ends${end}.`,
+    };
+  }
+  if (from.interval !== null && from.interval !== to.interval) {
+    const first = to.interval === "year" ? pounds(next.yearly) : pounds(next.monthly);
+    return {
+      chargeNow,
+      text: `Your billing date moves to today. You are charged ${first} now for the first ${to.interval} of ${next.name}, less the unused part of what you already paid. Any credit left over comes off later invoices.`,
+    };
+  }
+  return chargeNow
+    ? { chargeNow, text: "You are charged the difference for the rest of this billing period today." }
+    : { chargeNow, text: "The change happens now. The unused part of what you paid comes off your next invoice." };
+}
+
+/** "Monday 2 November", UK time. */
+export function ukDate(d: Date): string {
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" });
 }

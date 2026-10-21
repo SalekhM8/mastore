@@ -25,3 +25,23 @@ export function onHandFromShown(shown: number, buffer: number, itemType: ItemTyp
   if (itemType !== "stocked" || shown <= 0) return Math.max(shown, 0);
   return shown + buffer;
 }
+
+/**
+ * Why a shop shows fewer than Mastore has, in the seller's words, or null when it shows the real
+ * count. "Shows 2: 1 held back on Amazon so the last unit can't sell twice."
+ */
+export function holdBackNote(
+  onHand: number,
+  buffer: number,
+  itemType: ItemType,
+  shopLabel: string,
+): { shown: number; held: number; text: string } | null {
+  const shown = shownQuantity(onHand, buffer, itemType);
+  const held = Math.max(onHand, 0) - shown;
+  if (held <= 0) return null;
+  return {
+    shown,
+    held,
+    text: `Shows ${shown}: ${held} held back on ${shopLabel} so the last ${held === 1 ? "unit" : "units"} can't sell twice.`,
+  };
+}

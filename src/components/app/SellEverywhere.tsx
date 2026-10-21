@@ -23,12 +23,16 @@ export interface PlanView {
     valueLabels?: string[];
   }[];
   values: Record<string, string>;
+  /** Where each filled value came from: saved, product, title, shop_default or not_applicable. */
+  sources?: Record<string, string>;
   missing: string[];
   problems: string[];
   blocker?: { message: string; action?: { label: string; url: string }; badge?: string };
   listing: {
     status: string;
     externalId: string;
+    /** False for a listing that was on the marketplace before Mastore and is not synced yet. */
+    managed?: boolean;
     error?: string;
     review?: {
       state: "processing" | "problem";
@@ -45,8 +49,23 @@ export interface PlanView {
 
 const input = "field";
 
+/** A listing already on the marketplace that Mastore does not keep in sync. */
+function unsynced(p: PlanView): boolean {
+  return p.listing?.status === "active" && p.listing.managed === false;
+}
+
+/** How each source of a filled value is labelled, in the order they are shown. */
+const SOURCE_LABEL: [string, string][] = [
+  ["saved", "Your answers"],
+  ["product", "From your product"],
+  ["shop_default", "From your shop settings"],
+  ["title", "Suggested from the title, check it"],
+  ["not_applicable", "Marked as not applicable"],
+];
+
 function StatusPill({ p }: { p: PlanView }) {
   const l = p.listing;
+  if (unsynced(p)) return <Badge tone="muted">Not synced by Mastore</Badge>;
   if (l?.status === "active" && l.review?.state === "processing")
     return <Badge tone="orange">Waiting for {p.label}</Badge>;
   if (l?.status === "active" && l.review?.state === "problem")
@@ -192,7 +211,9 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
   const [showAll, setShowAll] = useState(false);
   const live = p.listing?.status === "active" && !p.listing.externalId.startsWith("pending:");
   const pending = p.listing?.status === "pending";
-  const selectable = !p.unavailable && !live && !pending && !p.blocker;
+  // A failed update on a listing the marketplace has is retried under Listed on, never published twice.
+  const failedLive = p.listing?.status === "error" && !p.listing.externalId.startsWith("pending:");
+  const selectable = !p.unavailable && !live && !pending && !p.blocker && !failedLive;
   const filled = p.requirements.filter((r) => p.values[r.name] && !p.missing.includes(r.name));
   const missingReqs = p.requirements.filter((r) => p.missing.includes(r.name));
   return (
@@ -224,9 +245,18 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
           <MarketplaceProblem label={p.label} message={p.blocker.message} action={p.blocker.action} watching={false} />
         </div>
       ) : null}
+      {unsynced(p) ? (
+        <p className="pl-7 t-small text-ink-2">
+          Already listed on {p.label} before Mastore. Mastore does not change its stock yet: start syncing it under
+          Listed on.
+        </p>
+      ) : null}
+      {failedLive ? (
+        <p className="pl-7 t-small text-ink-2">Already listed on {p.label}. Use Try again under Listed on.</p>
+      ) : null}
       {p.unavailable ? (
         <p className="pl-7 t-small text-ink-2">{p.unavailable}</p>
-      ) : live ? null : (
+      ) : live || failedLive ? null : (
         <div className="flex flex-col gap-3 pl-7">
           <CategoryChooser p={p} onPicked={onPicked} />
           {p.problems.length ? (
@@ -255,16 +285,24 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
                 </div>
               ) : (
                 <>
-                  Filled from your product:{" "}
-                  {filled
-                    .slice(0, 6)
-                    .map((r) => {
-                      const v = p.values[r.name] as string;
-                      const i = r.values?.indexOf(v) ?? -1;
-                      return `${r.label ?? r.name}: ${i >= 0 && r.valueLabels?.[i] ? r.valueLabels[i] : v}`;
-                    })
-                    .join(" · ")}
-                  {filled.length > 6 ? ` · +${filled.length - 6} more` : ""}{" "}
+                  {SOURCE_LABEL.map(([source, heading]) => {
+                    const group = filled.filter((r) => (p.sources?.[r.name] ?? "product") === source);
+                    if (group.length === 0) return null;
+                    return (
+                      <div key={source} className={source === "title" ? "text-warn-ink" : undefined}>
+                        {heading}:{" "}
+                        {group
+                          .slice(0, 6)
+                          .map((r) => {
+                            const v = p.values[r.name] as string;
+                            const i = r.values?.indexOf(v) ?? -1;
+                            return `${r.label ?? r.name}: ${i >= 0 && r.valueLabels?.[i] ? r.valueLabels[i] : v}`;
+                          })
+                          .join(" · ")}
+                        {group.length > 6 ? ` · +${group.length - 6} more` : ""}
+                      </div>
+                    );
+                  })}
                   <button
                     type="button"
                     className="font-semibold text-orange-600 underline-offset-4 hover:underline"
@@ -284,7 +322,7 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
 
 /**
  * "Sell on": every connected shop for this product, with Mastore's category and details already
- * filled in. The seller fixes only what is flagged, ticks channels, and publishes once.
+ * filled in. Every ready shop starts ticked; the seller fixes only what is flagged and publishes once.
  */
 export function SellEverywhere({
   productId,
@@ -295,7 +333,7 @@ export function SellEverywhere({
   productId: string;
   plans: PlanView[];
   action: (fd: FormData) => Promise<void>;
-  /** Shops the seller had ticked before a category change reloaded the page. Nothing is ticked otherwise. */
+  /** Shops the seller had ticked before a category change reloaded the page. Otherwise every ready shop is ticked. */
   keep?: string[];
 }) {
   const form = useRef<HTMLFormElement>(null);
@@ -307,7 +345,7 @@ export function SellEverywhere({
   if (plans.length === 0) {
     return (
       <p className="px-5 py-4 text-sm text-ink-2">
-        No channels connected yet.{" "}
+        No marketplaces connected yet.{" "}
         <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
           Connect one
         </a>
@@ -321,7 +359,12 @@ export function SellEverywhere({
       <input ref={intent} type="hidden" name="intent" value="publish" />
       <ul className="divide-y divide-line">
         {plans.map((p) => (
-          <Row key={p.accountId} p={p} onPicked={saveAndReplan} ticked={keep.includes(p.accountId)} />
+          <Row
+            key={p.accountId}
+            p={p}
+            onPicked={saveAndReplan}
+            ticked={keep.length ? keep.includes(p.accountId) : p.ready}
+          />
         ))}
       </ul>
       {/* Publish dock: floating glass, so it stays in reach while the list scrolls under it. */}

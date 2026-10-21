@@ -13,7 +13,8 @@ const SafeNext = z
 const LinkForm = z.object({ email: z.string().email(), next: SafeNext });
 const PasswordForm = z.object({
   email: z.string().email(),
-  password: z.string().min(8).max(128),
+  // Sign-in checks only that a password was entered: older accounts may predate the sign-up minimum.
+  password: z.string().min(1).max(128),
   next: SafeNext,
 });
 
@@ -44,7 +45,7 @@ export async function signInWithPassword(formData: FormData): Promise<void> {
     password: formData.get("password"),
     next: formData.get("next") ?? "/app",
   });
-  if (!parsed.success) redirect("/login?error=Enter+your+email+and+a+password+of+at+least+8+characters");
+  if (!parsed.success) redirect("/login?error=Enter+your+email+and+password");
   const supabase = await supabaseServer();
   const { error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,

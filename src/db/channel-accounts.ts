@@ -4,6 +4,7 @@ import type { Channel, CredentialBundle, WorkspaceId } from "@/domain/channels/t
 import { decryptCredentials, encryptCredentials, masterKeyFromBase64 } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { db, json } from "./client";
+import { logActivity } from "./ops";
 
 export interface ChannelAccountRow {
   id: string;
@@ -83,7 +84,13 @@ export async function saveCredentials(input: {
     where id = ${input.channelAccountId} and workspace_id = ${input.workspaceId}`;
 }
 
-/** Create or reconnect an account after OAuth. Returns the account id. */
+/**
+ * Create or reconnect an account after OAuth. Returns the account id.
+ *
+ * Reconnecting keeps the seller's sync switch as it was: a shop they paused stays paused. A shop that
+ * was disconnected from Mastore (removed) starts syncing again, as on a first connect. When the shop
+ * had lost its sign-in, the updates that failed meanwhile are sent again and its sign-in problem closes.
+ */
 export async function upsertConnectedAccount(input: {
   workspaceId: string;
   channel: Channel;
@@ -94,16 +101,69 @@ export async function upsertConnectedAccount(input: {
   settings?: Record<string, unknown>;
 }): Promise<string> {
   const sql = db();
-  const rows = await sql<{ id: string }[]>`
+  const rows = await sql<{ id: string; prev_status: string | null; prev_removed: boolean | null }[]>`
+    with prev as (
+      select status, deleted_at is not null as removed from public.channel_accounts
+      where workspace_id = ${input.workspaceId} and channel = ${input.channel} and external_account_id = ${input.externalAccountId}
+    )
     insert into public.channel_accounts (workspace_id, channel, external_account_id, display_name, marketplace, status, sync_enabled, account_settings)
     values (${input.workspaceId}, ${input.channel}, ${input.externalAccountId}, ${input.displayName}, ${input.marketplace}, 'healthy', true, ${json(sql, input.settings ?? {})})
     on conflict (workspace_id, channel, external_account_id)
-    do update set display_name = excluded.display_name, status = 'healthy', deleted_at = null, sync_enabled = true
-    returning id`;
+    do update set display_name = excluded.display_name, status = 'healthy', deleted_at = null,
+                  sync_enabled = case when public.channel_accounts.deleted_at is not null then true
+                                      else public.channel_accounts.sync_enabled end
+    returning id, (select status from prev) as prev_status, (select removed from prev) as prev_removed`;
   const row = rows[0];
   if (!row) throw new Error("upsertConnectedAccount returned no row");
   await saveCredentials({ workspaceId: input.workspaceId, channelAccountId: row.id, bundle: input.bundle });
+  if (row.prev_status && !row.prev_removed) {
+    const r = await afterReconnect(input.workspaceId, row.id);
+    if (r.requeued > 0)
+      await logActivity({
+        workspaceId: input.workspaceId,
+        channelAccountId: row.id,
+        message: `${input.displayName} signed in again. Sending the ${r.requeued === 1 ? "update" : `${r.requeued} updates`} that could not reach it while it was disconnected.`,
+      });
+  }
   return row.id;
+}
+
+/** Updates older than this are not sent again on reconnect: the seller has likely moved on. */
+const RETRY_ON_RECONNECT_DAYS = 14;
+
+/**
+ * A shop signed in again: send the updates that could not reach it, and close its sign-in problem.
+ * Only the newest stopped update per listing and kind is sent, and only when nothing newer has
+ * succeeded or is waiting; a stale stock update is dropped by the push job's own ordering check.
+ * Updates the marketplace rejected outright (terminal) would fail the same way, so they stay put.
+ */
+export async function afterReconnect(
+  workspaceId: string,
+  accountId: string,
+): Promise<{ requeued: number; resolved: number }> {
+  const sql = db();
+  const failed = await sql`
+    update public.push_jobs set next_attempt_at = now()
+    where workspace_id = ${workspaceId} and channel_account_id = ${accountId} and status = 'failed'
+    returning id`;
+  const dead = await sql`
+    update public.push_jobs j set status = 'queued', attempts = 0, next_attempt_at = now(), last_error = null, finished_at = null
+    where j.id in (
+      select distinct on (d.channel_listing_id, d.kind) d.id from public.push_jobs d
+      where d.workspace_id = ${workspaceId} and d.channel_account_id = ${accountId} and d.status = 'dead'
+        and coalesce(d.last_error->>'kind', '') <> 'terminal'
+        and d.created_at > now() - make_interval(days => ${RETRY_ON_RECONNECT_DAYS})
+      order by d.channel_listing_id, d.kind, d.created_at desc)
+      and not exists (
+        select 1 from public.push_jobs n
+        where n.channel_listing_id = j.channel_listing_id and n.kind = j.kind and n.id <> j.id
+          and (n.status in ('queued','running','failed') or (n.status = 'succeeded' and n.created_at > j.created_at)))
+    returning j.id`;
+  const resolved = await sql`
+    update public.incidents set status = 'resolved', resolved_at = now()
+    where workspace_id = ${workspaceId} and channel_account_id = ${accountId} and kind = 'auth_revoked' and status <> 'resolved'
+    returning id`;
+  return { requeued: failed.length + dead.length, resolved: resolved.length };
 }
 
 export async function setAccountStatus(
