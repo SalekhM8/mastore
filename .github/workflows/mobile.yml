@@ -49,6 +49,7 @@ jobs:
     steps:
       - name: Skip without an Expo token
         if: env.EXPO_TOKEN == ''
+        working-directory: .
         run: echo "EXPO_TOKEN is not set yet, so no EAS build."
       - uses: actions/checkout@v4
         if: env.EXPO_TOKEN != ''
