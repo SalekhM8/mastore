@@ -53,6 +53,7 @@ export async function duePushJobIds(
     join public.channel_accounts a on a.id = j.channel_account_id
     where a.channel = ${channel}
       and a.sync_enabled and a.deleted_at is null and a.status in ('healthy','degraded','connecting')
+      and not exists (select 1 from public.workspaces sw where sw.id = a.workspace_id and sw.settings ? 'sync_stopped_at')
       and j.status in ('queued','failed')
       and j.next_attempt_at <= now()
     order by j.priority, j.next_attempt_at

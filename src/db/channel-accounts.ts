@@ -137,6 +137,7 @@ export async function listAccountsForPull(channel: Channel): Promise<ChannelAcco
   return db()<ChannelAccountRow[]>`
     select * from public.channel_accounts
     where channel = ${channel} and deleted_at is null and sync_enabled and status in ('healthy','degraded')
+      and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')
     order by last_health_check_at nulls first`;
 }
 

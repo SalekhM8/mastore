@@ -52,7 +52,7 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
             ["Do you take a cut of sales?", "No. A flat monthly or yearly price. Your sales are yours."],
             [
               "What happens when the trial ends?",
-              "Choose a plan any time during the 14 days and nothing changes. If you don't, Mastore pauses until you do, and your listings stay exactly where they are.",
+              "Choose a plan any time during the 14 days and nothing changes. If you don't, the app pauses and stock stays in sync for 7 more days, then sync stops until you choose one. Your listings stay exactly where they are.",
             ],
             [
               "What happens to my listings if I leave?",

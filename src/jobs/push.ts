@@ -13,7 +13,8 @@ import {
   toListingRef,
 } from "@/db/listings";
 import { getConnectorSwitch, logActivity, raiseIncident } from "@/db/ops";
-import { claimPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
+import { claimPushJob, deferPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
+import { syncStopped } from "@/db/sync-stop";
 import type { Channel, PushResult } from "@/domain/channels/types";
 import { bufferFor, shownQuantity } from "@/domain/ledger/buffer";
 import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
@@ -29,7 +30,10 @@ import { loadFreshAccount } from "./credentials";
  */
 
 export type PushOutcome =
-  | { outcome: "skipped"; reason: "kill_switch" | "not_claimable" | "no_connector" | "no_credentials" }
+  | {
+      outcome: "skipped";
+      reason: "kill_switch" | "not_claimable" | "no_connector" | "no_credentials" | "sync_stopped";
+    }
   | { outcome: "superseded" }
   | { outcome: "succeeded" }
   | { outcome: "failed"; nextAttemptAt: string }
@@ -51,6 +55,11 @@ export async function runPushJob(
 
   const job = await claimPushJob(jobId);
   if (!job) return { outcome: "skipped", reason: "not_claimable" };
+  if (await syncStopped(job.workspace_id)) {
+    // Sync is off until the workspace has a plan again; the job waits, then catches the shop up.
+    await deferPushJob(jobId, 3_600_000);
+    return { outcome: "skipped", reason: "sync_stopped" };
+  }
   const jlog = log.child({
     workspaceId: job.workspace_id,
     channelAccountId: job.channel_account_id,

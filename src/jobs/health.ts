@@ -107,7 +107,8 @@ export const shopHealthCheck = inngest.createFunction(
       () =>
         db()<ChannelAccountRow[]>`
         select * from public.channel_accounts
-        where deleted_at is null and status in ('healthy','degraded')`,
+        where deleted_at is null and status in ('healthy','degraded')
+          and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')`,
     );
     const results: Record<string, unknown> = {};
     for (const a of accounts) {

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeConnector } from "@/connectors/fake";
-import { upsertConnectedAccount } from "@/db/channel-accounts";
+import { listAccountsForPull, upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
+import { duePushJobIds } from "@/db/push-jobs";
 import { pendingCancelRequests } from "@/db/sales";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { setConnector } from "@/jobs/connectors";
@@ -708,5 +709,27 @@ describe("hold back", () => {
     fake.seedRemote("hold-1", 6);
     await reconcileListingsForAccount(await accountRow(acct));
     expect(await onHand()).toBe(7);
+  });
+});
+
+describe("sync stopped for billing", () => {
+  it("skips the workspace's shops and holds its updates until sync is back on", async () => {
+    const ws = await createWorkspaceFor(await createUser());
+    const acct = await connectedAccount(ws, `store-stop-${randomUUID().slice(0, 6)}`);
+    const f = await createListedProduct(ws, "stocked", []);
+    const listing = await listingOn(ws, acct, f.skuId, "stop-1", "Lamp");
+    await sql`update public.workspaces set settings = settings || '{"sync_stopped_at":"2026-10-21T00:00:00Z"}'::jsonb where id = ${ws}`;
+    await apply(sql, { workspaceId: ws, skuId: f.skuId, kind: "import_baseline", delta: 3, key: `base:${f.skuId}` });
+    expect((await listAccountsForPull("storefront")).some((a) => a.id === acct)).toBe(false);
+    expect((await duePushJobIds("storefront")).some((j) => j.channel_account_id === acct)).toBe(false);
+    const [job] = await sql<{ id: string }[]>`select id from public.push_jobs where channel_listing_id = ${listing}`;
+    fake.pushed.length = 0;
+    expect(await runPushJob("storefront", job?.id as string)).toEqual({ outcome: "skipped", reason: "sync_stopped" });
+    expect(fake.pushed).toEqual([]);
+    const [held] = await sql`select status from public.push_jobs where id = ${job?.id as string}`;
+    expect(held?.status).toBe("queued");
+
+    await sql`update public.workspaces set settings = settings - 'sync_stopped_at' where id = ${ws}`;
+    expect((await listAccountsForPull("storefront")).some((a) => a.id === acct)).toBe(true);
   });
 });

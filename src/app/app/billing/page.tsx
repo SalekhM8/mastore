@@ -4,7 +4,7 @@ import { TrackEvent } from "@/components/tracking/Pixels";
 import { Badge, Button, ButtonLink, Card, Notice, PageHeader } from "@/components/ui";
 import { getWorkspaceBilling } from "@/db/billing";
 import { ordersThisMonth } from "@/db/usage";
-import { access, currentPlan, describe } from "@/domain/billing";
+import { access, currentPlan, describe, syncStopsAt } from "@/domain/billing";
 import { type Interval, PLANS, usage } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
 import { requireWorkspace } from "@/lib/workspace";
@@ -28,14 +28,33 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const locked = sp.locked === "1";
   const interval: Interval = sp.interval === "year" ? "year" : (billing.interval ?? "month");
   const now = new Date();
-  const a = access(billing, now);
+  const settings = (await getWorkspaceBilling(workspace.id))?.settings ?? {};
+  const pastDueSince = typeof settings.billing_past_due_since === "string" ? settings.billing_past_due_since : null;
+  const a = access(billing, now, pastDueSince ? new Date(pastDueSince) : null);
   const configured = billingConfigured();
   const plan = currentPlan(billing);
   const orders = await ordersThisMonth(workspace.id, now);
   const u = usage(plan, orders);
   const subscribed = billing.subscriptionId !== null && billing.status !== "cancelled";
   const canChoose = configured && !billing.exempt && role === "owner";
-  const weeklyOn = (await getWorkspaceBilling(workspace.id))?.settings.weekly_email !== false;
+  const weeklyOn = settings.weekly_email !== false;
+  // Sync carries on for SYNC_STOP_DAYS after the app locks; say until when, or that it has stopped.
+  const lockedSince =
+    typeof settings.billing_locked_since === "string" ? new Date(settings.billing_locked_since) : null;
+  const syncLine =
+    "sync_stopped_at" in settings
+      ? " Sync has stopped: a sale on one marketplace no longer changes stock on the others."
+      : ` Stock stays in sync until ${syncStopsAt(lockedSince ?? now).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/London" })}, then sync stops.`;
+  const lockedWhy =
+    a.kind !== "locked"
+      ? null
+      : a.reason === "past_due"
+        ? "A payment failed and the 7-day grace period has ended. Update your card to get back in."
+        : a.reason === "paused"
+          ? "Your subscription is paused. Resume it to get back in."
+          : billing.status === "cancelled"
+            ? "Your subscription has ended. Choose a plan to get back in."
+            : "Your trial has ended. Choose a plan to keep using Mastore.";
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -56,13 +75,11 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
       {changed ? (
         <Notice>You are now on {PLANS[changed as keyof typeof PLANS]?.name ?? "your new plan"}.</Notice>
       ) : null}
-      {locked ? (
+      {locked && lockedWhy ? (
         <Notice kind="error">
-          {a.kind === "locked" && a.reason === "past_due"
-            ? "A payment failed and the grace period has ended. Update your card to get back in."
-            : a.kind === "locked" && a.reason === "paused"
-              ? "Your subscription is paused. Resume it to get back in."
-              : "Your trial has ended. Choose a plan to keep using Mastore. Your listings and stock are exactly as you left them."}
+          {lockedWhy}
+          {configured ? syncLine : ""} Your listings are exactly as they were.
+          {role === "owner" ? "" : " Only the workspace owner can choose a plan: ask them to sign in here."}
         </Notice>
       ) : null}
 

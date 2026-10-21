@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { findAccountByExternalId } from "@/db/channel-accounts";
 import { getConnectorSwitch, recordDeletionRequest } from "@/db/ops";
+import { syncStopped } from "@/db/sync-stop";
 import { getWebhookReceipt, updateWebhookReceipt } from "@/db/webhook-events";
 import type { Channel } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
@@ -93,6 +94,10 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
   if (!account) {
     await updateWebhookReceipt(receiptId, { status: "unmatched", error: { reason: "account_not_connected" } });
     return { status: "unmatched", detail: "account_not_connected" };
+  }
+  if (await syncStopped(account.workspace_id)) {
+    // Left as received: once sync is back on, the order poll catches up with what this named.
+    return { status: "deferred", detail: "sync_stopped" };
   }
 
   let inbound = await connector.parseInbound(payload, verification.topic);

@@ -86,7 +86,8 @@ export async function processStripeEvent(
           await logActivity({
             workspaceId: ws,
             level: "warn",
-            message: "Subscription cancelled. Sync stops at the end of the paid period.",
+            message:
+              "Subscription ended. Stock stays in sync for 7 more days, then sync stops until you choose a plan.",
           });
         }
       }

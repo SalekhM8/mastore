@@ -56,6 +56,29 @@ function priceLine(state: BillingState): string {
 /** Unpaid invoices get this long before the app locks. Sync keeps running throughout. */
 export const PAST_DUE_GRACE_DAYS = 7;
 
+/** Once the app locks, stock stays in sync this long, then sync stops until there is a plan again. */
+export const SYNC_STOP_DAYS = 7;
+
+export function syncStopsAt(lockedSince: Date): Date {
+  return new Date(lockedSince.getTime() + SYNC_STOP_DAYS * 86_400_000);
+}
+
+/**
+ * What the hourly sync-stop pass does for one workspace, from whether it is locked now and what was
+ * recorded before. Pure. "warn" starts the countdown, "stop" ends sync, "resume" clears both.
+ */
+export function syncStopStep(input: {
+  locked: boolean;
+  lockedSince: Date | null;
+  stopped: boolean;
+  now: Date;
+}): "none" | "warn" | "stop" | "resume" {
+  if (!input.locked) return input.lockedSince || input.stopped ? "resume" : "none";
+  if (!input.lockedSince) return "warn";
+  if (!input.stopped && syncStopsAt(input.lockedSince).getTime() <= input.now.getTime()) return "stop";
+  return "none";
+}
+
 export type Access =
   | { readonly kind: "ok" }
   | { readonly kind: "needs_card"; readonly trialEndsAt: string | null }

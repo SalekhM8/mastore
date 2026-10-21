@@ -5,6 +5,8 @@ import {
   describe as describeState,
   fromStripeStatus,
   PAST_DUE_GRACE_DAYS,
+  syncStopStep,
+  syncStopsAt,
 } from "@/domain/billing";
 
 const NOW = new Date("2026-10-01T12:00:00.000Z");
@@ -85,5 +87,19 @@ describe("ended trial wording", () => {
         now,
       ),
     ).toBe("Your trial has ended. Choose a plan to keep using Mastore.");
+  });
+});
+
+describe("sync stop", () => {
+  const t = (d: number) => new Date(NOW.getTime() + d * day);
+  it("starts the countdown when the app locks, stops 7 days on, and resumes once paid", () => {
+    expect(syncStopStep({ locked: false, lockedSince: null, stopped: false, now: NOW })).toBe("none");
+    expect(syncStopStep({ locked: true, lockedSince: null, stopped: false, now: NOW })).toBe("warn");
+    expect(syncStopStep({ locked: true, lockedSince: NOW, stopped: false, now: t(6.9) })).toBe("none");
+    expect(syncStopStep({ locked: true, lockedSince: NOW, stopped: false, now: t(7) })).toBe("stop");
+    expect(syncStopStep({ locked: true, lockedSince: NOW, stopped: true, now: t(30) })).toBe("none");
+    expect(syncStopStep({ locked: false, lockedSince: NOW, stopped: true, now: t(30) })).toBe("resume");
+    expect(syncStopStep({ locked: false, lockedSince: NOW, stopped: false, now: t(2) })).toBe("resume");
+    expect(syncStopsAt(NOW)).toEqual(t(7));
   });
 });

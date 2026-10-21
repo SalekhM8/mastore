@@ -6,6 +6,7 @@ import { outsidePhotoCopy } from "./photos";
 import { makePushFunction, makePushSweeper } from "./push";
 import { makeListingReconcile, makeOrderPoll } from "./reconcile";
 import { listingReviewCheck } from "./review";
+import { syncStopPass } from "./sync-stop";
 import { webhookIngest } from "./webhook-ingest";
 import { weeklyEmails } from "./weekly";
 
@@ -14,6 +15,7 @@ export const functions = [
   webhookIngest,
   importListings,
   lifecycleEmails,
+  syncStopPass,
   weeklyEmails,
   listingReviewCheck,
   shopHealthCheck,

@@ -129,6 +129,41 @@ export function renderInvite(input: {
   ]);
 }
 
+/**
+ * Sync stop: "stopping" when the app locks (sync carries on until `stopsOn`), "stopped" when it ends.
+ * `why` is the lock reason in plain words, e.g. "Your trial has ended".
+ */
+export function renderSyncStop(
+  kind: "stopping" | "stopped",
+  input: { appUrl: string; workspaceName: string; why: string; stopsOn: Date },
+): Rendered {
+  const app = input.appUrl.replace(/\/$/, "");
+  const day = input.stopsOn.toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/London",
+  });
+  if (kind === "stopping") {
+    return render(`Mastore stops syncing ${input.workspaceName} on ${day}`, [
+      { p: `${input.why}. Mastore is still keeping your stock in sync across your marketplaces until ${day}.` },
+      {
+        p: "After that, a sale on one marketplace no longer changes stock on the others, so the same item could sell twice. Your listings stay exactly as they are.",
+      },
+      { button: { label: "Choose a plan", href: `${app}/app/billing` } },
+    ]);
+  }
+  return render(`Mastore has stopped syncing ${input.workspaceName}`, [
+    {
+      p: "Stock is no longer kept in sync across your marketplaces. A sale on one no longer changes stock on the others, so check your stock before the same item sells twice.",
+    },
+    {
+      p: "Your listings are exactly as they were. Choose a plan and Mastore catches up with the orders and stock changes it missed.",
+    },
+    { button: { label: "Choose a plan", href: `${app}/app/billing` } },
+  ]);
+}
+
 function plural(n: number, one: string): string {
   return `${n} ${one}${n === 1 ? "" : "s"}`;
 }
@@ -195,7 +230,7 @@ export function renderLifecycle(kind: LifecycleKind, c: LifecycleContext): Rende
   if (kind === "trial_ended") {
     return render("What stopped you?", [
       {
-        p: "Your Mastore trial has ended. Your listings are exactly as they were, and you can pick a plan any time to switch sync back on.",
+        p: "Your Mastore trial has ended. Your listings are exactly as they were. Stock stays in sync for 7 more days; pick a plan any time to keep it going.",
       },
       { p: "Would you tell me the main reason you didn't continue? One click:" },
       {

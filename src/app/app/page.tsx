@@ -11,9 +11,10 @@ import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 
 export default async function OverviewPage(props: PageProps<"/app">) {
-  const { workspace } = await requireWorkspace();
-  // Signed in after starting a shop install from a marketplace's app store: finish that first.
-  if ((await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm");
+  const { workspace, role } = await requireWorkspace();
+  // Signed in after starting a shop install from a marketplace's app store: finish that first. Owners only:
+  // a member is refused there, and sending them back would loop.
+  if (role === "owner" && (await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm");
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
