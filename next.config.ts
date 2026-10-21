@@ -16,6 +16,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["pino", "pino-pretty", "postgres"],
+  experimental: {
+    // Going back to a page seen in the last 30 seconds is instant. Pages stay current anyway: every
+    // action revalidates what it changed, and LiveRefresh refreshes on stock, listing and activity
+    // changes. A page fully loaded ahead (hovering a sidebar link) is kept a minute, not five.
+    staleTimes: { dynamic: 30, static: 60 },
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

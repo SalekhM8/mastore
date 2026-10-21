@@ -62,18 +62,29 @@ test("page speed", async ({ page }, info) => {
     rows.push({ path, ttfb: median(ttfb), server: median(server), load: median(load), jsKb: js });
   }
 
-  // Moving around: click each sidebar link from the Dashboard and wait for the new URL and its heading.
+  // Moving around: click each sidebar link from the Dashboard; time until the new page's heading shows.
   for (const row of rows.filter((r) => PAGES.includes(r.path) && r.path !== "/app")) {
     const link = page.locator(`nav a[href="${row.path}"]`).first();
     const times: number[] = [];
     for (let i = 0; i < 3; i++) {
       await page.goto("/app", { waitUntil: "load" });
       if ((await link.count()) === 0) break;
-      const start = Date.now();
+      // Timed in the page, every frame: Playwright's own waits poll at widening intervals.
+      const shown = page.evaluate(
+        (prev) =>
+          new Promise<number>((resolve) => {
+            const t0 = performance.now();
+            const tick = () => {
+              const h = document.querySelector("main h1")?.textContent ?? "";
+              if (h && h !== prev) resolve(performance.now() - t0);
+              else requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        (await page.locator("main h1").first().textContent()) ?? "",
+      );
       await link.click();
-      await page.waitForURL((u) => u.pathname === row.path);
-      await page.locator("h1").first().waitFor();
-      times.push(Date.now() - start);
+      times.push(Math.round(await shown));
     }
     if (times.length) row.nav = median(times);
   }

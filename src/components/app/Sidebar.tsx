@@ -54,6 +54,7 @@ export function Sidebar({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [intent, setIntent] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -152,6 +153,11 @@ export function Sidebar({
               <Link
                 key={href}
                 href={href}
+                // The whole page loads the moment the pointer or a finger is on the link, not on release.
+                prefetch={intent === href ? true : null}
+                onMouseEnter={() => setIntent(href)}
+                onTouchStart={() => setIntent(href)}
+                onFocus={() => setIntent(href)}
                 title={label}
                 aria-current={on ? "page" : undefined}
                 className={`relative flex h-11 items-center gap-3 rounded-[12px] px-3 text-[15px] font-medium transition-colors duration-200 ${on ? "bg-orange-100 text-orange-600" : "text-ink hover:bg-sunk"} ${collapsed ? "md:justify-center md:px-0" : ""}`}
