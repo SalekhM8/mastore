@@ -218,6 +218,8 @@ Processing idempotency: the ledger itself is the second line. Every ledger entry
 | Restricted (buyer PII) | Buyer name, address, email, phone from orders | **Processor** for the seller, and independent controller vis-à-vis eBay and Depop under their terms | Supabase disk encryption; column-level encryption added if we take Amazon restricted roles | See below |
 | Confidential | Catalog, cost prices, margins, ledger, sync logs, seller account data | Controller | Supabase disk encryption | Life of the workspace plus 30 days |
 | Internal | Application logs, metrics | Controller | At rest by provider | 12 months (Amazon DPP), then deleted |
+| Internal (raw webhooks) | Marketplace notification bodies in `webhook_events` (order notices can carry buyer details) | Processor / controller as above | Supabase disk encryption | 30 days, then deleted by the daily `data-retention` job |
+| Not ours | eBay account-deletion notices for eBay accounts no workspace ever connected (eBay sends every app one per deleted eBay account) | n/a | n/a | Not kept: acknowledged, then dropped. Notices that match a workspace, disconnected ones included, go to `deletion_requests` |
 | Public | Fee schedules, category mappings, marketing site | n/a | n/a | Indefinite |
 
 ### Buyer PII: what we hold and for how long
