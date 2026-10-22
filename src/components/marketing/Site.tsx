@@ -79,15 +79,19 @@ export function Prose({
   eyebrow,
   title,
   updated,
+  bare = false,
   children,
 }: {
   eyebrow: string;
   title: string;
   updated?: string;
+  /** Without the site's header and footer: the phone app opens legal pages like this (no links to pricing). */
+  bare?: boolean;
   children: ReactNode;
 }) {
+  const Shell = bare ? BareShell : SiteShell;
   return (
-    <SiteShell>
+    <Shell>
       <article className="mx-auto w-full max-w-3xl px-6 pt-16 pb-8">
         <div className="t-small font-medium text-orange-600">{eyebrow}</div>
         <h1 className="t-h2 mt-2 text-ink">{title}</h1>
@@ -96,6 +100,10 @@ export function Prose({
           {children}
         </div>
       </article>
-    </SiteShell>
+    </Shell>
   );
+}
+
+function BareShell({ children }: { children: ReactNode }) {
+  return <div className="min-h-screen bg-page">{children}</div>;
 }

@@ -66,3 +66,26 @@ export async function api<T>(path: string, init: { method?: "GET" | "POST"; body
   }
   throw new ApiError("server", "Mastore couldn't do that just now. Please try again in a minute.");
 }
+
+/** A file from the app API (the data export), as text. Same signing, timeout and errors as api(). */
+export async function apiText(path: string): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new ApiError("no_session", OFFLINE);
+  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+  if (workspaceId) headers[WORKSPACE_HEADER] = workspaceId;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetch(`${config.apiUrl}/api/app/v1/${path}`, { headers, signal: abort.signal });
+  } catch {
+    throw new ApiError("offline", OFFLINE);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.ok) return res.text();
+  const body = (await res.json().catch(() => null)) as AppErrorBody | null;
+  if (body?.error?.code === "unauthenticated") await supabase.auth.signOut({ scope: "local" });
+  throw new ApiError(body?.error?.code ?? "server", body?.error?.message ?? "Mastore couldn't do that just now.");
+}

@@ -60,7 +60,9 @@ describe("app request context", () => {
     const ctx = await appContextFor({ id: me, email: null }, null);
     expect(ctx).toMatchObject({ workspace: { id: ws }, role: "owner", locked: false });
     expect(ctx?.features).toEqual(["dashboard", "assistants"]);
-    expect(JSON.stringify(ctx)).not.toMatch(/growth|starter|pro"|price|trial/i);
+    // Billing state rides along for the server's own use (seats, closing); none of it is sent to the app.
+    const { billing: _billing, exempt: _exempt, ...sent } = ctx ?? ({} as NonNullable<typeof ctx>);
+    expect(JSON.stringify(sent)).not.toMatch(/growth|starter|pro"|price|trial/i);
   });
 
   it("a member is a member, and the chosen workspace only counts if they belong to it", async () => {
@@ -182,6 +184,9 @@ describe("app routes", () => {
       locked: false,
       features: ["dashboard", "assistants"],
     });
+    // What the app receives: no billing state, no exemption flag, no plan words.
+    expect(Object.keys(body).sort()).toEqual(["features", "locked", "role", "user", "workspace", "workspaces"]);
+    expect(JSON.stringify(body)).not.toMatch(/growth|starter|pro"|price|trial|billing|exempt|sub_/i);
     await lockedTrial(ws);
     expect(await (await sessionGET(req(`user:${me}`), params)).json()).toMatchObject({ locked: true, features: [] });
   });

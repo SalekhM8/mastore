@@ -2,9 +2,11 @@ import { Prose } from "@/components/marketing/Site";
 
 export const metadata = { title: "Privacy policy" };
 
-export default function PrivacyPage() {
+export default async function PrivacyPage(props: PageProps<"/privacy">) {
+  // ?app=1: opened from the phone app, without the site's header and footer.
+  const bare = (await props.searchParams).app === "1";
   return (
-    <Prose eyebrow="Legal" title="Privacy policy" updated="18 October 2026">
+    <Prose eyebrow="Legal" title="Privacy policy" updated="18 October 2026" bare={bare}>
       <p>
         This policy explains what Mastore HQ ("Mastore", "we") collects, why, and what we do with it. Mastore is
         operated by Salekh Ventures Ltd, registered in England and Wales, company number 16500570, registered office 66

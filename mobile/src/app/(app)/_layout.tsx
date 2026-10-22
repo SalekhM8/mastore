@@ -39,6 +39,10 @@ export default function SignedInLayout() {
             <Stack.Screen name="import-check" />
             <Stack.Screen name="shop-settings/[id]" />
             <Stack.Screen name="connected" />
+            <Stack.Screen name="team" />
+            <Stack.Screen name="account" />
+            <Stack.Screen name="help" />
+            <Stack.Screen name="remove-member/[userId]" options={SHEET} />
             <Stack.Screen name="disconnect/[id]" options={SHEET} />
             <Stack.Screen
               name="sell/[id]"

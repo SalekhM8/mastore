@@ -1,13 +1,15 @@
+import { router } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Switch, View } from "react-native";
+import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { useUnlock } from "../../../lib/biometric";
 import { useMe, useSession } from "../../../lib/session";
 import { colour, space } from "../../../theme/tokens";
 import { Button } from "../../../ui/Button";
+import { IconChevron } from "../../../ui/icons";
 import { Card, Notice, Screen } from "../../../ui/primitives";
 import { Text } from "../../../ui/Text";
 
-/** More. Team, Account, Notifications and Help join it in stages 6 and 7. */
+/** More: the workspace, Team, Account, Help, the lock and signing out. */
 export default function More() {
   const me = useMe();
   const unlock = useUnlock();
@@ -29,6 +31,27 @@ export default function More() {
         </View>
         {others.map((w) => (
           <Button key={w.id} tone="tertiary" label={`Switch to ${w.name}`} onPress={() => switchWorkspace(w.id)} />
+        ))}
+      </Card>
+      <Card style={styles.list}>
+        {(
+          [
+            ["Team", "/team"],
+            ["Account", "/account"],
+            ["Help", "/help"],
+          ] as const
+        ).map(([label, href], i) => (
+          <Pressable
+            key={href}
+            accessibilityRole="button"
+            onPress={() => router.push(href)}
+            style={({ pressed }) => [styles.linkRow, i > 0 ? styles.divider : null, pressed ? styles.pressed : null]}
+          >
+            <Text variant="bodyStrong" style={styles.flex}>
+              {label}
+            </Text>
+            <IconChevron size={18} color={colour.ink3} />
+          </Pressable>
         ))}
       </Card>
       {unlock.kind ? (
@@ -58,6 +81,10 @@ export default function More() {
 }
 
 const styles = StyleSheet.create({
+  list: { paddingVertical: 0, gap: 0 },
+  linkRow: { flexDirection: "row", alignItems: "center", minHeight: 52, gap: space.s },
+  divider: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colour.line },
+  pressed: { opacity: 0.7 },
   row: { gap: 2 },
   switchRow: { flexDirection: "row", alignItems: "center", gap: space.m },
   flex: { flex: 1 },
