@@ -53,6 +53,10 @@ export function Screen({
         gap: space.l,
       }}
       keyboardShouldPersistTaps="handled"
+      // The keyboard never hides the field or button in use: the screen scrolls clear of it, and a
+      // drag down puts it away.
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive"
     >
       {children}
     </ScrollView>

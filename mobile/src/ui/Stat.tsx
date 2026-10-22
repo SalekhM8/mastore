@@ -15,12 +15,41 @@ export function Stat({
   onPress,
 }: {
   label: string;
-  value: number;
-  icon: ReactNode;
+  /** A count, or money already in words ("£12.50", "unknown"). */
+  value: number | string;
+  icon?: ReactNode;
   tone?: "default" | "warn" | "bad";
-  onPress: () => void;
+  /** Without it the card is information only (the product page's figures). */
+  onPress?: () => void;
 }) {
   const width = useStatWidth();
+  const body = (
+    <>
+      <View style={styles.top}>
+        <Text variant="small" tone="ink2" style={styles.label}>
+          {label}
+        </Text>
+        {icon}
+      </View>
+      {/* A long value (money in the thousands, "unknown") steps down a size rather than being cut off. */}
+      <Text
+        variant={String(value).length > 7 || (typeof value === "string" && !/^£?\d/.test(value)) ? "title" : "stat"}
+        tone={tone === "bad" ? "badInk" : tone === "warn" ? "warnInk" : "ink"}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+      >
+        {value}
+      </Text>
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View accessible accessibilityLabel={`${label}: ${value}`} style={[styles.card, { width }]}>
+        {body}
+      </View>
+    );
+  }
   return (
     <Pressable
       accessibilityRole="button"
@@ -28,15 +57,7 @@ export function Stat({
       onPress={onPress}
       style={({ pressed }) => [styles.card, { width }, pressed ? styles.pressed : null]}
     >
-      <View style={styles.top}>
-        <Text variant="small" tone="ink2" style={styles.label}>
-          {label}
-        </Text>
-        {icon}
-      </View>
-      <Text variant="stat" tone={tone === "bad" ? "badInk" : tone === "warn" ? "warnInk" : "ink"}>
-        {value}
-      </Text>
+      {body}
     </Pressable>
   );
 }

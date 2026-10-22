@@ -16,6 +16,8 @@ export class ApiError extends Error {
 const TIMEOUT_MS = 15_000;
 
 const OFFLINE = "You're offline, or the connection is too slow. Check it and try again.";
+const MAYBE_DONE =
+  "The connection dropped, so Mastore may or may not have made that change. Pull down to check before trying again.";
 
 let workspaceId: string | null = null;
 
@@ -50,7 +52,8 @@ export async function api<T>(path: string, init: { method?: "GET" | "POST"; body
       signal: abort.signal,
     });
   } catch {
-    throw new ApiError("offline", OFFLINE);
+    // A change may have reached Mastore before the connection dropped: never invite a blind retry.
+    throw new ApiError("offline", init.method === "POST" ? MAYBE_DONE : OFFLINE);
   } finally {
     clearTimeout(timer);
   }

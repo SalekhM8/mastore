@@ -7,6 +7,7 @@
  *   node --env-file=.env.local --experimental-strip-types scripts/ops/mobile-shots.mts <out-dir> [path...]
  *
  * A path starting with "!" is loaded with mastorehq.com unreachable, to check the offline screens.
+ * A path ending "#n" is also shot n more times, scrolled down most of a screen each time.
  */
 import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
@@ -65,16 +66,22 @@ for (const phone of PHONES) {
   await page.screenshot({ path: `${out}/${phone.name}-signed-out.png` });
   if (session) {
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [storageKey, JSON.stringify(session)]);
-    for (const raw of paths) {
+    for (const arg of paths) {
+      const [raw, more] = arg.split("#");
       const offline = raw.startsWith("!");
       const p = offline ? raw.slice(1) : raw;
       if (offline) await page.route("https://mastorehq.com/**", (r) => r.abort("internetdisconnected"));
       await page.goto(`${PREVIEW}${p}`);
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(600);
-      await page.screenshot({
-        path: `${out}/${phone.name}${offline ? "-offline" : ""}${p === "/" ? "-home" : p.replaceAll("/", "-")}.png`,
-      });
+      const name = `${out}/${phone.name}${offline ? "-offline" : ""}${p === "/" ? "-home" : p.replaceAll("/", "-")}`;
+      await page.screenshot({ path: `${name}.png` });
+      for (let i = 1; i <= Number(more ?? 0); i++) {
+        await page.mouse.move(phone.width / 2, phone.height / 2);
+        await page.mouse.wheel(0, phone.height * 0.75);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: `${name}-${i + 1}.png` });
+      }
       if (offline) await page.unroute("https://mastorehq.com/**");
     }
   }

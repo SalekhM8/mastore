@@ -3,7 +3,6 @@ import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import {
   Badge,
-  type BadgeTone,
   Button,
   ButtonLink,
   ChannelChip,
@@ -17,34 +16,18 @@ import {
 } from "@/components/ui";
 import { IconArrowRight, IconBox, IconPlus } from "@/components/ui/icons";
 import { removedProducts, searchProductIds } from "@/db/catalogue";
+import { listingDot, listingStatusWords, stockStatus } from "@/domain/listings/status";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
 import { restoreProduct } from "./actions";
 
 const PAGE_SIZE = 50;
 
+const DOT = { ok: "bg-ok", bad: "bg-bad", warn: "bg-warn", muted: "bg-ink-4" } as const;
+
 function pounds(minor: number | null | undefined): string {
   if (minor === null || minor === undefined) return "";
   return `£${(minor / 100).toFixed(2)}`;
-}
-
-/** A listing's state on a marketplace, in plain words, for the chip's hover text. */
-function listingStatusWords(managed: boolean, status: string): string {
-  if (!managed) return "not kept in sync by Mastore";
-  switch (status) {
-    case "active":
-      return "live and in sync";
-    case "error":
-      return "has a problem, open the product to see it";
-    case "ended":
-      return "ended";
-    case "pending":
-      return "being listed";
-    case "draft":
-      return "not listed yet";
-    default:
-      return "not kept in sync by Mastore";
-  }
 }
 
 export default async function CataloguePage(props: PageProps<"/app/catalogue">) {
@@ -271,15 +254,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
                             <ChannelChip channel={l.channel_accounts?.channel ?? ""} />
                             <span
                               aria-hidden="true"
-                              className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface ${
-                                !l.managed
-                                  ? "bg-ink-4"
-                                  : l.status === "active"
-                                    ? "bg-ok"
-                                    : l.status === "error"
-                                      ? "bg-bad"
-                                      : "bg-warn"
-                              }`}
+                              className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-surface ${DOT[listingDot(l.managed, l.status)]}`}
                             />
                           </span>
                         ))}
@@ -391,11 +366,4 @@ async function RemovedView({
       )}
     </div>
   );
-}
-
-/** The board's stock pills: In Stock, Low Stock (3 or fewer, stocked items only; a one-off with 1 is simply in stock), Out of Stock. */
-function stockStatus(onHand: number, itemType: string): { label: string; tone: BadgeTone } {
-  if (onHand <= 0) return { label: itemType === "unique" ? "Sold" : "Out of stock", tone: "bad" };
-  if (itemType === "stocked" && onHand <= 3) return { label: "Low stock", tone: "warn" };
-  return { label: "In stock", tone: "ok" };
 }

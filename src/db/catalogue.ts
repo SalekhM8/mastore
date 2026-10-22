@@ -203,6 +203,8 @@ export interface ProductSearch {
   account?: { id: string; listed: boolean };
   page: number;
   pageSize: number;
+  /** Rows to skip, in place of the page's (the phone's list loads more as it scrolls). */
+  offset?: number;
 }
 
 /**
@@ -234,7 +236,7 @@ export async function searchProductIds(
         select 1 from public.channel_listings cl
         where cl.sku_id = sk.id and cl.channel_account_id = ${accountId}::uuid and cl.status in ('active','pending')))
     order by p.updated_at desc, p.id
-    limit ${s.pageSize} offset ${Math.max(s.page - 1, 0) * s.pageSize}`;
+    limit ${s.pageSize} offset ${s.offset ?? Math.max(s.page - 1, 0) * s.pageSize}`;
   return { ids: rows.map((r) => r.id), total: rows[0]?.total ?? 0 };
 }
 

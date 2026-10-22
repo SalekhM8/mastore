@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
-import { useUnlock } from "../../lib/biometric";
-import { useMe, useSession } from "../../lib/session";
-import { colour, space } from "../../theme/tokens";
-import { Button } from "../../ui/Button";
-import { Card, Notice, Screen } from "../../ui/primitives";
-import { Text } from "../../ui/Text";
+import { useUnlock } from "../../../lib/biometric";
+import { useMe, useSession } from "../../../lib/session";
+import { colour, space } from "../../../theme/tokens";
+import { Button } from "../../../ui/Button";
+import { Card, Notice, Screen } from "../../../ui/primitives";
+import { Text } from "../../../ui/Text";
 
 /** More. Team, Account, Notifications and Help join it in stages 6 and 7. */
 export default function More() {

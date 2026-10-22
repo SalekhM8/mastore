@@ -6,6 +6,16 @@ import { z } from "zod";
 import { createPendingListing, getProductForListing } from "@/db/catalogue";
 import { getChannelAccount } from "@/db/channel-accounts";
 import { enqueueListingCreateJob } from "@/db/push-jobs";
+import {
+  endingNotice,
+  followNotice,
+  ownNotice,
+  removedNotice,
+  restoredNotice,
+  retryNotice,
+  startSyncingNotice,
+  stockSetNotice,
+} from "@/domain/catalogue/notices";
 import type { ListingDraft } from "@/domain/channels/types";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
@@ -258,14 +268,8 @@ export async function setStock(formData: FormData): Promise<void> {
     if (e instanceof ops.OperationError) redirect(`${back}?error=${encodeURIComponent(e.message)}`);
     throw e;
   }
-  const switched = r.madeStocked
-    ? " It is now a stocked item, because you have more than 1. Change this under Edit details."
-    : "";
   revalidatePath(back);
-  if (r.unchanged) redirect(`${back}?notice=${encodeURIComponent(`Stock already at that number.${switched}`)}`);
-  redirect(
-    `${back}?notice=${encodeURIComponent(`Stock set to ${r.onHand}. ${r.updates} marketplace update${r.updates === 1 ? "" : "s"} sent.${switched}`)}`,
-  );
+  redirect(`${back}?notice=${encodeURIComponent(stockSetNotice(r))}`);
 }
 
 const EditForm = z.object({
@@ -352,12 +356,6 @@ const FollowForm = z.object({
   field: z.enum(OWN_FIELDS),
 });
 
-const FIELD_WORD: Record<(typeof OWN_FIELDS)[number], string> = {
-  title: "title",
-  price: "price",
-  description: "description",
-};
-
 /** One listing follows the product again for one field, and gets Mastore's value now. */
 export async function followMastore(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireWorkspace();
@@ -374,7 +372,7 @@ export async function followMastore(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(back);
-  redirect(`${back}?notice=${encodeURIComponent(`${label} now uses the product's ${FIELD_WORD[f.field]}.`)}#listed-on`);
+  redirect(`${back}?notice=${encodeURIComponent(followNotice(label, f.field))}#listed-on`);
 }
 
 const OwnForm = z.object({
@@ -417,14 +415,7 @@ export async function setListingOwn(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(back);
-  redirect(
-    `${back}?notice=${encodeURIComponent(
-      `${label} only: ${[
-        ...(values.priceMinor !== undefined ? [`price set to £${(values.priceMinor / 100).toFixed(2)}`] : []),
-        ...(values.title ? ["title changed"] : []),
-      ].join(", ")}. Your product and other marketplaces are unchanged.`,
-    )}#listed-on`,
-  );
+  redirect(`${back}?notice=${encodeURIComponent(ownNotice(label, values))}#listed-on`);
 }
 
 const RemoveForm = z.object({ productId: z.string().uuid(), confirm: z.literal("on") });
@@ -445,9 +436,7 @@ export async function removeProduct(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath("/app/catalogue");
-  redirect(
-    `/app/catalogue?notice=${encodeURIComponent(`${r.title} removed. ${r.ending} listing${r.ending === 1 ? "" : "s"} being ended. You can restore it from Removed for 30 days.`)}`,
-  );
+  redirect(`/app/catalogue?notice=${encodeURIComponent(removedNotice(r))}`);
 }
 
 const ListingForm = z.object({ productId: z.string().uuid(), listingId: z.string().uuid() });
@@ -474,9 +463,7 @@ export async function endListing(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(f.back);
-  redirect(
-    `${f.back}?notice=${encodeURIComponent(`Ending on ${label}. Your stock and other marketplaces are unchanged. You can publish to ${label} again later.`)}#listed-on`,
-  );
+  redirect(`${f.back}?notice=${encodeURIComponent(endingNotice(label))}#listed-on`);
 }
 
 /** "Try again" on a failed listing. */
@@ -492,9 +479,7 @@ export async function retryListing(formData: FormData): Promise<void> {
   }
   revalidatePath(f.back);
   if (r.blocked) redirect(`${f.back}?error=${encodeURIComponent(`Not sent. ${r.blocked}`)}#sell-on`);
-  redirect(
-    `${f.back}?notice=${encodeURIComponent(r.republished ? `Publishing to ${r.label}.` : `${r.label}: sending the current stock again. The row below updates by itself.`)}#listed-on`,
-  );
+  redirect(`${f.back}?notice=${encodeURIComponent(retryNotice(r))}#listed-on`);
 }
 
 /** Start syncing one listing that was already on a marketplace before Mastore. */
@@ -509,9 +494,7 @@ export async function startSyncing(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(f.back);
-  redirect(
-    `${f.back}?notice=${encodeURIComponent(`Mastore now keeps ${r.label} in sync. It is being set to ${r.quantity} in stock.`)}#listed-on`,
-  );
+  redirect(`${f.back}?notice=${encodeURIComponent(startSyncingNotice(r))}#listed-on`);
 }
 
 /** Bring back a removed product. It is not relisted anywhere. */
@@ -528,7 +511,5 @@ export async function restoreProduct(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath("/app/catalogue");
-  redirect(
-    `/app/catalogue/${id}?notice=${encodeURIComponent(`${r.title} restored. It is not listed anywhere yet: set the stock, then publish it where you want to sell it.`)}`,
-  );
+  redirect(`/app/catalogue/${id}?notice=${encodeURIComponent(restoredNotice(r.title))}`);
 }

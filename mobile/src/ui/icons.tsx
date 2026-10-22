@@ -85,6 +85,11 @@ export const IconPlus = (p: IconProps) => (
     <Path d="M12 5v14M5 12h14" />
   </Icon>
 );
+export const IconMinus = (p: IconProps) => (
+  <Icon {...p}>
+    <Path d="M5 12h14" />
+  </Icon>
+);
 export const IconUpload = (p: IconProps) => (
   <Icon {...p}>
     <Path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" />

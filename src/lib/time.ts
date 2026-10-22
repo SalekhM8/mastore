@@ -21,3 +21,8 @@ export function ukDateTime(at: string | Date | null | undefined, fallback = "nev
 export function ukTime(at: string | Date): string {
   return new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: LONDON });
 }
+
+/** "12/10/2026", UK date. */
+export function ukDate(at: string | Date): string {
+  return new Date(at).toLocaleDateString("en-GB", { timeZone: LONDON });
+}
