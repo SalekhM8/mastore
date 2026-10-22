@@ -1,8 +1,23 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "./api";
+import { readCache, saveCache } from "./cache";
 import { useLiveVersion } from "./live";
 import { useMe } from "./session";
+
+/** The banner over a screen shown from the phone's copy: "You're offline. This is how things looked at 14:05." */
+export function offlineAt(at: number): ApiError {
+  const time = new Date(at).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/London",
+  });
+  const today = new Date(at).toDateString() === new Date().toDateString();
+  const when = today
+    ? time
+    : `${new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}, ${time}`;
+  return new ApiError("offline", `You're offline. This is how things looked at ${when}.`);
+}
 
 export type ScreenState<T> =
   | { status: "loading" }
@@ -21,6 +36,8 @@ export function useScreen<T>(path: string): ScreenState<T> & {
   reload(): Promise<void>;
 } {
   const me = useMe();
+  const workspaceId = useRef(me.workspace.id);
+  workspaceId.current = me.workspace.id;
   const version = useLiveVersion();
   const [state, setState] = useState<ScreenState<T>>({ status: "loading" });
   const generation = useRef(0);
@@ -33,11 +50,25 @@ export function useScreen<T>(path: string): ScreenState<T> & {
       if (pull) setState((s) => (s.status === "ready" ? { ...s, refreshing: true } : s));
       try {
         const data = await api<T>(path);
-        if (gen === generation.current) setState({ status: "ready", data, refreshing: false, error: null });
+        if (gen === generation.current) {
+          setState({ status: "ready", data, refreshing: false, error: null });
+          saveCache(workspaceId.current, path, data);
+        }
       } catch (e) {
         if (gen !== generation.current) return;
         const error = e instanceof ApiError ? e : new ApiError("server", "Mastore couldn't load this just now.");
-        setState((s) => (s.status === "ready" ? { ...s, refreshing: false, error } : { status: "error", error }));
+        setState((s) => {
+          // Still offline: keep saying how old what's shown is.
+          if (s.status === "ready" && s.error?.code === "offline" && error.code === "offline")
+            return { ...s, refreshing: false };
+          if (s.status === "ready") return { ...s, refreshing: false, error };
+          // Offline with nothing on screen: what this screen showed last time, read-only, and from when.
+          const cached =
+            error.code === "offline" || error.code === "no_session" ? readCache<T>(workspaceId.current, path) : null;
+          return cached
+            ? { status: "ready", data: cached.data, refreshing: false, error: offlineAt(cached.at) }
+            : { status: "error", error };
+        });
       }
     },
     [path],

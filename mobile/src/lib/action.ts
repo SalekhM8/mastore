@@ -1,4 +1,5 @@
 import type { ActionResponse } from "@contract/app-v1";
+import NetInfo from "@react-native-community/netinfo";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Platform } from "react-native";
@@ -15,6 +16,11 @@ export function useAction() {
     path: string,
     body?: unknown,
   ): Promise<{ ok: true; notice: string } | { ok: false; error: string }> {
+    // Offline, nothing is sent or queued: the seller is told why, and tries again once back online.
+    const net = await NetInfo.fetch();
+    if (net.isConnected === false) {
+      return { ok: false, error: "You're offline. Changes can be made once you're back online." };
+    }
     setBusy(true);
     try {
       const r = await api<ActionResponse>(path, { method: "POST", body: body ?? {} });

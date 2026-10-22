@@ -62,7 +62,15 @@
           "microphonePermission": false
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#FF5B32",
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "scheme": "mastore",
     "experiments": {

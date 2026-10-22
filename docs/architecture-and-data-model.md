@@ -278,6 +278,8 @@ A projection. Recomputable at any time from the order line, the SKU cost, and th
 - `analyst_digests`: `(id, workspace_id, period_start, period_end, findings jsonb, summary text, model text, sent_at, opened_at)`.
 - `audit_events`: `(id, workspace_id, actor_user_id null, action, object_type, object_id, before_hash, after_hash, ip, user_agent, created_at)`. Every mutation through a Server Action writes one. Retained 12 months. Defined in the security document.
 - `system_notices`: `(id, scope, channel null, channel_account_id null, severity, message, link, starts_at, ends_at)`. Drives banners on the sync page, which is the status page in v1. Defined in the reliability document.
+- `app_devices`: `(id, workspace_id, user_id, token, platform, created_at, last_seen_at)`, unique `(workspace_id, token)`. A phone app's Expo push token for the workspace it registered from. Deleted when the push service says the token is gone. Server only (no Data API access). Added 22 Oct 2026.
+- `app_notification_settings`: `(workspace_id, user_id, off text[], quiet, quiet_start, quiet_end, updated_at)`, primary key `(workspace_id, user_id)`. Which notification kinds a user turned off and their quiet hours (UK time, default 22 to 7; "sold twice" and "disconnected" ignore them). No row means every kind on, quiet hours on. Server only. Added 22 Oct 2026.
 - `order_buyer_details`: `(order_id pk, workspace_id, name, address jsonb, email, phone, purge_after)`. Exists in the schema so PII never lands in `orders`, but nothing writes to it in v1. When a channel requires buyer details for a feature, the security document's section 2 controls come into force first.
 
 ## 13. The connector contract

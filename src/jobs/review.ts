@@ -1,7 +1,9 @@
 import { getListing, listingsInReview, recordListingReview, toListingRef } from "@/db/listings";
 import { logActivity } from "@/db/ops";
 import type { Channel } from "@/domain/channels/types";
+import { notification } from "@/domain/notifications";
 import { withContext } from "@/lib/log";
+import { productOfSku, pushNotify } from "./app-notify";
 import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
@@ -39,6 +41,9 @@ export async function checkListingsInReview(): Promise<{ checked: number; live: 
         skuId: listing.sku_id,
         message: `${label}: ${title} is now live for buyers.`,
       });
+      const productId = await productOfSku(listing.sku_id);
+      if (productId)
+        await pushNotify(listing.workspace_id, notification.listingLive({ marketplace: label, title, productId }));
     } else if (review.state === "processing") {
       if (before?.state !== "processing") await recordListingReview(row.id, review);
     } else if (review.state === "problem") {
