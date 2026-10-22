@@ -119,11 +119,12 @@ export async function resolveLinkedUnmatchedSales(workspaceId: string, channelAc
 /** The seller has dealt with it. Stays quiet for a day if the same thing happens again. */
 export async function dismissIncident(workspaceId: string, incidentId: string): Promise<boolean> {
   const sql = db();
+  // A disconnected marketplace closes by itself once it is connected again: it is never dismissed.
   const rows = await sql`
     update public.incidents
     set status = 'resolved', resolved_at = now(),
         details = details || jsonb_build_object('dismissed_at', now()::text)
-    where id = ${incidentId} and workspace_id = ${workspaceId} and status <> 'resolved'
+    where id = ${incidentId} and workspace_id = ${workspaceId} and status <> 'resolved' and kind <> 'auth_revoked'
     returning id`;
   return rows.length > 0;
 }
@@ -229,7 +230,11 @@ export interface OpenProblem {
   order_id: string | null;
 }
 
-/** Problems not resolved or dismissed, newest first, with what the seller needs to recognise them. */
+/**
+ * Problems not resolved or dismissed, newest first, with what the seller needs to recognise them.
+ * A stopped update (push_dead) is shown under Needs attention instead, so it is left out here, before
+ * the limit, where many of them would otherwise crowd real problems out.
+ */
 export async function listOpenProblems(workspaceId: string, limit = 50): Promise<OpenProblem[]> {
   return db()<OpenProblem[]>`
     select i.id, i.kind, i.severity, i.status, i.details, i.created_at,
@@ -243,7 +248,7 @@ export async function listOpenProblems(workspaceId: string, limit = 50): Promise
     left join public.products p on p.id = s.product_id
     left join public.ledger_events e
       on i.kind = 'oversell' and e.workspace_id = i.workspace_id and e.seq = (i.details->>'event_seq')::bigint
-    where i.workspace_id = ${workspaceId} and i.status <> 'resolved'
+    where i.workspace_id = ${workspaceId} and i.status <> 'resolved' and i.kind <> 'push_dead'
     order by i.severity, i.created_at desc
     limit ${limit}`;
 }

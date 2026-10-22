@@ -43,10 +43,14 @@ export function useScreen<T>(path: string): ScreenState<T> & {
     [path],
   );
 
-  // A different workspace is different data: start again.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace id is the reason to reload
+  // A different workspace is different data: start again. The same screen asking for something else
+  // (Orders' period) keeps what it shows while the new answer loads.
+  const shownFor = useRef(me.workspace.id);
   useEffect(() => {
-    setState({ status: "loading" });
+    const sameWorkspace = shownFor.current === me.workspace.id;
+    shownFor.current = me.workspace.id;
+    if (sameWorkspace) setState((s) => (s.status === "ready" ? { ...s, refreshing: false } : { status: "loading" }));
+    else setState({ status: "loading" });
     load(false);
   }, [load, me.workspace.id]);
 
@@ -57,6 +61,9 @@ export function useScreen<T>(path: string): ScreenState<T> & {
     if (focused.current) load(false);
   }, [version, load]);
 
+  // The latest load, so a new path doesn't re-run the focus effect and load twice.
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const first = useRef(true);
   useFocusEffect(
     useCallback(() => {
@@ -64,12 +71,12 @@ export function useScreen<T>(path: string): ScreenState<T> & {
       if (first.current) first.current = false;
       else {
         // Coming back into view: reload, which also covers live changes missed while away.
-        load(false);
+        loadRef.current(false);
       }
       return () => {
         focused.current = false;
       };
-    }, [load]),
+    }, []),
   );
 
   return { ...state, refresh: () => load(true), reload: () => load(false) };

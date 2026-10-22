@@ -1,11 +1,10 @@
-import type { ActivityItem, HomeResponse } from "@/contract/app-v1";
+import type { HomeResponse } from "@/contract/app-v1";
 import { db } from "@/db/client";
 import { countStoppedUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests } from "@/db/sales";
-import { listMembers } from "@/db/team";
 import { channelName } from "@/domain/channels/names";
 import { waitingCount } from "@/lib/operations/review";
-import { ukDateTime } from "@/lib/time";
+import { activityFor } from "./orders";
 
 /**
  * Everything Home shows, in one call, with the same counts and rules as the web Dashboard
@@ -13,7 +12,7 @@ import { ukDateTime } from "@/lib/time";
  */
 export async function homeFor(workspaceId: string): Promise<HomeResponse> {
   const sql = db();
-  const [counts, stopped, toCheck, cancels, activity, members] = await Promise.all([
+  const [counts, stopped, toCheck, cancels, activity] = await Promise.all([
     sql<{ marketplaces: number; listings: number; problems: number; queued: number; returns: number }[]>`
       select
         (select count(*)::int from public.channel_accounts
@@ -30,27 +29,9 @@ export async function homeFor(workspaceId: string): Promise<HomeResponse> {
     countStoppedUpdates(workspaceId),
     waitingCount(workspaceId),
     pendingCancelRequests(workspaceId),
-    sql<
-      {
-        id: string;
-        level: ActivityItem["level"];
-        message: string;
-        created_at: Date;
-        actor: string | null;
-        product_id: string | null;
-      }[]
-    >`
-      select l.id, l.level, l.message, l.created_at, l.context->>'actor_user_id' as actor, s.product_id
-      from public.activity_log l
-      left join public.skus s on s.id = l.sku_id
-      where l.workspace_id = ${workspaceId}
-      order by l.created_at desc
-      limit 30`,
-    listMembers(workspaceId),
+    activityFor(workspaceId, 0, 30),
   ]);
   const c = counts[0];
-  // With a team, each change made by a person says who made it (as the web does).
-  const emailOf = new Map(members.length > 1 ? members.map((m) => [m.user_id, m.email ?? ""]) : []);
   return {
     stats: {
       marketplaces: c?.marketplaces ?? 0,
@@ -67,16 +48,6 @@ export async function homeFor(workspaceId: string): Promise<HomeResponse> {
       orderId: p.orderId,
       title: p.title,
     })),
-    activity: activity.map((a) => {
-      const email = a.actor ? emailOf.get(a.actor) : undefined;
-      return {
-        id: a.id,
-        level: a.level,
-        message: a.message,
-        when: ukDateTime(a.created_at),
-        productId: a.product_id,
-        by: email && !a.message.includes(email) ? email : null,
-      };
-    }),
+    activity: activity.items,
   };
 }
