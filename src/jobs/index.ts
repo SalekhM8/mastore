@@ -1,4 +1,5 @@
 import { CHANNELS } from "@/domain/channels/types";
+import { appNotify } from "./app-notify";
 import { closurePass } from "./closure";
 import { shopHealthCheck } from "./health";
 import { importListings, makeListingDiscovery } from "./import";
@@ -15,6 +16,7 @@ import { weeklyEmails } from "./weekly";
 /** Every Inngest function the app serves. Registered at /api/inngest. */
 export const functions = [
   webhookIngest,
+  appNotify,
   importListings,
   lifecycleEmails,
   syncStopPass,

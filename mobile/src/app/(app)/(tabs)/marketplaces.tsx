@@ -78,7 +78,9 @@ export default function Marketplaces() {
       ) : null}
       {screen.status === "ready" ? (
         <>
-          {screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}
+          {screen.error ? (
+            <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
+          ) : null}
           {screen.data.importedToCheck > 0 ? <ImportCheckBanner n={screen.data.importedToCheck} /> : null}
           {screen.data.accounts.length === 0 ? (
             <Card>

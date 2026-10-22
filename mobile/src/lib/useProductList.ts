@@ -2,9 +2,11 @@ import type { ProductRow, ProductsResponse } from "@contract/app-v1";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "./api";
+import { readCache, saveCache } from "./cache";
 import { useLiveVersion } from "./live";
 import type { ProductFilters } from "./productFilters";
 import { useMe } from "./session";
+import { offlineAt } from "./useScreen";
 
 const BATCH = 50;
 /** The server's most per call: a reload brings back up to this many of the rows already loaded. */
@@ -67,13 +69,33 @@ export function useProductList(q: string, filters: ProductFilters) {
         loaded.current = r.items.length;
         const { items, next, ...meta } = r;
         setState({ status: "ready", items, meta, next, refreshing: false, loadingMore: false, error: null });
+        // The plain list (no search or filter) is what is shown offline.
+        if (!q.trim() && !filters.stock && !filters.market) saveCache(me.workspace.id, "products", r);
       } catch (e) {
         if (gen !== generation.current) return;
         const error = e instanceof ApiError ? e : new ApiError("server", "Mastore couldn't load this just now.");
-        setState((s) => (s.status === "ready" ? { ...s, refreshing: false, error } : { status: "error", error }));
+        setState((s) => {
+          if (s.status === "ready") return { ...s, refreshing: false, error };
+          const cached =
+            error.code === "offline" || error.code === "no_session"
+              ? readCache<ProductsResponse>(me.workspace.id, "products")
+              : null;
+          if (!cached) return { status: "error", error };
+          const { items, ...meta } = cached.data;
+          // Read-only: no more batches while offline.
+          return {
+            status: "ready",
+            items,
+            meta,
+            next: null,
+            refreshing: false,
+            loadingMore: false,
+            error: offlineAt(cached.at),
+          };
+        });
       }
     },
-    [q, filters],
+    [q, filters, me.workspace.id],
   );
 
   // Read in loadMore, so two end-of-list calls in a row can't both start the same batch.

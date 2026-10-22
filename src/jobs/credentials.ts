@@ -1,5 +1,5 @@
 import type { AccountContext } from "@/connectors/contract";
-import { loadAccountContext, saveCredentials, setAccountStatus } from "@/db/channel-accounts";
+import { loadAccountContext, saveCredentials } from "@/db/channel-accounts";
 import type { Channel, PushResult } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
 import { getConnector } from "./connectors";
@@ -31,8 +31,17 @@ export async function loadFreshAccount(channel: Channel, channelAccountId: strin
   const refreshed = await connector.refreshCredentials(context.credentials);
   if (refreshed.kind !== "ok") {
     log.warn({ result: refreshed.kind }, "token refresh failed");
-    if (refreshed.kind === "auth_revoked")
-      await setAccountStatus(channelAccountId, "auth_revoked", "token refresh rejected");
+    if (refreshed.kind === "auth_revoked") {
+      // The shop stopped accepting Mastore's sign-in: marked for reconnecting and, the first time,
+      // the seller gets one problem, one email and one notification (not only when an update fails later).
+      const { reportSignInLost } = await import("./alerts");
+      await reportSignInLost({
+        workspaceId: row.workspace_id,
+        channelAccountId,
+        channel,
+        detail: "token refresh rejected",
+      });
+    }
     return { ok: false, reason: "refresh_failed", result: refreshed as PushResult };
   }
   await saveCredentials({ workspaceId: row.workspace_id, channelAccountId, bundle: refreshed.value });

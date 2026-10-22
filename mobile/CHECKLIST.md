@@ -63,9 +63,13 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 ## Stage 7: Push, Face ID, offline
 
-- [ ] Device tokens migration (human review), notifications and preferences, quiet hours
-- [ ] Offline read-only cache
-- [ ] Journeys 2, 5, 6, 11 with notifications
+- [ ] Device tokens migration: written, applied to the local database only; production waits for the founder's review
+- [ ] Seven notifications sent from the jobs that detect them (sale, sold twice, buyer cancel, disconnected, update stopped, return, listing live), once each, never holding up the job (built; sender and settings tested with a faked push service)
+- [ ] Notifications offer on Home, More › Notifications with each kind and quiet hours (built; preview)
+- [ ] Taps open the right screen, including a tap that launched the app (built; needs a real phone)
+- [ ] Push tokens need the Expo project id (`eas init` with the founder's Expo account); until then the app says the phone can't get notifications
+- [ ] Offline: each screen shows the last data it saw, read-only, with "You're offline. This is how things looked at …"; changes refused with a reason; offline launch opens on the saved data; all of it wiped at sign-out (built; needs a real phone)
+- [ ] Journeys 2, 5, 6, 11 with notifications on a real phone
 
 ## Stage 8: Polish
 

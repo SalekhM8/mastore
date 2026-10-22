@@ -124,7 +124,9 @@ export default function Products() {
       {ready ? <FilterSummary meta={ready.meta} /> : null}
       {ready && ready.meta.importedToCheck > 0 ? <ImportCheckBanner n={ready.meta.importedToCheck} /> : null}
       {flash ? <Notice kind={flash.kind}>{flash.text}</Notice> : null}
-      {ready?.error ? <Notice kind="error">{ready.error.message}</Notice> : null}
+      {ready?.error ? (
+        <Notice kind={ready.error.code === "offline" ? "info" : "error"}>{ready.error.message}</Notice>
+      ) : null}
     </View>
   );
 

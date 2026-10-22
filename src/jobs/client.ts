@@ -14,7 +14,16 @@ export const EVENTS = {
   webhookReceived: "sync/webhook.received",
   accountConnected: "sync/account.connected",
   importRequested: "sync/import.requested",
+  appNotify: "sync/app.notify",
 } as const;
+
+export const AppNotifyData = z.object({
+  workspaceId: z.string().uuid(),
+  kind: z.enum(["sale", "oversell", "cancel_request", "disconnected", "update_stopped", "return", "listing_live"]),
+  title: z.string().max(200),
+  body: z.string().max(500),
+  url: z.string().max(200).regex(/^\//),
+});
 
 export const PushRequestedData = z.object({
   jobId: z.string().uuid(),
