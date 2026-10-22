@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeProblem, type ProblemInput, reconnectHref } from "@/app/app/sync/problems";
+import { describeProblem, type ProblemInput, reconnectHref } from "@/domain/ops/problems";
 import { renderAlert, renderWeekly } from "@/emails/lifecycle";
 import { nextHealthCheckAt } from "@/jobs/health";
 

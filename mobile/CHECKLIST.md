@@ -41,8 +41,11 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 ## Stage 4: Orders, Updates, Returns
 
-- [ ] Orders, buyer cancel requests, Updates, problems, Returns
-- [ ] Journeys 6, 7
+- [ ] Orders: cancel requests, the way into Updates and Returns, Sales figures where the workspace has them (nothing said where it doesn't) (built; endpoints tested; preview)
+- [ ] Updates: problems in the web's words with Dismiss, stopped updates with Retry (as the seller, through retry_push_job), recent updates, all activity (built; endpoints tested; preview)
+- [ ] Returns: Put back on sale through the ledger, Don't restock (built; endpoints tested; preview)
+- [ ] Not yet in the app, by stage: Reconnect and the import check from a problem (stage 5: the problem says to use mastorehq.com meanwhile)
+- [ ] Journeys 6, 7 (journey 6 starts from a notification, stage 7: until then, from Home's or Orders' banner)
 
 ## Stage 5: Marketplaces
 
@@ -67,3 +70,4 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 ## Stage 9: Stores
 
 - [ ] Icons, screenshots, listings, privacy labels, review notes, demo account, submitted, approved
+- [ ] No "later test build" or placeholder wording left anywhere in a store build

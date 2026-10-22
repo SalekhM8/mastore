@@ -6,6 +6,7 @@ import { useMe } from "../../../lib/session";
 import { useScreen } from "../../../lib/useScreen";
 import { colour, radius, space } from "../../../theme/tokens";
 import { Button } from "../../../ui/Button";
+import { CancelRequests } from "../../../ui/CancelRequests";
 import { IconAlert, IconBell, IconChevron, IconLink, IconSync, IconTag } from "../../../ui/icons";
 import { Card, Notice, Screen, Skeleton } from "../../../ui/primitives";
 import { Stat, useStatWidth } from "../../../ui/Stat";
@@ -14,15 +15,15 @@ import { UnlockOffer } from "../../../ui/UnlockOffer";
 
 /**
  * Where each Home card and banner leads. Until a stage builds the screen itself, the tab it lives in
- * (docs/mobile-app.md section 8): import check and marketplaces in stage 5, updates and returns in 4.
- * Products is built (stage 2).
+ * (docs/mobile-app.md section 8): import check and marketplaces in stage 5.
  */
 const GO = {
   marketplaces: "/marketplaces",
   products: "/products",
   importCheck: "/marketplaces",
-  updates: "/orders",
-  returns: "/orders",
+  updates: "/updates",
+  returns: "/returns",
+  activity: "/activity",
 } as const;
 
 /** Home: the web Dashboard, feature for feature, for the phone. */
@@ -106,21 +107,21 @@ function HomeBody({ home }: { home: HomeResponse }) {
           label="Updates waiting"
           value={s.updatesWaiting}
           icon={icon(IconSync)}
-          onPress={() => router.navigate(GO.updates)}
+          onPress={() => router.push(GO.updates)}
         />
         <Stat
           label="Needs attention"
           value={s.needsAttention}
           icon={icon(IconAlert)}
           tone={s.needsAttention > 0 ? "bad" : "default"}
-          onPress={() => router.navigate(GO.updates)}
+          onPress={() => router.push(GO.updates)}
         />
         <Stat
           label="Problems"
           value={s.problems}
           icon={icon(IconBell)}
           tone={s.problems > 0 ? "warn" : "default"}
-          onPress={() => router.navigate(GO.updates)}
+          onPress={() => router.push(GO.updates)}
         />
         {s.returnsToDecide > 0 ? (
           <Stat
@@ -128,7 +129,7 @@ function HomeBody({ home }: { home: HomeResponse }) {
             value={s.returnsToDecide}
             icon={icon(IconAlert)}
             tone="warn"
-            onPress={() => router.navigate(GO.returns)}
+            onPress={() => router.push(GO.returns)}
           />
         ) : null}
       </View>
@@ -138,7 +139,7 @@ function HomeBody({ home }: { home: HomeResponse }) {
           Activity
         </Text>
         {home.activity.length > 0 ? (
-          <Button tone="plain" label="See all" onPress={() => router.navigate(GO.updates)} />
+          <Button tone="plain" label="See all" onPress={() => router.push(GO.activity)} />
         ) : null}
       </View>
       {home.activity.length === 0 ? (
@@ -214,34 +215,6 @@ function ImportCheckBanner({ n }: { n: number }) {
   );
 }
 
-function CancelRequests({ requests }: { requests: HomeResponse["cancelRequests"] }) {
-  const n = requests.length;
-  return (
-    <View style={styles.warn} accessibilityRole="alert">
-      <View style={styles.message}>
-        <IconAlert size={20} color={colour.warnInk} />
-        <Text variant="bodyStrong" style={styles.flex}>
-          Don't post {n === 1 ? "this order" : `these ${n} orders`}: the buyer asked to cancel, and you need to cancel{" "}
-          {n === 1 ? "it" : "them"}
-        </Text>
-      </View>
-      {requests.map((p) => (
-        <Text key={`${p.channel}-${p.orderId}`} variant="small" tone="ink2">
-          {p.channelName} order {p.orderId}
-          {p.title ? ` · ${p.title}` : ""}
-          {p.channel === "amazon"
-            ? ". Cancel it in Amazon Seller Central (Orders > Manage orders > Cancel order)."
-            : `. Cancel it on ${p.channelName}.`}
-        </Text>
-      ))}
-      <Text variant="small" tone="ink2">
-        The marketplace does not cancel it for you. Once it confirms the cancellation, Mastore puts the stock back and
-        this goes away.
-      </Text>
-    </View>
-  );
-}
-
 function HomeLoading() {
   const width = useStatWidth();
   return (
@@ -271,5 +244,4 @@ const styles = StyleSheet.create({
   empty: { alignItems: "center", paddingVertical: space.xxl },
   center: { textAlign: "center" },
   banner: { backgroundColor: colour.orange100, borderRadius: radius.field, padding: space.l, gap: space.s },
-  warn: { backgroundColor: colour.warnTint, borderRadius: radius.field, padding: space.l, gap: space.s },
 });

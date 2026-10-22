@@ -33,6 +33,9 @@ export default function SignedInLayout() {
             <Stack.Screen name="edit/[id]" options={{ gestureEnabled: false }} />
             <Stack.Screen name="scan" />
             <Stack.Screen name="publish-many" />
+            <Stack.Screen name="updates" />
+            <Stack.Screen name="activity" />
+            <Stack.Screen name="returns" />
             <Stack.Screen
               name="sell/[id]"
               options={{ presentation: "modal", contentStyle: { backgroundColor: colour.page } }}

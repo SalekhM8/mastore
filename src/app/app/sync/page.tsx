@@ -14,44 +14,17 @@ import {
 } from "@/components/ui";
 import { listOpenProblems } from "@/db/ops";
 import { stoppedUpdates } from "@/db/push-jobs";
+import { describeProblem, reconnectHref } from "@/domain/ops/problems";
+import { describeChange, describeError, JOB_STATUS } from "@/domain/ops/updates";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ukDateTime, ukTime } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspace";
 import { dismissProblem, retryJob } from "./actions";
-import { describeProblem, reconnectHref } from "./problems";
 
-const JOB: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" | "yellow" }> = {
-  queued: { label: "Waiting", tone: "neutral" },
-  running: { label: "Sending…", tone: "yellow" },
-  succeeded: { label: "Done", tone: "ok" },
-  failed: { label: "Trying again", tone: "warn" },
-  superseded: { label: "Replaced by a newer update", tone: "neutral" },
-  dead: { label: "Stopped", tone: "bad" },
-};
-
-function describeError(e: unknown): string {
-  if (e && typeof e === "object" && "message" in e && typeof (e as { message: unknown }).message === "string")
-    return (e as { message: string }).message;
-  return "";
-}
-
-function describeChange(kind: string, desired: { quantity?: number } | null): string {
-  switch (kind) {
-    case "delist":
-      return "End listing";
-    case "stock":
-    case "relist":
-      return `Quantity → ${desired?.quantity ?? 0}`;
-    case "listing_create":
-      return "Publish listing";
-    case "listing_update":
-      return "Update details";
-    case "price":
-      return "Update price";
-    default:
-      return kind;
-  }
-}
+/** The web's badge has a yellow where the shared tone says orange. */
+const JOB = Object.fromEntries(
+  Object.entries(JOB_STATUS).map(([k, v]) => [k, { ...v, tone: v.tone === "orange" ? ("yellow" as const) : v.tone }]),
+);
 
 export default async function UpdatesPage(props: PageProps<"/app/sync">) {
   const { workspace, role } = await requireWorkspace();
@@ -73,9 +46,8 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
     stoppedUpdates(ws),
     listOpenProblems(ws),
   ]);
-  // A stopped update shows once, under Needs attention with its Retry. Its problem closes by itself
-  // when an update to that listing goes through, so it is not listed here as well.
-  const problems = openProblems.filter((p) => p.kind !== "push_dead");
+  // A stopped update shows once, under Needs attention with its Retry (listOpenProblems leaves it out).
+  const problems = openProblems;
 
   return (
     <div>

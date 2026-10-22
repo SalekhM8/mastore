@@ -13,7 +13,7 @@ export function Back({ label, fallback }: { label: string; fallback: string }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Back to ${label}`}
+      accessibilityLabel={label === "Back" ? "Back" : `Back to ${label}`}
       onPress={() => (router.canGoBack() ? router.back() : router.replace(fallback as never))}
       hitSlop={8}
       style={({ pressed }) => [styles.back, pressed ? styles.pressed : null]}

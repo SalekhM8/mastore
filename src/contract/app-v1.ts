@@ -329,3 +329,92 @@ export interface PublishManyResponse {
 export interface PublishManyRequest {
   pairs: { productId: string; accountId: string }[];
 }
+
+/** A buyer's request to cancel that the marketplace has not confirmed yet. */
+export interface CancelRequest {
+  channel: string;
+  channelName: string;
+  orderId: string;
+  title: string | null;
+}
+
+/** Orders: the web's Sales page (figures only where the workspace has them), cancel requests, and the way to Updates and Returns. */
+export interface OrdersResponse {
+  cancelRequests: CancelRequest[];
+  /** Null where the workspace doesn't have the Sales figures: the tab shows nothing about why. */
+  sales: {
+    days: 7 | 30 | 90;
+    tiles: { label: string; value: string; change: { text: string; up: boolean } | null; hint: string | null }[];
+    daily: { day: string; label: string; revenueMinor: number; revenue: string; units: number }[];
+    peak: string;
+    byMarketplace: {
+      channel: string;
+      channelName: string;
+      revenue: string;
+      share: number;
+      orders: number;
+      units: number;
+    }[];
+    best: string | null;
+    bestSellers: { productId: string | null; title: string; units: number; revenue: string }[];
+  } | null;
+  returnsToDecide: number;
+  needsAttention: number;
+  problems: number;
+}
+
+/** One problem on Updates, worded as the web words it. */
+export interface ProblemItem {
+  id: string;
+  title: string;
+  body: string;
+  severe: boolean;
+  when: string;
+  /** "happened 3 times, last at 12 Oct, 15:35". */
+  repeats: string | null;
+  /** Where the fix is: a product, the products list, or a step the app can't do yet (said in `note`). */
+  open: { kind: "product"; productId: string; label: string } | { kind: "products"; label: string } | null;
+  note: string | null;
+  dismissible: boolean;
+}
+
+export interface UpdatesResponse {
+  problems: ProblemItem[];
+  stopped: {
+    id: string;
+    when: string;
+    channelName: string;
+    listing: string;
+    productId: string | null;
+    change: string;
+    why: string;
+  }[];
+  recent: {
+    id: string;
+    when: string;
+    channelName: string;
+    listing: string;
+    change: string;
+    status: { label: string; tone: StatusTone };
+    /** "Tried 2 times, trying again at 15:40", or a stopped update's reason. */
+    detail: string | null;
+    failed: boolean;
+  }[];
+}
+
+export interface ActivityResponse {
+  items: ActivityItem[];
+  next: number | null;
+}
+
+export interface ReturnsResponse {
+  pending: ReturnItem[];
+  decided: (ReturnItem & { outcome: string })[];
+}
+
+export interface ReturnItem {
+  id: string;
+  title: string;
+  /** "eBay · order 12-3456 · ×1 · 12 Oct, 15:35 · Not as described" */
+  line: string;
+}
