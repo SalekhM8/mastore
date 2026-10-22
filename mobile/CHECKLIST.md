@@ -55,8 +55,11 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 ## Stage 6: Team, Account, Help, member and locked
 
-- [ ] Team, Account (closure without subscription wording), Help
-- [ ] Journeys 9, 10
+- [ ] Team: members, invite with seats as counts (no plan named), send again, cancel, remove (confirmed), rename (built; endpoints tested; preview)
+- [ ] Account: password link, weekly email, data export through the share sheet, close or cancel closing (no subscription wording), leave (built; endpoints tested; preview; the share sheet needs a real phone)
+- [ ] Help: how-tos true of the app as built, contact email, privacy policy (built)
+- [ ] Switching workspace and signing out live on More (not repeated on Team and Account)
+- [ ] Journeys 9, 10 on a real phone
 
 ## Stage 7: Push, Face ID, offline
 

@@ -1,7 +1,8 @@
 import type { HomeResponse } from "@contract/app-v1";
-import { router } from "expo-router";
-import { useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { useFlash } from "../../../lib/flash";
 import { useMe } from "../../../lib/session";
 import { useScreen } from "../../../lib/useScreen";
 import { colour, radius, space } from "../../../theme/tokens";
@@ -29,6 +30,9 @@ const GO = {
 export default function Home() {
   const me = useMe();
   const screen = useScreen<HomeResponse>("home");
+  // "You have left …", after leaving another workspace; gone once Home is left.
+  const [flash, clearFlash] = useFlash("home");
+  useFocusEffect(useCallback(() => clearFlash, [clearFlash]));
 
   return (
     <Screen
@@ -39,6 +43,7 @@ export default function Home() {
       <Text variant="largeTitle" accessibilityRole="header">
         {me.workspace.name}
       </Text>
+      {flash ? <Notice kind={flash.kind}>{flash.text}</Notice> : null}
       <UnlockOffer />
       {screen.status === "loading" ? <HomeLoading /> : null}
       {screen.status === "error" ? (

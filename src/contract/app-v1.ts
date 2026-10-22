@@ -504,3 +504,29 @@ export interface ImportDecision {
   merge: boolean;
   stock: number | null;
 }
+
+/** Team: the web's /app/team. Seats are plain counts; nothing names a plan. */
+export interface TeamResponse {
+  isOwner: boolean;
+  workspaceName: string;
+  /** Inviting is open to this workspace (its owner sees the invite form). */
+  canInvite: boolean;
+  /** "4 of 5 logins used", with invites waiting. Null when inviting isn't open. */
+  seats: { used: number; total: number } | null;
+  members: { userId: string; email: string | null; owner: boolean; you: boolean }[];
+  /** Waiting invites (owner only). */
+  invites: { id: string; email: string; invited: string; until: string }[];
+}
+
+/** Account: the web's /app/account, without anything about subscriptions. */
+export interface AccountResponse {
+  email: string | null;
+  workspaceName: string;
+  isOwner: boolean;
+  weeklyEmail: boolean;
+  /** When a requested closure takes effect, "22 November 2026", or null. */
+  closesOn: string | null;
+  closureDays: number;
+  /** Who a member asks to be invited again. */
+  ownerEmail: string | null;
+}

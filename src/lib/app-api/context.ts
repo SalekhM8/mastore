@@ -1,7 +1,7 @@
 import { createClient, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { type AppErrorCode, WORKSPACE_HEADER } from "@/contract/app-v1";
 import { membershipsForUser } from "@/db/memberships";
-import { accessFor, billingState, currentPlan } from "@/domain/billing";
+import { accessFor, type BillingState, billingState, currentPlan } from "@/domain/billing";
 import { type Feature, PLANS } from "@/domain/plans";
 import { billingConfigured } from "@/lib/stripe";
 import { SUPABASE_JWKS } from "@/lib/supabase/jwks";
@@ -26,6 +26,8 @@ export interface AppContext {
   workspaces: readonly { id: string; name: string }[];
   /** Founder and test workspaces (billing exempt): they may connect marketplaces not yet open to all. Never sent to the app. */
   exempt: boolean;
+  /** For the operations that need it (seats, closing the workspace). Never sent to the app. */
+  billing: BillingState;
 }
 
 const STATUS: Record<AppErrorCode, number> = {
@@ -158,6 +160,7 @@ export async function appContextFor(
     features: locked ? [] : PLANS[currentPlan(state, now)].features,
     workspaces: rows.map((r) => ({ id: r.id, name: r.name })),
     exempt: state.exempt,
+    billing: state,
   };
 }
 
