@@ -28,6 +28,17 @@ export default function SignedInLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="product/[id]" />
             <Stack.Screen name="removed" />
+            {/* A new product's questions: no swipe back, so a stray swipe can't throw away what was typed. */}
+            <Stack.Screen name="new" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="edit/[id]" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="scan" />
+            <Stack.Screen name="publish-many" />
+            <Stack.Screen
+              name="sell/[id]"
+              options={{ presentation: "modal", contentStyle: { backgroundColor: colour.page } }}
+            />
+            <Stack.Screen name="choose" options={{ ...SHEET, sheetAllowedDetents: [0.75, 1] }} />
+            <Stack.Screen name="category" options={{ ...SHEET, sheetAllowedDetents: [0.75, 1] }} />
             <Stack.Screen name="filter" options={{ ...SHEET, sheetAllowedDetents: [0.7, 1] }} />
             <Stack.Screen name="stock/[id]" options={SHEET} />
             <Stack.Screen name="end/[id]" options={SHEET} />

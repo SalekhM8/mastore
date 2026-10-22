@@ -2,51 +2,22 @@ import Link from "next/link";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { PublishSelectedButton } from "@/components/app/PublishSelectedButton";
 import { ButtonLink, Card, Notice, PageHeader, Table, Td, Th } from "@/components/ui";
-import { type ChannelPlan, planProduct } from "@/jobs/listing-plan";
+import type { ChannelPlan } from "@/jobs/listing-plan";
+import { planAll, publishCell } from "@/lib/operations/publish-many";
 import { requireWorkspace } from "@/lib/workspace";
 import { publishMany } from "../publish-actions";
 
-/** Plan many products at once, a few at a time so marketplaces are not flooded. */
-async function planAll(workspaceId: string, ids: string[]) {
-  const out: { id: string; title: string; plans: ChannelPlan[] }[] = [];
-  const queue = [...ids];
-  async function worker() {
-    for (let id = queue.shift(); id; id = queue.shift()) {
-      const r = await planProduct(workspaceId, id);
-      if (r) out.push({ id, title: r.product.title, plans: r.plans });
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(6, ids.length) }, worker));
-  return ids.map((id) => out.find((o) => o.id === id)).filter((x): x is NonNullable<typeof x> => Boolean(x));
-}
+const TONE = {
+  ok: "text-ok-ink",
+  ink: "text-ink",
+  ink2: "text-ink-2",
+  bad: "font-medium text-bad-ink",
+  warn: "font-medium text-warn-ink",
+} as const;
 
 function cell(p: ChannelPlan): { text: string; tone: string; publishable: boolean } {
-  const l = p.listing;
-  if (l?.status === "active" && !l.externalId.startsWith("pending:"))
-    return { text: "Live", tone: "text-ok-ink", publishable: false };
-  if (l?.status === "pending") return { text: "Publishing…", tone: "text-ink", publishable: false };
-  if (l?.status === "active" && !l.managed)
-    return { text: "Listed, not synced by Mastore", tone: "text-ink-2", publishable: false };
-  if (p.unavailable) return { text: "Coming next", tone: "text-ink-2", publishable: false };
-  // A failed listing the marketplace already has is retried on the product page, never published twice.
-  if (l?.status === "error" && !l.externalId.startsWith("pending:"))
-    return {
-      text: `Failed: ${l.error ?? "the last update was refused"}`,
-      tone: "font-medium text-bad-ink",
-      publishable: false,
-    };
-  if (p.blocker) return { text: p.blocker.message, tone: "font-medium text-warn-ink", publishable: false };
-  const failed = l?.status === "error" ? `Failed: ${l.error ?? "the marketplace refused it"}. ` : "";
-  if (p.ready)
-    return failed
-      ? { text: `${failed}Ready to try again`, tone: "font-medium text-bad-ink", publishable: true }
-      : { text: "Ready", tone: "text-ok-ink", publishable: true };
-  const why = [...p.problems.map((x) => x.replace(/\.$/, "")), ...p.missing.map((m) => m.label ?? m.name)];
-  return {
-    text: `${failed}Needs: ${why.slice(0, 2).join(", ") || "a detail on the product page"}${why.length > 2 ? "…" : ""}`,
-    tone: failed ? "font-medium text-bad-ink" : "font-medium text-warn-ink",
-    publishable: false,
-  };
+  const c = publishCell(p);
+  return { ...c, tone: TONE[c.tone] };
 }
 
 export default async function BulkPublishPage(props: PageProps<"/app/catalogue/publish">) {

@@ -5,6 +5,7 @@ import { MarketplaceProblem } from "@/components/app/MarketplaceStatus";
 import { Badge } from "@/components/ui";
 import { IconArrowRight } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/SubmitButton";
+import { isUnsynced, SOURCE_LABEL, sellOnBadge, sellOnRow } from "@/domain/listings/sell-on";
 
 export interface PlanView {
   accountId: string;
@@ -49,40 +50,14 @@ export interface PlanView {
 
 const input = "field";
 
-/** A listing already on the marketplace that Mastore does not keep in sync. */
-function unsynced(p: PlanView): boolean {
-  return p.listing?.status === "active" && p.listing.managed === false;
+/** The shared rules need the counts, not the lists. */
+function rowState(p: PlanView) {
+  return { ...p, missingCount: p.missing.length, problemCount: p.problems.length };
 }
 
-/** How each source of a filled value is labelled, in the order they are shown. */
-const SOURCE_LABEL: [string, string][] = [
-  ["saved", "Your answers"],
-  ["product", "From your product"],
-  ["shop_default", "From your shop settings"],
-  ["title", "Suggested from the title, check it"],
-  ["not_applicable", "Marked as not applicable"],
-];
-
 function StatusPill({ p }: { p: PlanView }) {
-  const l = p.listing;
-  if (unsynced(p)) return <Badge tone="muted">Not synced by Mastore</Badge>;
-  if (l?.status === "active" && l.review?.state === "processing")
-    return <Badge tone="orange">Waiting for {p.label}</Badge>;
-  if (l?.status === "active" && l.review?.state === "problem")
-    return <Badge tone="warn">{l.review.badge ?? (l.review.action ? "Needs approval" : "Hidden from buyers")}</Badge>;
-  if (l?.status === "active" && !l.externalId.startsWith("pending:")) return <Badge tone="ok">Live</Badge>;
-  if (l?.status === "pending") return <Badge tone="orange">Publishing…</Badge>;
-  if (l?.status === "error") return <Badge tone="bad">Failed</Badge>;
-  if (p.unavailable) return <Badge tone="muted">Coming next</Badge>;
-  if (p.blocker)
-    return <Badge tone="warn">{p.blocker.badge ?? (p.blocker.action ? "Needs approval" : "Not allowed")}</Badge>;
-  if (p.ready) return <Badge tone="ok">Ready</Badge>;
-  const n = p.missing.length + p.problems.length;
-  return (
-    <Badge tone="warn">
-      Needs {n} thing{n === 1 ? "" : "s"}
-    </Badge>
-  );
+  const b = sellOnBadge(rowState(p));
+  return <Badge tone={b.tone}>{b.label}</Badge>;
 }
 
 function CategoryChooser({ p, onPicked }: { p: PlanView; onPicked: () => void }) {
@@ -209,11 +184,7 @@ function Field({ p, r }: { p: PlanView; r: PlanView["requirements"][number] }) {
 
 function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticked: boolean }) {
   const [showAll, setShowAll] = useState(false);
-  const live = p.listing?.status === "active" && !p.listing.externalId.startsWith("pending:");
-  const pending = p.listing?.status === "pending";
-  // A failed update on a listing the marketplace has is retried under Listed on, never published twice.
-  const failedLive = p.listing?.status === "error" && !p.listing.externalId.startsWith("pending:");
-  const selectable = !p.unavailable && !live && !pending && !p.blocker && !failedLive;
+  const { live, pending, failedLive, selectable } = sellOnRow(rowState(p));
   const filled = p.requirements.filter((r) => p.values[r.name] && !p.missing.includes(r.name));
   const missingReqs = p.requirements.filter((r) => p.missing.includes(r.name));
   return (
@@ -245,7 +216,7 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
           <MarketplaceProblem label={p.label} message={p.blocker.message} action={p.blocker.action} watching={false} />
         </div>
       ) : null}
-      {unsynced(p) ? (
+      {isUnsynced(p) ? (
         <p className="pl-7 t-small text-ink-2">
           Already listed on {p.label} before Mastore. Mastore does not change its stock yet: start syncing it under
           Listed on.

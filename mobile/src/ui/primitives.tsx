@@ -93,7 +93,7 @@ export function Field({
           setFocused(false);
           input.onBlur?.(e);
         }}
-        style={[styles.input, focused ? styles.inputFocused : null, error ? styles.inputError : null]}
+        style={[styles.input, focused ? styles.inputFocused : null, error ? styles.inputError : null, input.style]}
       />
       {error ? (
         <Text variant="small" tone="badInk" accessibilityLiveRegion="polite">

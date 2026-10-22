@@ -16,7 +16,7 @@ import { Stat, useStatWidth } from "../../../ui/Stat";
 import { StockStepper } from "../../../ui/StockStepper";
 import { Text } from "../../../ui/Text";
 
-/** One product: the web's /app/catalogue/[id] for the phone. Sell on and Edit details come in stage 3. */
+/** One product: the web's /app/catalogue/[id] for the phone. Sell on opens as its own screen. */
 export default function Product() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const screen = useScreen<ProductResponse>(`products/${id}`);
@@ -103,6 +103,7 @@ function ProductBody({ p, onChanged }: { p: ProductResponse; onChanged: () => vo
           {p.title}
         </Text>
       </View>
+      <Button tone="tertiary" label="Edit details" onPress={() => router.push(`/edit/${p.id}`)} />
 
       <PhotoCarousel photos={p.photos} title={p.title} />
 
@@ -151,7 +152,7 @@ function ProductBody({ p, onChanged }: { p: ProductResponse; onChanged: () => vo
           ) : null}
         </View>
         <Text variant="small" tone="ink2">
-          {p.itemTypeHelp}
+          {p.itemTypeHelp} Change the type under Edit details.
         </Text>
         {p.description ? <Text tone="ink2">{p.description}</Text> : null}
       </Card>
@@ -181,12 +182,11 @@ function ProductBody({ p, onChanged }: { p: ProductResponse; onChanged: () => vo
         <Text variant="title" accessibilityRole="header">
           Sell on
         </Text>
-        <Card>
-          <Text tone="ink2">
-            Publishing to more marketplaces arrives in a later test build. It works on this product's page on
-            mastorehq.com meanwhile.
-          </Text>
-        </Card>
+        <Text tone="ink2">
+          Mastore picks each marketplace's category and fills its details from this product. Fix anything flagged and
+          publish once.
+        </Text>
+        <Button tone="secondary" label="Choose where to sell" onPress={() => router.push(`/sell/${p.id}`)} />
       </View>
 
       <View style={styles.section}>

@@ -103,20 +103,43 @@ function book(p: ProductForListing): { author?: string; language?: string; title
 async function learnBook(p: ProductForListing, accounts: readonly AccountRow[]): Promise<ProductForListing> {
   const a = p.attributes as Record<string, unknown>;
   if (!isIsbn(p.barcode ?? undefined) || a.book) return p;
+  const book = await lookupIsbn(accounts, p.barcode as string);
+  if (book === undefined) return p;
+  // Remembered even when not found, so the lookup is not repeated on every page view.
+  const found = { ...(book ?? {}), looked_up_at: new Date().toISOString() };
+  const sql = db();
+  await sql`update public.products set attributes = attributes || ${json(sql, { book: found })} where id = ${p.id}`;
+  return { ...p, attributes: { ...a, book: found } };
+}
+
+type Book = { title?: string; author?: string; language?: string };
+
+/** The book behind an ISBN through the first shop that can look one up; null when none found it, undefined when none could ask. */
+async function lookupIsbn(accounts: readonly AccountRow[], isbn: string): Promise<Book | null | undefined> {
   for (const acct of accounts) {
     const connector = getConnector(acct.channel);
     if (!connector?.lookupBook) continue;
     const loaded = await loadFreshAccount(acct.channel, acct.id);
     if (!loaded.ok) continue;
-    const r = await connector.lookupBook(loaded.context, p.barcode as string);
+    const r = await connector.lookupBook(loaded.context, isbn);
     if (r.kind !== "ok") continue;
-    // Remembered even when not found, so the lookup is not repeated on every page view.
-    const found = { ...(r.value ?? {}), looked_up_at: new Date().toISOString() };
-    const sql = db();
-    await sql`update public.products set attributes = attributes || ${json(sql, { book: found })} where id = ${p.id}`;
-    return { ...p, attributes: { ...a, book: found } };
+    return r.value ?? null;
   }
-  return p;
+  return undefined;
+}
+
+/**
+ * An ISBN looked up for a workspace before there is a product (the phone's scan): the same lookup
+ * as planning, through the workspace's connected shops. Undefined when no connected shop can look
+ * books up (only Amazon's catalogue can today).
+ */
+export async function lookupIsbnFor(workspaceId: string, isbn: string): Promise<Book | null | undefined> {
+  if (!isIsbn(isbn)) return undefined;
+  const accounts = await db()<AccountRow[]>`
+    select id, channel, display_name, account_settings from public.channel_accounts
+    where workspace_id = ${workspaceId} and deleted_at is null and status in ('healthy','degraded')
+    order by created_at`;
+  return lookupIsbn(accounts, isbn);
 }
 
 function choices(p: ProductForListing): Record<string, ChannelChoice> {

@@ -380,7 +380,7 @@ describe("Product actions", () => {
     expect(removed.items).toEqual([]);
   });
 
-  it("a one-off set to more than 1 becomes stocked, and the app says where to change it", async () => {
+  it("a one-off set to more than 1 becomes stocked, and says where to change it back", async () => {
     const { owner, ws } = await owned();
     const f = await createListedProduct(ws, "unique", []);
     const res = await stockPOST(
@@ -388,7 +388,7 @@ describe("Product actions", () => {
       params({ id: f.productId }),
     );
     expect((await res.json()).notice).toBe(
-      "Stock set to 3. 0 marketplace updates sent. It is now a stocked item, because you have more than 1. Change this under Edit details on mastorehq.com.",
+      "Stock set to 3. 0 marketplace updates sent. It is now a stocked item, because you have more than 1. Change this under Edit details.",
     );
   });
 });

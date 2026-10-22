@@ -2,12 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createPendingListing } from "@/db/catalogue";
-import { logActivity } from "@/db/ops";
-import { enqueueListingCreateJob } from "@/db/push-jobs";
-import { draftFor, planProduct } from "@/jobs/listing-plan";
-import { requestPushesOrRun } from "@/jobs/push";
+import { publishNotice } from "@/domain/listings/sell-on";
 import { type ChannelAnswers, OperationError, publish } from "@/lib/operations/catalogue";
+import { publishPairs } from "@/lib/operations/publish-many";
 import { requireWorkspace } from "@/lib/workspace";
 
 /**
@@ -56,10 +53,8 @@ export async function publishEverywhere(formData: FormData): Promise<void> {
   const keep = chosen.length ? `keep=${chosen.join(",")}&` : "";
   if (intent === "replan") redirect(`${back}?${keep}r=${Date.now()}#sell-on`);
   if (intent === "save") redirect(`${back}?${keep}saved=1#sell-on`);
-  const notice = r.sent.length ? `Publishing to ${r.sent.join(", ")}.` : "Nothing was published.";
-  redirect(
-    `${back}?${r.blocked.length ? `error=${encodeURIComponent(`${notice} Not ready: ${r.blocked.join(" ")}`)}` : `notice=${encodeURIComponent(notice)}`}`,
-  );
+  const n = publishNotice(r);
+  redirect(`${back}?${n.ok ? "notice" : "error"}=${encodeURIComponent(n.text)}`);
 }
 
 /** Bulk: publish every ticked product/shop pair that is ready. Pairs are "productId:accountId". */
@@ -73,49 +68,12 @@ export async function publishMany(formData: FormData): Promise<void> {
       (x): x is [string, string] =>
         x.length === 2 && /^[0-9a-f-]{36}$/.test(x[0] ?? "") && /^[0-9a-f-]{36}$/.test(x[1] ?? ""),
     );
-  const byProduct = new Map<string, Set<string>>();
-  for (const [pid, aid] of pairs) byProduct.set(pid, (byProduct.get(pid) ?? new Set()).add(aid));
-  const jobIds: string[] = [];
-  let count = 0;
-  for (const [productId, accounts] of byProduct) {
-    const planned = await planProduct(workspace.id, productId);
-    if (!planned) continue;
-    for (const plan of planned.plans) {
-      if (!accounts.has(plan.accountId) || !plan.ready) continue;
-      if (plan.listing && (plan.listing.status === "active" || plan.listing.status === "pending")) continue;
-      // Already on the marketplace with a failed update: publishing would make a second listing.
-      if (plan.listing?.status === "error" && !plan.listing.externalId.startsWith("pending:")) continue;
-      const draft = draftFor(planned.product, plan);
-      const listingId = await createPendingListing({
-        workspaceId: workspace.id,
-        channelAccountId: plan.accountId,
-        skuId: planned.product.sku_id,
-        priceMinor: draft.priceMinor,
-        quantity: draft.quantity,
-        titleSnapshot: planned.product.title,
-      });
-      jobIds.push(
-        await enqueueListingCreateJob({
-          workspaceId: workspace.id,
-          channelAccountId: plan.accountId,
-          channelListingId: listingId,
-          draft,
-          quantity: draft.quantity,
-          ledgerSeq: Number(planned.product.last_event_seq),
-        }),
-      );
-      count++;
-    }
-  }
-  if (jobIds.length) {
-    await logActivity({
-      workspaceId: workspace.id,
-      actorUserId: userId,
-      message: `Publish many: ${count} listing${count === 1 ? "" : "s"} sent.`,
-    });
-    await requestPushesOrRun(jobIds);
-  }
-  const ids = [...byProduct.keys()].map((id) => `ids=${id}`).join("&");
+  const count = await publishPairs(
+    { workspaceId: workspace.id, userId },
+    pairs.map(([productId, accountId]) => ({ productId, accountId })),
+  );
+  const byProduct = new Set(pairs.map(([productId]) => productId));
+  const ids = [...byProduct].map((id) => `ids=${id}`).join("&");
   revalidatePath("/app/catalogue");
   redirect(
     `/app/catalogue/publish?${ids}&notice=${encodeURIComponent(`Publishing ${count} listing${count === 1 ? "" : "s"}. This page updates as they go live.`)}`,
