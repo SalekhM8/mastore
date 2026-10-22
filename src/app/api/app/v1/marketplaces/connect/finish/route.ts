@@ -28,13 +28,13 @@ export const POST = appRoute(
       userId: ctx.userId,
       workspaceId: ctx.workspace.id,
     });
-    const waiting = ok ? await findPendingConnection(pending) : null;
+    const waiting = ok ? await findPendingConnection(pending, "app") : null;
     if (!ok || !waiting) return appError("invalid", refused);
     const label = CHANNEL_LABEL[waiting.channel];
     const known = (await findAccountByExternalId(waiting.channel, waiting.externalAccountId)).some(
       (a) => a.workspace_id === ctx.workspace.id,
     );
-    const claimed = await claimPendingConnection(pending, ctx.workspace.id);
+    const claimed = await claimPendingConnection(pending, ctx.workspace.id, "app");
     if (!claimed) return appError("invalid", refused);
     await logActivity({
       workspaceId: ctx.workspace.id,

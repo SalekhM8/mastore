@@ -241,8 +241,26 @@ export interface PendingConnection {
 }
 
 /**
- * Holds a connection that began on the marketplace (an app-store install) until the seller signs in
- * and confirms the workspace. Returns the raw token for the browser; only its hash is stored.
+ * Who a pending connection is for. A store install waits for a signed-in seller to confirm it on the
+ * web (/connect/confirm). One from the phone app waits only for that app's finish, which proves it
+ * holds the verifier (src/lib/app-connect.ts). Their tokens are hashed under different labels, so
+ * neither path can find, show or claim the other's: an app token reaching the web confirm page (say,
+ * intercepted on its way back to the app) matches nothing there.
+ */
+export type PendingPurpose = "store_install" | "app";
+
+function pendingHash(token: string, purpose: PendingPurpose): string {
+  return createHash("sha256")
+    .update(purpose === "app" ? `app-connect-pending:${token}` : token)
+    .digest("hex");
+}
+
+/** A store install waits an hour for the seller to sign in; the app's finish follows within minutes. */
+const PENDING_MINUTES: Record<PendingPurpose, number> = { store_install: PENDING_CONNECTION_MINUTES, app: 10 };
+
+/**
+ * Holds a connection until it is confirmed (see PendingPurpose). Returns the raw token; only its
+ * hash is stored.
  */
 export async function savePendingConnection(input: {
   channel: Channel;
@@ -250,21 +268,26 @@ export async function savePendingConnection(input: {
   displayName: string;
   marketplace: string | null;
   bundle: CredentialBundle;
+  purpose?: PendingPurpose;
 }): Promise<string> {
+  const purpose = input.purpose ?? "store_install";
   const token = randomBytes(32).toString("base64url");
   const id = randomUUID();
   const { ciphertext, keyId } = encryptCredentials(input.bundle, PENDING_AAD(id), masterKey());
   await db()`
     insert into public.pending_connections
       (id, token_hash, channel, external_account_id, display_name, marketplace, credentials_ciphertext, credentials_key_id, expires_at)
-    values (${id}, ${createHash("sha256").update(token).digest("hex")}, ${input.channel}, ${input.externalAccountId},
+    values (${id}, ${pendingHash(token, purpose)}, ${input.channel}, ${input.externalAccountId},
             ${input.displayName}, ${input.marketplace}, ${ciphertext}, ${keyId},
-            now() + make_interval(mins => ${PENDING_CONNECTION_MINUTES}))`;
+            now() + make_interval(mins => ${PENDING_MINUTES[purpose]}))`;
   return token;
 }
 
 /** What is waiting for this token, without decrypting anything. Null when unknown, used or expired. */
-export async function findPendingConnection(token: string): Promise<PendingConnection | null> {
+export async function findPendingConnection(
+  token: string,
+  purpose: PendingPurpose = "store_install",
+): Promise<PendingConnection | null> {
   const rows = await db()<
     {
       id: string;
@@ -276,7 +299,7 @@ export async function findPendingConnection(token: string): Promise<PendingConne
     }[]
   >`
     select id, channel, external_account_id, display_name, marketplace, expires_at from public.pending_connections
-    where token_hash = ${createHash("sha256").update(token).digest("hex")} and claimed_at is null and expires_at > now()`;
+    where token_hash = ${pendingHash(token, purpose)} and claimed_at is null and expires_at > now()`;
   const r = rows[0];
   return r
     ? {
@@ -297,6 +320,7 @@ export async function findPendingConnection(token: string): Promise<PendingConne
 export async function claimPendingConnection(
   token: string,
   workspaceId: string,
+  purpose: PendingPurpose = "store_install",
 ): Promise<{ accountId: string; pending: PendingConnection } | null> {
   const rows = await db()<
     {
@@ -312,7 +336,7 @@ export async function claimPendingConnection(
   >`
     update public.pending_connections
     set claimed_at = now(), claimed_workspace_id = ${workspaceId}
-    where token_hash = ${createHash("sha256").update(token).digest("hex")} and claimed_at is null and expires_at > now()
+    where token_hash = ${pendingHash(token, purpose)} and claimed_at is null and expires_at > now()
     returning id, channel, external_account_id, display_name, marketplace, expires_at, credentials_ciphertext, credentials_key_id`;
   const r = rows[0];
   if (!r) return null;

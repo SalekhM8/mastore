@@ -13,6 +13,7 @@ import { GET as startGET } from "@/app/connect/[channel]/start/route";
 import type { ChannelConnector } from "@/connectors/contract";
 import { FakeConnector } from "@/connectors/fake";
 import type { MarketplacesResponse, ShopSettingsResponse } from "@/contract/app-v1";
+import { claimPendingConnection, findPendingConnection } from "@/db/channel-accounts";
 import { inngest } from "@/jobs/client";
 import { setConnector } from "@/jobs/connectors";
 import { challengeOf, createConnectTicket } from "@/lib/app-connect";
@@ -292,6 +293,10 @@ describe("Connecting from the app", () => {
       params({}),
     );
     expect(byVictim.status).toBe(400);
+    // Nor can the web's confirm page for store installs, even for someone who intercepted the token.
+    expect(await findPendingConnection(pending)).toBeNull();
+    expect(await claimPendingConnection(pending, attacker.ws)).toBeNull();
+    expect(await claimPendingConnection(pending, victim.ws)).toBeNull();
     // ...and the attacker never sees the pending token: without it, their verifier is worth nothing.
     const guessed = await finishPOST(
       post(attacker.owner, "marketplaces/connect/finish", { pending: "guess", binding, verifier: VERIFIER }),

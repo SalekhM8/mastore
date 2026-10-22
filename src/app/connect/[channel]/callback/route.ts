@@ -159,6 +159,7 @@ async function finish(
       displayName: identity.value.displayName,
       marketplace: identity.value.marketplace,
       bundle: exchanged.value,
+      purpose: "app",
     });
     const binding = createBinding(env().OAUTH_STATE_SECRET, { token: pending, workspaceId, userId, challenge });
     const headers = new Headers({ Location: appReturn({ pending, binding }) });
