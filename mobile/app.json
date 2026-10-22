@@ -45,6 +45,22 @@
         {
           "faceIDPermission": "Mastore uses Face ID so only you can open your shop's app."
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Mastore uses the camera to scan barcodes and to take product photos.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mastore uses your photos when you add them to a product.",
+          "cameraPermission": "Mastore uses the camera to scan barcodes and to take product photos.",
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "mastore",

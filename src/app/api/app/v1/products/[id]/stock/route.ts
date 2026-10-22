@@ -11,10 +11,7 @@ export const POST = appRoute<{ id: string }>(async (req, ctx, { id }) => {
   if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 0 || quantity > 100000) {
     return appError("invalid", "Enter a whole number from 0 to 100,000.");
   }
-  // The app has no Edit details yet (stage 3): it says where to change the type.
-  return act(ctx, async (actor) =>
-    stockSetNotice(await setStock(actor, id, quantity), "under Edit details on mastorehq.com"),
-  );
+  return act(ctx, async (actor) => stockSetNotice(await setStock(actor, id, quantity)));
 });
 
 export const OPTIONS = appPreflight;

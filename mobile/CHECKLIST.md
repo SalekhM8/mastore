@@ -27,15 +27,17 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 - [ ] Products list: search, stock and marketplace filters, loads as it scrolls, swipe for Set stock and End on, Removed with Restore (built; endpoints tested; preview at five sizes)
 - [ ] Product: photos, figures, stock stepper, details, Listed on with hold-back and what each shows, the marketplace's problem or wait, Try again, Start syncing, own price or title, Use the product's, End on, Remove (built; endpoints tested; preview at five sizes)
-- [ ] Not yet in the app, by stage: Scan and Add new (stage 3), Sell on and Edit details (stage 3), "Change hold-back" link (stage 5, shop settings)
+- [ ] Not yet in the app, by stage: "Change hold-back" link (stage 5, shop settings)
 - [ ] Swipe, sheets and the keyboard over sheets on a real iPhone and Android (needs EAS builds)
 - [ ] Journeys 2, 4 (journey 2 starts from a sale notification, which is stage 7: until then, from Home's activity)
 
 ## Stage 3: Create, edit, publish
 
-- [ ] New and edit product, photos, barcode and ISBN scan
-- [ ] Sell on and publish, Publish many
-- [ ] Journey 3
+- [ ] New product one question per screen, Edit details with "Send these changes to" (built; endpoints tested; preview)
+- [ ] Photos: camera, library, reorder, remove, uploaded with the seller's session (built; needs a real phone: camera and library are native)
+- [ ] Scan: barcode, ISBN or SKU opens the product or starts a new one; ISBN title through a connected Amazon account (built; camera needs a real phone; ISBN lookup only where Amazon is connected, as the web)
+- [ ] Sell on: category, questions, Save, publish once; Publish many (built; endpoints tested; preview against shops without live sign-in, so no real plan seen yet)
+- [ ] Journey 3 on a real phone with a connected Amazon and eBay
 
 ## Stage 4: Orders, Updates, Returns
 

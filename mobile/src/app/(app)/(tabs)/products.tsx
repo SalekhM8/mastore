@@ -2,7 +2,7 @@ import type { ProductRow, ProductsResponse } from "@contract/app-v1";
 import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, RefreshControl, StyleSheet, TextInput, View } from "react-native";
+import { BackHandler, Pressable, RefreshControl, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFlash } from "../../../lib/flash";
 import { STOCK_LABEL, setProductFilters, useProductFilters } from "../../../lib/productFilters";
@@ -37,6 +37,19 @@ export default function Products() {
   }, [me.workspace.id]);
 
   const { state, refresh, loadMore } = useProductList(q, filters);
+  // Publish many: the products ticked, or null when not choosing.
+  const [selecting, setSelecting] = useState<Set<string> | null>(null);
+  // Android's back leaves choosing before it leaves the screen.
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        setSelecting(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [selecting]),
+  );
   // "… removed. 2 listings being ended." after removing a product, until the list is left.
   const [flash, clearFlash] = useFlash("products");
   useFocusEffect(useCallback(() => clearFlash, [clearFlash]));
@@ -58,6 +71,26 @@ export default function Products() {
           </Text>
         </View>
         <Button tone="plain" label="Removed" onPress={() => router.push("/removed")} />
+      </View>
+      <View style={styles.actionsRow}>
+        {selecting ? (
+          <>
+            <Text variant="small" tone="ink2" style={styles.flex}>
+              Tick up to 100 products to publish them together. {selecting.size} ticked.
+            </Text>
+            <Button tone="plain" label="Cancel" onPress={() => setSelecting(null)} />
+          </>
+        ) : (
+          <>
+            <View style={styles.flex}>
+              <Button tone="secondary" label="Add new" onPress={() => router.push("/new")} />
+            </View>
+            <View style={styles.flex}>
+              <Button tone="tertiary" label="Scan" onPress={() => router.push("/scan")} />
+            </View>
+            <Button tone="plain" label="Select" onPress={() => setSelecting(new Set())} />
+          </>
+        )}
       </View>
       <View style={styles.searchRow}>
         <View style={styles.search}>
@@ -100,7 +133,22 @@ export default function Products() {
       <FlashList<ProductRow>
         data={ready?.items ?? []}
         keyExtractor={(p) => p.id}
-        renderItem={({ item }) => <ProductListRow p={item} />}
+        renderItem={({ item }) => (
+          <ProductListRow
+            p={item}
+            selecting={!!selecting}
+            selected={!!selecting?.has(item.id)}
+            onToggle={() =>
+              setSelecting((cur) => {
+                const n = new Set(cur ?? []);
+                if (n.has(item.id)) n.delete(item.id);
+                else if (n.size < 100) n.add(item.id);
+                return n;
+              })
+            }
+          />
+        )}
+        extraData={selecting}
         ItemSeparatorComponent={Separator}
         ListHeaderComponent={header}
         ListEmptyComponent={
@@ -142,8 +190,23 @@ export default function Products() {
           />
         }
         // Room for the floating tab bar, so the last row is never under it.
-        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + (selecting ? 180 : 96) }}
       />
+      {selecting ? (
+        <View style={[styles.dock, { bottom: insets.bottom + 88 }]}>
+          <Button
+            label={
+              selecting.size ? `Publish ${selecting.size} product${selecting.size === 1 ? "" : "s"}` : "Tick products"
+            }
+            disabled={selecting.size === 0}
+            onPress={() => {
+              const ids = [...selecting];
+              setSelecting(null);
+              router.push(`/publish-many?ids=${ids.join(",")}`);
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -207,9 +270,10 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
           <>
             <Text variant="bodyStrong">No products yet</Text>
             <Text tone="ink2" style={styles.center}>
-              Add your first product, or connect a marketplace to bring in what you already sell there, on mastorehq.com
-              for now. Both arrive in the app in later test builds.
+              Add your first product, or scan its barcode. To bring in what you already sell, connect a marketplace on
+              mastorehq.com for now: connecting arrives in the app in a later test build.
             </Text>
+            <Button label="Add new" onPress={() => router.push("/new")} />
           </>
         )}
       </Card>
@@ -247,6 +311,8 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: space.xl, paddingBottom: space.m, gap: space.m },
   titleRow: { flexDirection: "row", alignItems: "flex-end", gap: space.s },
   searchRow: { flexDirection: "row", gap: space.s },
+  actionsRow: { flexDirection: "row", alignItems: "center", gap: space.s },
+  dock: { position: "absolute", left: space.xl, right: space.xl },
   search: {
     flex: 1,
     flexDirection: "row",

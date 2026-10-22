@@ -13,6 +13,7 @@ import {
   removedNotice,
   restoredNotice,
   retryNotice,
+  savedNotice,
   startSyncingNotice,
   stockSetNotice,
 } from "@/domain/catalogue/notices";
@@ -343,11 +344,7 @@ export async function updateProduct(formData: FormData): Promise<void> {
     throw e;
   }
   revalidatePath(back);
-  if (!r.changed)
-    redirect(`${back}?notice=${encodeURIComponent("Saved. Nothing that the marketplaces show was changed.")}`);
-  redirect(
-    `${back}?notice=${encodeURIComponent(`Saved. ${r.updated} listing${r.updated === 1 ? "" : "s"} updated${r.kept > 0 ? `, ${r.kept} kept as ${r.kept === 1 ? "it was" : "they were"}` : ""}.`)}`,
-  );
+  redirect(`${back}?notice=${encodeURIComponent(savedNotice(r))}`);
 }
 
 const FollowForm = z.object({

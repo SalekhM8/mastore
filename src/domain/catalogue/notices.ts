@@ -52,3 +52,9 @@ export function removedNotice(r: { title: string; ending: number }): string {
 export function restoredNotice(title: string): string {
   return `${title} restored. It is not listed anywhere yet: set the stock, then publish it where you want to sell it.`;
 }
+
+export function savedNotice(r: { changed: boolean; updated: number; kept: number }): string {
+  if (!r.changed) return "Saved. Nothing that the marketplaces show was changed.";
+  const kept = r.kept > 0 ? `, ${r.kept} kept as ${r.kept === 1 ? "it was" : "they were"}` : "";
+  return `Saved. ${plural(r.updated, "listing")} updated${kept}.`;
+}

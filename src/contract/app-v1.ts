@@ -174,3 +174,158 @@ export interface ProductResponse {
 export interface ActionResponse {
   notice: string;
 }
+
+/** The web's condition list, in its words (src/app/app/catalogue/new/page.tsx). */
+export const CONDITION_LABEL = {
+  new: "New",
+  new_other: "New, other",
+  refurbished: "Refurbished",
+  used_like_new: "Used, like new",
+  used_very_good: "Used, very good",
+  used_good: "Used, good",
+  used_acceptable: "Used, acceptable",
+  for_parts: "For parts",
+} as const;
+export type Condition = keyof typeof CONDITION_LABEL;
+
+/** The product form's fields, as the web's New product form. Money in pence. */
+export interface ProductFields {
+  title: string;
+  description: string;
+  priceMinor: number;
+  condition: Condition;
+  brand: string;
+  colour: string;
+  size: string;
+  material: string;
+  costMinor: number | null;
+  barcode: string;
+  /** Public photo URLs in order; the first is the main photo. */
+  photos: string[];
+}
+
+/** POST products. */
+export interface CreateProductRequest extends ProductFields {
+  quantity: number;
+  /** Left empty, Mastore makes one. */
+  sku: string;
+}
+
+/** GET products/[id]/edit: the form's current values and where changes can go. */
+export interface EditProductResponse {
+  id: string;
+  fields: ProductFields;
+  itemType: "unique" | "stocked";
+  onHand: number;
+  /** What the barcode lookup found: "Found: … by …". */
+  barcodeFound: string | null;
+  /** Live listings, for "Send these changes to". */
+  listings: { id: string; channelName: string; accountName: string; keepsOwn: ("title" | "price" | "description")[] }[];
+}
+
+/** POST products/[id]/update. Only changed fields are sent; `sendTo` null means every listing. */
+export interface UpdateProductRequest {
+  fields: Partial<ProductFields>;
+  itemType?: "unique" | "stocked";
+  sendTo: string[] | null;
+}
+
+/** GET lookup?code=…: the phone's scan. */
+export type LookupResponse =
+  | { kind: "product"; productId: string; title: string }
+  | {
+      kind: "new";
+      barcode: string;
+      /** A book found from its ISBN through a connected shop, or null. */
+      book: { title?: string; author?: string; language?: string } | null;
+      /** True when no connected shop can look books up, so nothing was tried. */
+      couldNotLook: boolean;
+    };
+
+/** One requirement a marketplace has for a product in this category. */
+export interface SellOnRequirement {
+  name: string;
+  label: string;
+  required: boolean;
+  /** Only these values are accepted (a picker); otherwise the values are suggestions. */
+  selectionOnly: boolean;
+  values: string[];
+  valueLabels: string[];
+}
+
+/** One connected shop under "Sell on", as the web's row shows it. */
+export interface SellOnPlan {
+  accountId: string;
+  label: string;
+  accountName: string;
+  /** "Category", or "Amazon product" (Amazon lists against its catalogue). */
+  categoryLabel: string;
+  category: { id: string; name: string } | null;
+  suggestions: { id: string; name: string }[];
+  canSearch: boolean;
+  requirements: SellOnRequirement[];
+  values: Record<string, string>;
+  /** Where each filled value came from: saved, product, title, shop_default, not_applicable. */
+  sources: Record<string, string>;
+  missing: string[];
+  problems: string[];
+  blocker: { message: string; action: { label: string; url: string } | null } | null;
+  badge: { label: string; tone: StatusTone };
+  selectable: boolean;
+  /** Ticked when the sheet opens: every ready shop. */
+  ready: boolean;
+  /** Why there is nothing to do here, when there isn't ("Already listed on eBay. Use Try again…"). */
+  note: string | null;
+  /** Live or publishing: shown, nothing to fill in. */
+  done: boolean;
+  priceMinor: number;
+  /** Shown unless it is "Same as your product price". */
+  priceRule: string;
+  listingError: string | null;
+}
+
+export interface SellOnResponse {
+  plans: SellOnPlan[];
+  /** With nothing connected: the owner is told to connect one, a member who can. */
+  isOwner: boolean;
+}
+
+/** The seller's category and answers for one shop. */
+export interface SellOnAnswers {
+  category?: { id: string; name: string };
+  values: Record<string, string>;
+}
+
+/** POST products/[id]/publish. `intent` as the web: publish, save the answers, or re-plan after a category change. */
+export interface PublishRequest {
+  intent: "publish" | "save" | "replan";
+  publish: string[];
+  answers: Record<string, SellOnAnswers>;
+}
+
+export interface PublishResponse {
+  notice: string;
+  /** How many shops it went to now. */
+  sent: number;
+  /** False when some ticked shops were not ready (the web shows it as an error). */
+  ok: boolean;
+}
+
+/** GET categories?account=…&q=… */
+export interface CategoriesResponse {
+  results: { id: string; name: string }[];
+}
+
+/** Publish many: each product against each shop. */
+export interface PublishManyResponse {
+  accounts: { id: string; label: string; accountName: string }[];
+  products: {
+    id: string;
+    title: string;
+    cells: { accountId: string; text: string; canPublish: boolean }[];
+  }[];
+}
+
+export interface PublishManyRequest {
+  pairs: { productId: string; accountId: string }[];
+}

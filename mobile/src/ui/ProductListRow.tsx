@@ -7,7 +7,7 @@ import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/R
 import { pounds } from "../lib/format";
 import { colour, radius, space } from "../theme/tokens";
 import { Badge, ChannelSquare } from "./Badge";
-import { IconBox } from "./icons";
+import { IconBox, IconCheck } from "./icons";
 import { Text } from "./Text";
 
 /** Only one row is swiped open at a time. */
@@ -18,7 +18,18 @@ let openRow: SwipeableMethods | null = null;
  * the stock pill. Swipe left for Set stock and End on (docs/mobile-app.md); screen readers get the
  * same two as actions on the row.
  */
-export function ProductListRow({ p }: { p: ProductRow }) {
+export function ProductListRow({
+  p,
+  selecting = false,
+  selected = false,
+  onToggle,
+}: {
+  p: ProductRow;
+  /** Choosing products for Publish many: a tap ticks the row, and there is no swipe. */
+  selecting?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
+}) {
   const swipe = useRef<SwipeableMethods>(null);
   const endable = p.listings.filter((l) => l.canEnd);
   const open = (path: string) => {
@@ -33,6 +44,7 @@ export function ProductListRow({ p }: { p: ProductRow }) {
 
   return (
     <Swipeable
+      enabled={!selecting}
       // FlashList reuses row views as it scrolls: a new product gets a new swipe, never one left open.
       key={p.id}
       ref={swipe}
@@ -54,17 +66,27 @@ export function ProductListRow({ p }: { p: ProductRow }) {
       )}
     >
       <Pressable
-        accessibilityRole="button"
+        accessibilityRole={selecting ? "checkbox" : "button"}
+        accessibilityState={selecting ? { checked: selected } : undefined}
         accessibilityLabel={`${p.title}. ${p.onHand} in stock, ${p.stock.label}. ${pounds(p.priceMinor)}. ${marketplaces}.`}
-        accessibilityHint="Opens the product"
-        accessibilityActions={[
-          { name: "setStock", label: "Set stock" },
-          ...(endable.length ? [{ name: "end", label: "End on a marketplace" }] : []),
-        ]}
+        accessibilityHint={selecting ? undefined : "Opens the product"}
+        accessibilityActions={
+          selecting
+            ? []
+            : [
+                { name: "setStock", label: "Set stock" },
+                ...(endable.length ? [{ name: "end", label: "End on a marketplace" }] : []),
+              ]
+        }
         onAccessibilityAction={(e) => (e.nativeEvent.actionName === "setStock" ? setStock() : end())}
-        onPress={() => router.push(`/product/${p.id}`)}
+        onPress={() => (selecting ? onToggle?.() : router.push(`/product/${p.id}`))}
         style={({ pressed }) => [styles.row, pressed ? styles.pressed : null]}
       >
+        {selecting ? (
+          <View style={[styles.box, selected ? styles.boxOn : null]}>
+            {selected ? <IconCheck size={16} color={colour.white} /> : null}
+          </View>
+        ) : null}
         <View style={styles.photo}>
           {p.photo ? (
             <Image source={p.photo} style={styles.img} contentFit="cover" recyclingKey={p.id} transition={120} />
@@ -142,5 +164,16 @@ const styles = StyleSheet.create({
   meta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.s, marginTop: 2 },
   channels: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   actions: { flexDirection: "row" },
+  box: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: colour.lineStrong,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+  },
+  boxOn: { backgroundColor: colour.orange600, borderColor: colour.orange600 },
   action: { width: 92, alignItems: "center", justifyContent: "center", paddingHorizontal: space.s },
 });
