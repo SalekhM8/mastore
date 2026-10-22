@@ -19,15 +19,17 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 - [ ] Email link opens the app (universal links: needs the Apple Team ID and the first Android build's fingerprint)
 - [ ] Lock with Face ID / Touch ID / fingerprint (built; needs a real phone to test)
 - [ ] Home: stats, banners, activity, live updates, pull to refresh (built; endpoint tested; preview at five sizes)
-- [ ] Activity lines open their product (waits for the product screen, stage 2)
+- [ ] Activity lines open their product (built in stage 2; preview only)
 - [ ] Journey 1, Journey 10
 - [ ] Founder test
 
 ## Stage 2: Products
 
-- [ ] Products list, search, filters, Removed
-- [ ] Product: photos, stock stepper, Listed on, hold-back, Try again, End on, Start syncing
-- [ ] Journeys 2, 4
+- [ ] Products list: search, stock and marketplace filters, loads as it scrolls, swipe for Set stock and End on, Removed with Restore (built; endpoints tested; preview at five sizes)
+- [ ] Product: photos, figures, stock stepper, details, Listed on with hold-back and what each shows, the marketplace's problem or wait, Try again, Start syncing, own price or title, Use the product's, End on, Remove (built; endpoints tested; preview at five sizes)
+- [ ] Not yet in the app, by stage: Scan and Add new (stage 3), Sell on and Edit details (stage 3), "Change hold-back" link (stage 5, shop settings)
+- [ ] Swipe, sheets and the keyboard over sheets on a real iPhone and Android (needs EAS builds)
+- [ ] Journeys 2, 4 (journey 2 starts from a sale notification, which is stage 7: until then, from Home's activity)
 
 ## Stage 3: Create, edit, publish
 

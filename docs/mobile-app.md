@@ -61,7 +61,7 @@ Bottom tab bar (floating, the one place glass is used, per the design system): *
 | Home | /app | Stats as tappable cards (returns to decide is a card, as on the web), banners (import check, buyer cancel requests), activity list with product links, "See all". |
 | Products | /app/catalogue | Search, stock filter, marketplace filter, infinite scroll. Swipe a row: set stock, end on a marketplace. Scan button in the header. |
 | Removed | /app/catalogue?removed | Restore. |
-| Product | /app/catalogue/[id] | Photos carousel, stock stepper, per-marketplace "Listed on" with shown quantity and hold-back explained, own price/title, Try again, End on X, Start syncing. "Sell on" streams in. |
+| Product | /app/catalogue/[id] | Photos carousel, stock stepper, per-marketplace "Listed on" with shown quantity and hold-back explained, own price/title and "Use the product's", Try again, End on X, Start syncing, Remove (confirmed in a sheet, restorable from Removed). "Sell on" streams in. |
 | New / edit product | /app/catalogue/new, /edit | One question per screen on the phone (title, photos, price, stock, condition, details, description), the same fields as the web form. Barcode/ISBN scan fills what it finds. |
 | Sell on / Publish | product page section | Full-screen sheet: each marketplace ticked when ready, category, questions with "where this came from", publish once. |
 | Publish many | /app/catalogue/publish | Multi-select from Products, then the same sheet. |

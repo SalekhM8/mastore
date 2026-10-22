@@ -10,6 +10,7 @@ import { IconChevron } from "@/components/ui/icons";
 import { ITEM_TYPE_HELP, ITEM_TYPE_LABEL } from "@/domain/catalogue/item-type";
 import type { Channel, ItemType } from "@/domain/channels/types";
 import { bufferFor, holdBackNote } from "@/domain/ledger/buffer";
+import { canEnd, failureReason, isLive, isShownOnProduct, listingBadge } from "@/domain/listings/status";
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -28,24 +29,6 @@ import { publishEverywhere } from "../publish-actions";
 function pounds(minor: number | string | null | undefined): string {
   if (minor === null || minor === undefined) return "unknown";
   return `£${(Number(minor) / 100).toFixed(2)}`;
-}
-
-const LISTING_LABEL: Record<string, string> = {
-  pending: "Publishing…",
-  active: "Live",
-  ended: "Ended",
-  error: "Failed",
-  draft: "Draft",
-  unmanaged: "Not synced by Mastore",
-};
-
-/** The marketplace's reason for a failed listing, as stored by the push queue. */
-function failureReason(e: unknown): string | null {
-  if (!e || typeof e !== "object") return null;
-  const r = e as { messageForSeller?: unknown; message?: unknown };
-  const m =
-    typeof r.messageForSeller === "string" ? r.messageForSeller : typeof r.message === "string" ? r.message : null;
-  return m?.trim() || null;
 }
 
 export default async function ProductPage(props: PageProps<"/app/catalogue/[id]">) {
@@ -135,9 +118,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
     | undefined;
   const barcodeFound = book?.title ? `${book.title}${book.author ? ` by ${book.author}` : ""}` : null;
   // Listed on: Mastore's listings, plus ones already on a marketplace that it does not sync yet.
-  const shownListings = listings.filter(
-    (l) => (l.managed && ["active", "pending", "error"].includes(l.status)) || (!l.managed && l.status === "active"),
-  );
+  const shownListings = listings.filter(isShownOnProduct);
   const margin = product.cost_minor === null ? null : Number(product.base_price_minor) - Number(product.cost_minor);
 
   return (
@@ -257,7 +238,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                 const own = (l.own_fields ?? []).filter((f) => ["title", "price", "description"].includes(f));
                 const name = l.channel_accounts?.display_name ?? "";
                 const shop = l.channel_accounts ? channelName(l.channel_accounts.channel) : "this marketplace";
-                const live = l.status === "active" && !l.external_listing_id?.startsWith("pending:");
+                const live = isLive(l);
                 const reason = l.status === "error" ? failureReason(l.last_error) : null;
                 // A shop that applies stock slowly is shown a few fewer, so the last unit can't sell twice.
                 const hold =
@@ -280,31 +261,13 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         {l.channel_accounts ? <ChannelChip channel={l.channel_accounts.channel} label /> : null}
-                        {l.status === "active" && l.channel_payload?.review?.state === "processing" ? (
-                          <Badge tone="orange">
-                            Waiting for{" "}
-                            {l.channel_accounts ? channelName(l.channel_accounts.channel) : "the marketplace"}
-                          </Badge>
-                        ) : l.status === "active" && l.channel_payload?.review?.state === "problem" ? (
-                          <Badge tone="warn">
-                            {l.channel_payload.review.badge ??
-                              (l.channel_payload.review.action ? "Needs approval" : "Hidden from buyers")}
-                          </Badge>
-                        ) : (
-                          <Badge
-                            tone={
-                              !l.managed
-                                ? "muted"
-                                : l.status === "active"
-                                  ? "ok"
-                                  : l.status === "error"
-                                    ? "bad"
-                                    : "neutral"
-                            }
-                          >
-                            {l.managed ? (LISTING_LABEL[l.status] ?? l.status) : "Not synced by Mastore"}
-                          </Badge>
-                        )}
+                        {(() => {
+                          const badge = listingBadge(
+                            { ...l, review: l.channel_payload?.review },
+                            l.channel_accounts ? channelName(l.channel_accounts.channel) : "the marketplace",
+                          );
+                          return <Badge tone={badge.tone}>{badge.label}</Badge>;
+                        })()}
                       </div>
                       <div className="mt-2 t-small text-ink-2">
                         {name} · <span className="tnum">{pounds(l.price_minor)}</span>
@@ -432,8 +395,7 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
                           </p>
                         </details>
                       ) : null}
-                      {l.managed &&
-                      (live || (l.status === "error" && !l.external_listing_id.startsWith("pending:"))) ? (
+                      {canEnd(l) ? (
                         <details className="mt-3">
                           <summary className="w-fit cursor-pointer list-none t-small font-semibold text-bad-ink underline-offset-4 hover:underline">
                             End on {shop}

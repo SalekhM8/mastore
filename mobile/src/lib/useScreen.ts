@@ -14,7 +14,12 @@ export type ScreenState<T> =
  * comes back into view, when something changes live, or on pull to refresh. Once loaded, a failed
  * reload keeps what is on screen and reports the error beside it, never a blank screen.
  */
-export function useScreen<T>(path: string): ScreenState<T> & { refresh(): Promise<void> } {
+export function useScreen<T>(path: string): ScreenState<T> & {
+  /** Pull to refresh: shows the spinner. */
+  refresh(): Promise<void>;
+  /** After an action, or while waiting on a marketplace: reloads without the spinner. */
+  reload(): Promise<void>;
+} {
   const me = useMe();
   const version = useLiveVersion();
   const [state, setState] = useState<ScreenState<T>>({ status: "loading" });
@@ -67,5 +72,5 @@ export function useScreen<T>(path: string): ScreenState<T> & { refresh(): Promis
     }, [load]),
   );
 
-  return { ...state, refresh: () => load(true) };
+  return { ...state, refresh: () => load(true), reload: () => load(false) };
 }

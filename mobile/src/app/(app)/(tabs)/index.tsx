@@ -2,26 +2,27 @@ import type { HomeResponse } from "@contract/app-v1";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { useMe } from "../../lib/session";
-import { useScreen } from "../../lib/useScreen";
-import { colour, radius, space } from "../../theme/tokens";
-import { Button } from "../../ui/Button";
-import { IconAlert, IconArrowRight, IconBell, IconLink, IconSync, IconTag } from "../../ui/icons";
-import { Card, Notice, Screen, Skeleton } from "../../ui/primitives";
-import { Stat, useStatWidth } from "../../ui/Stat";
-import { Text } from "../../ui/Text";
-import { UnlockOffer } from "../../ui/UnlockOffer";
+import { useMe } from "../../../lib/session";
+import { useScreen } from "../../../lib/useScreen";
+import { colour, radius, space } from "../../../theme/tokens";
+import { Button } from "../../../ui/Button";
+import { IconAlert, IconBell, IconChevron, IconLink, IconSync, IconTag } from "../../../ui/icons";
+import { Card, Notice, Screen, Skeleton } from "../../../ui/primitives";
+import { Stat, useStatWidth } from "../../../ui/Stat";
+import { Text } from "../../../ui/Text";
+import { UnlockOffer } from "../../../ui/UnlockOffer";
 
 /**
  * Where each Home card and banner leads. Until a stage builds the screen itself, the tab it lives in
  * (docs/mobile-app.md section 8): import check and marketplaces in stage 5, updates and returns in 4.
+ * Products is built (stage 2).
  */
 const GO = {
-  marketplaces: "/(tabs)/marketplaces",
-  products: "/(tabs)/products",
-  importCheck: "/(tabs)/marketplaces",
-  updates: "/(tabs)/orders",
-  returns: "/(tabs)/orders",
+  marketplaces: "/marketplaces",
+  products: "/products",
+  importCheck: "/marketplaces",
+  updates: "/orders",
+  returns: "/orders",
 } as const;
 
 /** Home: the web Dashboard, feature for feature, for the phone. */
@@ -151,51 +152,65 @@ function HomeBody({ home }: { home: HomeResponse }) {
         </Card>
       ) : (
         <Card style={styles.list}>
-          {home.activity.map((a, i) => (
-            <View key={a.id} style={[styles.row, i > 0 ? styles.divider : null]}>
-              <Text variant="small" tone="ink3">
-                {a.when}
-              </Text>
-              <View style={styles.message}>
-                {/* Warnings and errors carry an icon, not small coloured text (contrast). */}
-                {a.level !== "info" ? (
-                  <IconAlert size={18} color={a.level === "error" ? colour.badInk : colour.warnInk} />
-                ) : null}
-                <Text style={styles.flex}>
-                  {a.message}
-                  {a.by ? (
-                    <Text variant="small" tone="ink3">
-                      {` · by ${a.by}`}
-                    </Text>
-                  ) : null}
+          {home.activity.map((a, i) => {
+            const body = (
+              <>
+                <Text variant="small" tone="ink3">
+                  {a.when}
                 </Text>
+                <View style={styles.message}>
+                  {/* Warnings and errors carry an icon, not small coloured text (contrast). */}
+                  {a.level !== "info" ? (
+                    <IconAlert size={18} color={a.level === "error" ? colour.badInk : colour.warnInk} />
+                  ) : null}
+                  <Text style={styles.flex}>
+                    {a.message}
+                    {a.by ? (
+                      <Text variant="small" tone="ink3">
+                        {` · by ${a.by}`}
+                      </Text>
+                    ) : null}
+                  </Text>
+                  {a.productId ? <IconChevron size={18} color={colour.ink3} /> : null}
+                </View>
+              </>
+            );
+            const style = [styles.row, i > 0 ? styles.divider : null];
+            // A line about a product opens it, as the web's activity links do.
+            return a.productId ? (
+              <Pressable
+                key={a.id}
+                accessibilityRole="button"
+                accessibilityHint="Opens the product"
+                onPress={() => router.push(`/product/${a.productId}`)}
+                style={({ pressed }) => [...style, pressed ? styles.rowPressed : null]}
+              >
+                {body}
+              </Pressable>
+            ) : (
+              <View key={a.id} style={style}>
+                {body}
               </View>
-            </View>
-          ))}
+            );
+          })}
         </Card>
       )}
     </>
   );
 }
 
+/** The web's prompt. The check arrives in the app with Marketplaces (stage 5); until then it says where to do it. */
 function ImportCheckBanner({ n }: { n: number }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={() => router.navigate(GO.importCheck)}
-      style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null]}
-    >
+    <View style={styles.banner}>
       <Text>
         <Text variant="bodyStrong">
           {n} imported listing{n === 1 ? " is" : "s are"} waiting for a quick check
         </Text>{" "}
-        before Mastore keeps {n === 1 ? "it" : "them"} in sync.
+        before Mastore keeps {n === 1 ? "it" : "them"} in sync. Check {n === 1 ? "it" : "them"} under Products on
+        mastorehq.com for now: the check arrives in the app in a later test build.
       </Text>
-      <View style={styles.bannerAction}>
-        <Text variant="bodyStrong">Check imported listings</Text>
-        <IconArrowRight size={18} color={colour.orange600} />
-      </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -249,13 +264,12 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: space.s },
   list: { paddingVertical: 0, gap: 0 },
   row: { paddingVertical: space.m, gap: 2 },
+  rowPressed: { opacity: 0.7 },
   divider: { borderTopWidth: StyleSheet.hairlineWidth * 2, borderTopColor: colour.line },
   message: { flexDirection: "row", gap: space.s, alignItems: "flex-start" },
   flex: { flex: 1 },
   empty: { alignItems: "center", paddingVertical: space.xxl },
   center: { textAlign: "center" },
   banner: { backgroundColor: colour.orange100, borderRadius: radius.field, padding: space.l, gap: space.s },
-  bannerPressed: { backgroundColor: colour.orange200 },
-  bannerAction: { flexDirection: "row", alignItems: "center", gap: space.xs },
   warn: { backgroundColor: colour.warnTint, borderRadius: radius.field, padding: space.l, gap: space.s },
 });

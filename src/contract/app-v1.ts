@@ -3,7 +3,10 @@
  * disagree. Types only: no imports from app, db, jobs or connectors (the app bundles this file).
  * A change that breaks an older app build needs a new version path, not an edit here.
  */
+import type { StatusTone } from "../domain/listings/status";
 import type { Feature } from "../domain/plans";
+
+export type { StatusTone };
 
 export type AppErrorCode =
   | "unauthenticated"
@@ -61,4 +64,113 @@ export interface HomeResponse {
   /** Orders the buyer asked to cancel that the marketplace has not confirmed yet. */
   cancelRequests: { channel: string; channelName: string; orderId: string; title: string | null }[];
   activity: ActivityItem[];
+}
+
+/** A listing as the Products list shows it: a chip with a dot, and whether a swipe can end it. */
+export interface ProductRowListing {
+  id: string;
+  channel: string;
+  channelName: string;
+  /** "live and in sync", "ended", … (the web chip's hover text). */
+  words: string;
+  dot: "ok" | "bad" | "warn" | "muted";
+  canEnd: boolean;
+}
+
+export interface ProductRow {
+  id: string;
+  title: string;
+  sku: string | null;
+  onHand: number;
+  priceMinor: number;
+  /** The first photo's URL, or null. */
+  photo: string | null;
+  stock: { label: string; tone: StatusTone };
+  listings: ProductRowListing[];
+}
+
+/** Products: the web's /app/catalogue. Search, stock filter, marketplace filter, loaded as it scrolls. */
+export interface ProductsResponse {
+  /** Products matching the search and filters, not just the ones loaded. */
+  total: number;
+  items: ProductRow[];
+  /** Where the next batch starts, or null at the end. */
+  next: number | null;
+  /** Connected marketplaces, for the marketplace filter. */
+  accounts: { id: string; channel: string; channelName: string; name: string }[];
+  /** Imported listings waiting for the quick check (the web's prompt above the list). */
+  importedToCheck: number;
+}
+
+/** Products removed in the last 30 days, with Restore (the web's Products › Removed). */
+export interface RemovedResponse {
+  items: { id: string; title: string; sku: string | null; removed: string }[];
+}
+
+/** One marketplace on the product's "Listed on", with everything the web shows and offers for it. */
+export interface ListedOn {
+  id: string;
+  accountId: string;
+  channel: string;
+  channelName: string;
+  accountName: string;
+  managed: boolean;
+  status: string;
+  badge: { label: string; tone: StatusTone };
+  priceMinor: number | null;
+  /** What the marketplace is showing, when live and synced and nothing is held back. */
+  shows: number | null;
+  /** "Shows 2: 1 held back on Amazon so the last unit can't sell twice." */
+  holdBack: string | null;
+  /** For a failed listing: the marketplace's reason, in its words or Mastore's. */
+  failure: string | null;
+  /** Listed before Mastore and not synced: offer Start syncing. */
+  notSynced: string | null;
+  /** The marketplace accepted it but has a problem buyers can't see past. */
+  problem: { message: string; action: { label: string; url: string } | null } | null;
+  /** The marketplace is still checking it. Stuck ones come as `problem` instead. */
+  waiting: string | null;
+  /** This marketplace's own title, when it keeps one. */
+  ownTitle: string | null;
+  /** The title the marketplace has now (what "Change price or title" starts from). */
+  title: string | null;
+  /** Fields this marketplace keeps as its own, each with "Use the product's …". */
+  own: ("title" | "price" | "description")[];
+  /** Can set its own price (and title, unless `titleFixed`). */
+  canChangeOwn: boolean;
+  /** Amazon titles belong to Amazon's catalogue: price only. */
+  titleFixed: boolean;
+  canEnd: boolean;
+  canRetry: boolean;
+}
+
+/** One product: the web's /app/catalogue/[id], minus Sell on and Edit (stage 3). */
+export interface ProductResponse {
+  id: string;
+  title: string;
+  sku: string | null;
+  barcode: string | null;
+  /** What the ISBN lookup found: "Allah & Me by …". */
+  barcodeFound: string | null;
+  description: string;
+  brand: string | null;
+  /** In words: "used very good". */
+  condition: string | null;
+  itemType: "unique" | "stocked";
+  itemTypeLabel: string;
+  itemTypeHelp: string;
+  /** "12/10/2026", as the web shows it. */
+  added: string;
+  onHand: number;
+  priceMinor: number;
+  costMinor: number | null;
+  photos: string[];
+  listedOn: ListedOn[];
+  /** A listing is still being published: the screen keeps checking until it settles. */
+  publishing: boolean;
+}
+
+/** What an action did, in the seller's words. */
+export interface ActionResponse {
+  notice: string;
 }
