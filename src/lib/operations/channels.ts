@@ -1,0 +1,204 @@
+import { z } from "zod";
+import { parseSizeCm } from "@/connectors/tiktok";
+import {
+  type ChannelAccountRow,
+  disconnectAccount,
+  getChannelAccount,
+  mergeAccountSettings,
+} from "@/db/channel-accounts";
+import { db } from "@/db/client";
+import { logActivity } from "@/db/ops";
+import { EVENTS, inngest } from "@/jobs/client";
+import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { checkAccountHealth } from "@/jobs/health";
+import { runImport } from "@/jobs/import";
+import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
+import { withContext } from "@/lib/log";
+import { type Actor, OperationError } from "./catalogue";
+
+/**
+ * What a seller can do to a connected marketplace, as plain functions: the web's Marketplaces page
+ * and the phone app call these, so the same change behaves and is worded the same from both. Who may
+ * do what (the owner for the sync switch and disconnecting) is checked by the caller, as the web does.
+ */
+
+const NOT_FOUND = "That marketplace could not be found. Refresh the page and try again.";
+
+/** One of the actor's workspace's connected accounts, or the seller-facing "not found". */
+export async function accountOf(actor: Pick<Actor, "workspaceId">, accountId: string): Promise<ChannelAccountRow> {
+  const row = /^[0-9a-f-]{36}$/.test(accountId) ? await getChannelAccount(accountId) : null;
+  if (!row || row.workspace_id !== actor.workspaceId) throw new OperationError(NOT_FOUND);
+  return row;
+}
+
+/** Pause or resume one shop. Off stops Mastore sending changes there. */
+export async function setSyncEnabled(actor: Actor, accountId: string, enabled: boolean): Promise<void> {
+  await accountOf(actor, accountId);
+  await db()`update public.channel_accounts set sync_enabled = ${enabled}
+             where id = ${accountId} and workspace_id = ${actor.workspaceId}`;
+}
+
+/** Why an import did not run, in the seller's words, with what to do next. */
+function importSkippedMessage(label: string, reason: string): string {
+  if (reason === "refresh_failed" || reason === "no_credentials")
+    return `${label} no longer accepts Mastore's sign-in, so nothing was imported. Reconnect ${label}, then import again.`;
+  if (reason === "no_connector") return `Mastore can't import from ${label} yet.`;
+  return `The import from ${label} did not run. Try again in a few minutes.`;
+}
+
+/**
+ * Import the account's listings. Queued on the job runner; if the runner cannot be reached (local
+ * development without it) the import runs inline so the seller still gets a result.
+ */
+export async function importListings(actor: Actor, accountId: string): Promise<string> {
+  const row = await accountOf(actor, accountId);
+  const log = withContext({ workspaceId: actor.workspaceId, channel: row.channel, channelAccountId: row.id });
+  try {
+    await inngest.send({
+      name: EVENTS.importRequested,
+      data: { channelAccountId: row.id, workspaceId: actor.workspaceId, channel: row.channel },
+    });
+    log.info("import queued");
+    return "Import started. This page updates as it runs.";
+  } catch (e) {
+    log.warn({ err: e }, "job runner unreachable, importing inline");
+  }
+  const result = await runImport(row);
+  return "pages" in result
+    ? `Imported ${result.seen} listings, ${result.created} new products.`
+    : importSkippedMessage(CHANNEL_LABEL[row.channel], result.skipped);
+}
+
+/**
+ * "Check this shop now": recent orders, then (if syncing) listings against Mastore's counts, then the
+ * shop's health. `ok` is false when the health check found a problem.
+ */
+export async function checkShopNow(actor: Actor, accountId: string): Promise<{ text: string; ok: boolean }> {
+  const row = await accountOf(actor, accountId);
+  const r = await pollOrdersForAccount(row);
+  const l = row.sync_enabled ? await reconcileListingsForAccount(row) : null;
+  const h = await checkAccountHealth(row);
+  const why = (reason: string) =>
+    reason === "rate_limited"
+      ? "the marketplace asked Mastore to slow down for a moment; it tries again by itself"
+      : reason === "refresh_failed" || reason === "auth_revoked"
+        ? "the marketplace no longer accepts Mastore's sign-in, so reconnect it"
+        : "the marketplace did not answer; Mastore tries again by itself";
+  const orders =
+    "skipped" in r
+      ? `Orders not checked: ${why(r.skipped)}.`
+      : `Orders checked (${r.events} recent line${r.events === 1 ? "" : "s"}).`;
+  const listings =
+    l === null
+      ? ""
+      : "skipped" in l
+        ? ` Listings not checked: ${why(l.skipped)}.`
+        : ` ${l.checked} listing${l.checked === 1 ? "" : "s"} checked${l.followed ? `, ${l.followed} changed on the marketplace and followed` : ""}${l.corrected ? `, ${l.corrected} corrected` : ""}.`;
+  const health =
+    "skipped" in h
+      ? ""
+      : h.ok
+        ? " Every check passed."
+        : ` Problem: ${h.failed.map((f) => `can't ${f.label}`).join(", ")}.`;
+  return { text: orders + listings + health, ok: !("ok" in h && !h.ok) };
+}
+
+/** Stop syncing an account and forget its sign-in. Its listings stay live on the marketplace. */
+export async function disconnectShop(actor: Actor, accountId: string): Promise<string> {
+  const row = await accountOf(actor, accountId);
+  const label = CHANNEL_LABEL[row.channel];
+  if (!(await disconnectAccount(actor.workspaceId, row.id)))
+    throw new OperationError(`${label} was already disconnected.`);
+  await logActivity({
+    workspaceId: actor.workspaceId,
+    actorUserId: actor.userId,
+    channelAccountId: row.id,
+    message: `${label} account ${row.display_name} disconnected. Its listings stay live on ${label}; Mastore no longer updates them.`,
+  });
+  return `${label} disconnected. Your listings are still live on ${label}, and Mastore no longer updates them.`;
+}
+
+const Price = z.object({
+  price_adjust_type: z.enum(["none", "percent", "fixed"]),
+  price_adjust_value: z.coerce.number().min(-90).max(500).default(0),
+  price_round: z.enum(["none", "99"]),
+  stock_buffer: z.coerce.number().int().min(0).max(50).default(0),
+});
+
+const Ebay = z.object({
+  ebay_shippingService: z.string().regex(/^UK_[A-Za-z0-9_]+$/),
+  ebay_shippingCost: z.coerce.number().min(0).max(1000),
+  ebay_dispatchDays: z.enum(["0", "1", "2", "3", "4", "5", "10"]),
+  ebay_returns: z.enum(["none", "14_Buyer", "30_Buyer", "30_Seller", "60_Seller"]),
+  ebay_postalCode: z.string().trim().max(10).optional(),
+});
+
+const TikTok = z.object({
+  tiktok_weight_kg: z.coerce.number().positive().max(100),
+  tiktok_size_cm: z
+    .string()
+    .trim()
+    .refine((v) => parseSizeCm(v) !== null),
+});
+
+const Etsy = z.object({
+  etsy_who_made: z.enum(["i_did", "collective", "someone_else"]),
+  etsy_is_supply: z.enum(["false", "true"]),
+  etsy_when_made: z.string().regex(/^[a-z0-9_]+$/),
+});
+
+/**
+ * Shop-level defaults, asked once per connected shop and reused on every product: the price rule
+ * and hold-back for every shop, plus postage and returns (eBay), the three answers (Etsy), or parcel
+ * size (TikTok). `raw` holds the form's values as text, exactly as the web form posts them.
+ */
+export async function saveShopSettings(
+  actor: Pick<Actor, "workspaceId">,
+  accountId: string,
+  raw: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  const row = await accountOf(actor, accountId);
+  const price = Price.safeParse(raw);
+  if (!price.success) throw new OperationError("Check the price rule.");
+  const priceDefaults = {
+    price_adjust_type: price.data.price_adjust_type,
+    // Percent as entered; fixed amounts in pence.
+    price_adjust_value: String(
+      price.data.price_adjust_type === "fixed"
+        ? Math.round(price.data.price_adjust_value * 100)
+        : price.data.price_adjust_value,
+    ),
+    price_round: price.data.price_round,
+    stock_buffer: String(price.data.stock_buffer),
+  };
+  let defaults: Record<string, string>;
+  if (row.channel === "ebay") {
+    const f = Ebay.safeParse(raw);
+    if (!f.success) throw new OperationError("Check the postage and returns settings.");
+    const [days, paidBy] = f.data.ebay_returns === "none" ? ["", ""] : f.data.ebay_returns.split("_");
+    defaults = {
+      ebay_shippingService: f.data.ebay_shippingService,
+      ebay_shippingCostMinor: String(Math.round(f.data.ebay_shippingCost * 100)),
+      ebay_dispatchDays: f.data.ebay_dispatchDays,
+      ebay_returnsAccepted: f.data.ebay_returns === "none" ? "false" : "true",
+      ...(days ? { ebay_returnsWithin: `Days_${days}`, ebay_returnsPaidBy: paidBy as string } : {}),
+      ...(f.data.ebay_postalCode ? { ebay_postalCode: f.data.ebay_postalCode.toUpperCase() } : {}),
+    };
+  } else if (row.channel === "etsy") {
+    const f = Etsy.safeParse(raw);
+    if (!f.success) throw new OperationError("Answer all three questions.");
+    defaults = f.data;
+  } else if (row.channel === "tiktok") {
+    const f = TikTok.safeParse(raw);
+    if (!f.success)
+      throw new OperationError(
+        "Enter a parcel weight in kg (for example 0.5) and a size in cm (for example 30 x 20 x 5).",
+      );
+    defaults = { tiktok_weight_kg: String(f.data.tiktok_weight_kg), tiktok_size_cm: f.data.tiktok_size_cm };
+  } else {
+    defaults = {};
+  }
+  await mergeAccountSettings(accountId, {
+    defaults: { ...((row.account_settings.defaults as object) ?? {}), ...defaults, ...priceDefaults },
+  });
+}

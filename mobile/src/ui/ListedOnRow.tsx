@@ -60,9 +60,12 @@ export function ListedOnRow({
           .join(" · ")}
       </Text>
       {l.holdBack ? (
-        <Text variant="small" tone="ink2">
-          {l.holdBack}
-        </Text>
+        <View style={styles.hold}>
+          <Text variant="small" tone="ink2" style={styles.flex}>
+            {l.holdBack}
+          </Text>
+          <Button tone="plain" label="Change hold-back" onPress={() => router.push(`/shop-settings/${l.accountId}`)} />
+        </View>
       ) : null}
       {l.ownTitle ? (
         <Text variant="small" tone="ink2">
@@ -194,4 +197,5 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   problem: { backgroundColor: colour.warnTint, borderRadius: radius.field, padding: space.m, gap: space.s },
   own: { gap: space.xs },
+  hold: { gap: 0 },
 });

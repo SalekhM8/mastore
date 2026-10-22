@@ -36,6 +36,10 @@ export default function SignedInLayout() {
             <Stack.Screen name="updates" />
             <Stack.Screen name="activity" />
             <Stack.Screen name="returns" />
+            <Stack.Screen name="import-check" />
+            <Stack.Screen name="shop-settings/[id]" />
+            <Stack.Screen name="connected" />
+            <Stack.Screen name="disconnect/[id]" options={SHEET} />
             <Stack.Screen
               name="sell/[id]"
               options={{ presentation: "modal", contentStyle: { backgroundColor: colour.page } }}

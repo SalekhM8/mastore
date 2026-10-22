@@ -36,9 +36,12 @@ export async function proxy(request: NextRequest) {
   // Marketplace callbacks pass through: an app-store install (TikTok Shop) arrives before the seller
   // has a Mastore session, and the route itself decides what a signed-out visitor sees.
   const callback = /^\/connect\/[a-z]+\/callback$/.test(path);
+  // The phone app's connect start carries a signed ticket instead of a web session; the route checks it.
+  const appStart = /^\/connect\/[a-z]+\/start$/.test(path) && request.nextUrl.searchParams.has("ticket");
   if (
     !signedIn &&
     !callback &&
+    !appStart &&
     (path.startsWith("/app") || path.startsWith("/connect") || path.startsWith("/account"))
   ) {
     const url = request.nextUrl.clone();

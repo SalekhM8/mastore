@@ -27,7 +27,6 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 - [ ] Products list: search, stock and marketplace filters, loads as it scrolls, swipe for Set stock and End on, Removed with Restore (built; endpoints tested; preview at five sizes)
 - [ ] Product: photos, figures, stock stepper, details, Listed on with hold-back and what each shows, the marketplace's problem or wait, Try again, Start syncing, own price or title, Use the product's, End on, Remove (built; endpoints tested; preview at five sizes)
-- [ ] Not yet in the app, by stage: "Change hold-back" link (stage 5, shop settings)
 - [ ] Swipe, sheets and the keyboard over sheets on a real iPhone and Android (needs EAS builds)
 - [ ] Journeys 2, 4 (journey 2 starts from a sale notification, which is stage 7: until then, from Home's activity)
 
@@ -44,13 +43,15 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 - [ ] Orders: cancel requests, the way into Updates and Returns, Sales figures where the workspace has them (nothing said where it doesn't) (built; endpoints tested; preview)
 - [ ] Updates: problems in the web's words with Dismiss, stopped updates with Retry (as the seller, through retry_push_job), recent updates, all activity (built; endpoints tested; preview)
 - [ ] Returns: Put back on sale through the ledger, Don't restock (built; endpoints tested; preview)
-- [ ] Not yet in the app, by stage: Reconnect and the import check from a problem (stage 5: the problem says to use mastorehq.com meanwhile)
 - [ ] Journeys 6, 7 (journey 6 starts from a notification, stage 7: until then, from Home's or Orders' banner)
 
 ## Stage 5: Marketplaces
 
-- [ ] Health, checklist, sync switch, check now, import, connect, reconnect, disconnect, shop settings, import check
-- [ ] Journeys 5, 8
+- [ ] Marketplaces: health, readiness checklist, sync switch (owner), Check this shop now, import, disconnect (owner) (built; endpoints tested; preview)
+- [ ] Connect and Reconnect from the app (owner): two-minute ticket, the marketplace's sign-in in the phone's secure browser, back to the app (built; round trip tested against a test marketplace; needs a real phone and a real marketplace)
+- [ ] Shop settings from the shared form (web renders the same form) and the import check (built; endpoints tested; preview)
+- [ ] Not in the app: OnBuy (keys on its web page) and turning on eBay instant updates (done with eBay on mastorehq.com)
+- [ ] Journeys 5, 8 on a real phone with a real marketplace
 
 ## Stage 6: Team, Account, Help, member and locked
 

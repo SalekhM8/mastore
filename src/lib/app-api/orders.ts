@@ -169,19 +169,19 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       isOwner,
     });
     const lastSeen = typeof p.details?.last_seen_at === "string" ? p.details.last_seen_at : null;
-    // The web's links, where the app has the screen; where it doesn't yet, said plainly.
+    // The web's links, as the app's screens: Reconnect happens on Marketplaces.
     const href = view.action?.href ?? "";
+    const label = view.action?.label ?? "";
     const open: ProblemItem["open"] =
       p.product_id && href === `/app/catalogue/${p.product_id}`
-        ? { kind: "product", productId: p.product_id, label: view.action?.label ?? "Open the product" }
+        ? { kind: "product", productId: p.product_id, label: label || "Open the product" }
         : href === "/app/catalogue"
-          ? { kind: "products", label: view.action?.label ?? "Go to products" }
-          : null;
-    const laterStep = href.startsWith("/connect/")
-      ? `${view.action?.label ?? "Reconnect"} on mastorehq.com.`
-      : href === "/app/catalogue/review"
-        ? "Check imported listings under Products on mastorehq.com."
-        : null;
+          ? { kind: "products", label: label || "Go to products" }
+          : href.startsWith("/connect/")
+            ? { kind: "marketplaces", label: label || "Reconnect" }
+            : href === "/app/catalogue/review"
+              ? { kind: "importCheck", label: label || "Check imported listings" }
+              : null;
     return {
       id: p.id,
       title: view.title,
@@ -190,7 +190,7 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       when: ukDateTime(p.created_at),
       repeats: view.repeats && lastSeen ? `happened ${view.repeats} times, last at ${ukDateTime(lastSeen)}` : null,
       open,
-      note: laterStep ?? view.note,
+      note: view.note,
       dismissible: view.dismissible,
     };
   });

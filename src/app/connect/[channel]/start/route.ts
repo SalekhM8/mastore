@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { CHANNELS, type WorkspaceId } from "@/domain/channels/types";
 import { getConnector } from "@/jobs/connectors";
+import { ownerOf } from "@/lib/app-api/context";
+import { appReturn, verifyConnectTicket } from "@/lib/app-connect";
 import { env } from "@/lib/env";
 import { canConnect } from "@/lib/launch";
 import { createOAuthState, STATE_COOKIE } from "@/lib/oauth-state";
@@ -19,19 +21,58 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   const { channel: raw } = await ctx.params;
   const channel = z.enum(CHANNELS).safeParse(raw);
   if (!channel.success) return new Response("unknown channel", { status: 404 });
-  const { workspace, userId, billing } = await requireOwner();
-  if (!canConnect(channel.data, billing.exempt)) {
-    redirect(`/app/channels?error=${encodeURIComponent("That marketplace is not available yet.")}`);
-  }
-  if (channel.data === "onbuy") redirect("/connect/onbuy");
-  const connector = getConnector(channel.data);
-  if (!connector)
-    redirect(`/app/channels?error=${encodeURIComponent("This marketplace is not set up in Mastore yet.")}`);
   const e = env();
+  // Started from the phone app: a signed ticket stands in for the web session (src/lib/app-connect.ts).
+  // Ownership is checked again now; the ticket only says who asked and for which workspace.
+  const ticket = request.nextUrl.searchParams.get("ticket");
+  let who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string };
+  if (ticket) {
+    const t = verifyConnectTicket(e.OAUTH_STATE_SECRET, ticket);
+    const owner = t && t.channel === channel.data ? await ownerOf(t.userId, t.workspaceId) : null;
+    if (!t || !owner) {
+      return Response.redirect(
+        appReturn({ error: "That connection link has expired. Start again from Marketplaces." }),
+        302,
+      );
+    }
+    who = { workspaceId: t.workspaceId, userId: t.userId, exempt: owner.exempt, app: true, challenge: t.challenge };
+  } else {
+    const { workspace, userId, billing } = await requireOwner();
+    who = { workspaceId: workspace.id, userId, exempt: billing.exempt, app: false };
+  }
+  const failStart: (message: string) => never = (message) => {
+    if (who.app) throw Response.redirect(appReturn({ error: message }), 302);
+    redirect(`/app/channels?error=${encodeURIComponent(message)}`);
+  };
+  try {
+    return await start(request, channel.data, who, failStart);
+  } catch (thrown) {
+    if (thrown instanceof Response) return thrown;
+    throw thrown;
+  }
+}
+
+async function start(
+  request: NextRequest,
+  ch: (typeof CHANNELS)[number],
+  who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string },
+  failStart: (message: string) => never,
+): Promise<Response> {
+  const channel = { data: ch };
+  const workspace = { id: who.workspaceId };
+  const e = env();
+  if (!canConnect(channel.data, who.exempt)) failStart("That marketplace is not available yet.");
+  if (channel.data === "onbuy") {
+    if (who.app) failStart("OnBuy connects with keys on mastorehq.com.");
+    redirect("/connect/onbuy");
+  }
+  const connector = getConnector(channel.data);
+  if (!connector) failStart("This marketplace is not set up in Mastore yet.");
   const { state, nonce } = createOAuthState(e.OAUTH_STATE_SECRET, {
     workspaceId: workspace.id,
-    userId,
+    userId: who.userId,
     channel: channel.data,
+    ...(who.app ? { app: true, challenge: who.challenge } : {}),
   });
   const redirectUri = `${e.APP_URL}/connect/${channel.data}/callback`;
   const sp = request.nextUrl.searchParams;
@@ -41,7 +82,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   if (amazonCallback && amazonState) {
     const cb = new URL(amazonCallback);
     if (!/(^|\.)amazon\.(com|co\.uk|de|fr|it|es|nl|se|pl|com\.be|ie)$/.test(cb.hostname)) {
-      redirect(`/app/channels?error=${encodeURIComponent("That Amazon connection link was not valid.")}`);
+      failStart("That Amazon connection link was not valid.");
     }
     cb.searchParams.set("amazon_state", amazonState);
     cb.searchParams.set("state", state);
@@ -49,9 +90,13 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     if (e.AMAZON_APP_DRAFT) cb.searchParams.set("version", "beta");
     url = cb;
   } else {
-    url = connector.buildAuthorizeUrl({ workspaceId: workspace.id as WorkspaceId, state, redirectUri });
+    url = (connector as NonNullable<typeof connector>).buildAuthorizeUrl({
+      workspaceId: workspace.id as WorkspaceId,
+      state,
+      redirectUri,
+    });
   }
-  if (!url) redirect(`/app/channels?error=${encodeURIComponent("This channel does not use OAuth.")}`);
+  if (!url) failStart("This channel does not use OAuth.");
   const res = Response.redirect(url.toString(), 302);
   const headers = new Headers(res.headers);
   headers.append("Set-Cookie", `${STATE_COOKIE}=${nonce}; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);

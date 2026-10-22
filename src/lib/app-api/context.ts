@@ -24,6 +24,8 @@ export interface AppContext {
   locked: boolean;
   features: readonly Feature[];
   workspaces: readonly { id: string; name: string }[];
+  /** Founder and test workspaces (billing exempt): they may connect marketplaces not yet open to all. Never sent to the app. */
+  exempt: boolean;
 }
 
 const STATUS: Record<AppErrorCode, number> = {
@@ -155,6 +157,7 @@ export async function appContextFor(
     locked,
     features: locked ? [] : PLANS[currentPlan(state, now)].features,
     workspaces: rows.map((r) => ({ id: r.id, name: r.name })),
+    exempt: state.exempt,
   };
 }
 
@@ -190,4 +193,19 @@ export function appRoute<P = Record<string, never>>(
     if (opts.owner && ctx.role !== "owner") return appError("owner_only");
     return handler(req, ctx, await route.params);
   }
+}
+
+/**
+ * Whether a user owns a workspace right now, for a flow that carries its own proof of who started it
+ * (the app's connect ticket, a connect started from the app): never trusts a role carried in it.
+ */
+export async function ownerOf(userId: string, workspaceId: string): Promise<{ exempt: boolean } | null> {
+  const row = (await membershipsForUser(userId)).find((r) => r.id === workspaceId);
+  if (row?.role !== "owner") return null;
+  return {
+    exempt: billingState({
+      ...row,
+      trial_ends_at: row.trial_ends_at instanceof Date ? row.trial_ends_at.toISOString() : row.trial_ends_at,
+    }).exempt,
+  };
 }

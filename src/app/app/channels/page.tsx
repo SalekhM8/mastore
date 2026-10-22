@@ -19,9 +19,10 @@ import { IconArrowRight, IconLink } from "@/components/ui/icons";
 import type { ReadinessItem } from "@/connectors/contract";
 import { type HealthState, nextHealthCheckAt } from "@/jobs/health";
 
+import { describeImport, healthLine, type ImportStatus, ACCOUNT_STATUS as STATUS } from "@/lib/channel-status";
 import { canConnect } from "@/lib/launch";
 import { supabaseServer } from "@/lib/supabase/server";
-import { ukDateTime, ukTime } from "@/lib/time";
+import { ukDateTime } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspace";
 import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
@@ -34,45 +35,11 @@ const CONNECT = [
   { channel: "onbuy", href: "/connect/onbuy" },
 ] as const;
 
-const STATUS: Record<string, { label: string; tone: "ok" | "warn" | "bad" | "neutral" }> = {
-  connecting: { label: "Connecting", tone: "neutral" },
-  healthy: { label: "Connected", tone: "ok" },
-  degraded: { label: "Needs attention", tone: "warn" },
-  auth_revoked: { label: "Reconnect needed", tone: "bad" },
-  disconnected: { label: "Disconnected", tone: "bad" },
-};
-
-interface ImportStatus {
-  state?: string;
-  seen?: number;
-  created?: number;
-  linked?: number;
-  skipped?: number;
-  error?: string;
-  finished_at?: string;
-}
-
 const when = (iso: string | null | undefined) => ukDateTime(iso);
 
 /** Where Reconnect starts for a marketplace: the same place as connecting it. */
 function reconnectHref(channel: string): string {
   return CONNECT.find((c) => c.channel === channel)?.href ?? `/connect/${channel}/start`;
-}
-
-function plural(n: number, one: string): string {
-  return `${n} ${one}${n === 1 ? "" : "s"}`;
-}
-
-function describeImport(s: ImportStatus | undefined): string {
-  if (!s?.state) return "Not imported yet";
-  if (s.state === "running") return `Importing… ${s.seen ?? 0} so far`;
-  if (s.state === "failed") return `Import failed: ${s.error ?? "unknown error"}`;
-  const parts = [
-    `${s.created ?? 0} new product${s.created === 1 ? "" : "s"}`,
-    ...(s.linked ? [`${s.linked} already in Mastore`] : []),
-    ...(s.skipped ? [`${s.skipped} left out (drafts or removed in Mastore)`] : []),
-  ];
-  return `Imported ${plural(s.seen ?? 0, "listing")}${s.finished_at ? ` on ${when(s.finished_at)}` : ""}: ${parts.join(", ")}`;
 }
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
@@ -207,9 +174,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                     ) : null}
                     {health ? (
                       <div className="mt-1 max-w-64 t-small tnum text-ink-3">
-                        {health.ok
-                          ? `All checks passed · ${when(health.checked_at)}`
-                          : `Last checked ${when(health.checked_at)}. Checked every 3 hours; next check about ${ukTime(nextHealthCheckAt())}, or press Check this shop now.`}
+                        {healthLine(health, nextHealthCheckAt())}
                       </div>
                     ) : null}
                   </Td>

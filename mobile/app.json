@@ -61,7 +61,8 @@
           "cameraPermission": "Mastore uses the camera to scan barcodes and to take product photos.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "scheme": "mastore",
     "experiments": {

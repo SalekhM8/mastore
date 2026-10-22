@@ -15,6 +15,8 @@ import { logActivity } from "@/db/ops";
 import { CHANNELS, type PushResult } from "@/domain/channels/types";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
+import { ownerOf } from "@/lib/app-api/context";
+import { appReturn, claimsApp, createBinding } from "@/lib/app-connect";
 import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
@@ -22,10 +24,6 @@ import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser } from "@/lib/supabase/server";
 import { requireOwner } from "@/lib/workspace";
-
-function fail(message: string): never {
-  redirect(`/app/channels?error=${encodeURIComponent(message)}`);
-}
 
 /** The channel's own reason, when it gave one the seller can act on, after our sentence. */
 function withReason(message: string, result: Exclude<PushResult<unknown>, { kind: "ok" }>): string {
@@ -49,15 +47,68 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   // TikTok Shop's app store can start the connection itself ("Install"), so it arrives without
   // Mastore's signed state and possibly before the seller has a Mastore login. Handled separately;
   // nothing is connected until the seller confirms which workspace gets the shop.
+  // Started from the app but not finishing in the browser it started in (no nonce cookie): say so to
+  // the app rather than sending its sign-in browser to the web's login or TikTok's install page.
+  const rawState = request.nextUrl.searchParams.get("state");
+  if (claimsApp(rawState) && !appStarted(request, channel.data)) {
+    return Response.redirect(
+      appReturn({ error: "That sign-in didn't finish where it started. Start again from Marketplaces." }),
+      302,
+    );
+  }
   if (channel.data === "tiktok" && !ownStateIsValid(request)) return storeInstall(request);
+  // Started from the phone app (src/lib/app-connect.ts): there is no web session in its browser. Only
+  // a state that verifies in full (signature, expiry, this browser's nonce cookie) can say so, and the
+  // user must still own the workspace now. Everything after is the same; the outcome goes to the app.
+  const appState = appStarted(request, channel.data);
+  if (appState) {
+    try {
+      return await finish(request, channel.data, appState.workspaceId, appState.userId, appState.challenge);
+    } catch (thrown) {
+      if (thrown instanceof Response) return thrown;
+      throw thrown;
+    }
+  }
   const { workspace, userId } = await requireOwner();
+  return finish(request, channel.data, workspace.id, userId, null);
+}
+
+/** The verified state of a connect the app started, when the owner still owns that workspace. */
+function appStarted(
+  request: NextRequest,
+  channel: string,
+): { workspaceId: string; userId: string; challenge: string } | null {
+  const state = request.nextUrl.searchParams.get("state");
+  if (!state) return null;
+  const v = verifyOAuthState(env().OAUTH_STATE_SECRET, state, request.cookies.get(STATE_COOKIE)?.value);
+  if (!v.ok || v.state.app !== true || v.state.channel !== channel || !v.state.challenge) return null;
+  return { workspaceId: v.state.workspaceId, userId: v.state.userId, challenge: v.state.challenge };
+}
+
+async function finish(
+  request: NextRequest,
+  ch: (typeof CHANNELS)[number],
+  workspaceId: string,
+  userId: string,
+  /** The app's challenge when the app started this; null on the web. */
+  challenge: string | null,
+): Promise<Response> {
+  const app = challenge !== null;
+  const channel = { data: ch };
+  const workspace = { id: workspaceId };
+  // The app's outcome goes back to the app; the web's to its Marketplaces page.
+  const fail: (message: string) => never = (message) => {
+    if (app) throw Response.redirect(appReturn({ error: message }), 302);
+    redirect(`/app/channels?error=${encodeURIComponent(message)}`);
+  };
+  if (app && !(await ownerOf(userId, workspaceId))) fail("Only the workspace owner can connect a marketplace.");
   const log = withContext({ workspaceId: workspace.id, channel: channel.data });
   const sp = request.nextUrl.searchParams;
   const label = CHANNEL_LABEL[channel.data];
 
   // eBay's Auth'n'Auth sign-in (instant updates) returns here without an OAuth code.
   const ebaySession = request.cookies.get(EBAY_SESSION_COOKIE)?.value;
-  if (channel.data === "ebay" && !sp.get("code") && ebaySession) {
+  if (!app && channel.data === "ebay" && !sp.get("code") && ebaySession) {
     return finishEbayInstantUpdates(decodeURIComponent(ebaySession), workspace.id, log);
   }
 
@@ -99,6 +150,21 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
     fail(withReason(`${label} signed you in, but Mastore could not confirm the account.`, identity));
   }
 
+  // From the app: nothing is connected here. The answer is parked, and only the app that asked (its
+  // verifier, its user) can claim it, once (POST /api/app/v1/marketplaces/connect/finish).
+  if (challenge !== null) {
+    const pending = await savePendingConnection({
+      channel: channel.data,
+      externalAccountId: identity.value.externalAccountId,
+      displayName: identity.value.displayName,
+      marketplace: identity.value.marketplace,
+      bundle: exchanged.value,
+    });
+    const binding = createBinding(env().OAUTH_STATE_SECRET, { token: pending, workspaceId, userId, challenge });
+    const headers = new Headers({ Location: appReturn({ pending, binding }) });
+    headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+    return new Response(null, { status: 302, headers });
+  }
   const known = (await findAccountByExternalId(channel.data, identity.value.externalAccountId)).some(
     (a) => a.workspace_id === workspace.id,
   );
