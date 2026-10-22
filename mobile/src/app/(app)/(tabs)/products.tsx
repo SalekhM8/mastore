@@ -10,7 +10,7 @@ import { useMe } from "../../../lib/session";
 import { useProductList } from "../../../lib/useProductList";
 import { colour, radius, space, TOUCH, type } from "../../../theme/tokens";
 import { Button } from "../../../ui/Button";
-import { IconBox, IconSearch } from "../../../ui/icons";
+import { IconArrowRight, IconBox, IconSearch } from "../../../ui/icons";
 import { ProductListRow } from "../../../ui/ProductListRow";
 import { Card, Notice, Skeleton } from "../../../ui/primitives";
 import { Text } from "../../../ui/Text";
@@ -235,21 +235,24 @@ function FilterSummary({ meta }: { meta: Omit<ProductsResponse, "items" | "next"
   );
 }
 
-/**
- * The web's prompt above the list. The check itself arrives in the app with Marketplaces (stage 5);
- * until then this says where to do it rather than leading to a screen that can't.
- */
 function ImportCheckBanner({ n }: { n: number }) {
   return (
-    <View style={styles.banner}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push("/import-check")}
+      style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null]}
+    >
       <Text>
         <Text variant="bodyStrong">
           {n} imported listing{n === 1 ? " is" : "s are"} waiting for a quick check
         </Text>{" "}
-        before Mastore keeps {n === 1 ? "it" : "them"} in sync. Check {n === 1 ? "it" : "them"} under Products on
-        mastorehq.com for now: the check arrives in the app in a later test build.
+        before Mastore keeps {n === 1 ? "it" : "them"} in sync.
       </Text>
-    </View>
+      <View style={styles.bannerAction}>
+        <Text variant="bodyStrong">Check imported listings</Text>
+        <IconArrowRight size={18} color={colour.orange600} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -270,10 +273,10 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
           <>
             <Text variant="bodyStrong">No products yet</Text>
             <Text tone="ink2" style={styles.center}>
-              Add your first product, or scan its barcode. To bring in what you already sell, connect a marketplace on
-              mastorehq.com for now: connecting arrives in the app in a later test build.
+              Add your first product here, or connect a marketplace to bring in what you already sell there.
             </Text>
             <Button label="Add new" onPress={() => router.push("/new")} />
+            <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate("/marketplaces")} />
           </>
         )}
       </Card>
@@ -340,6 +343,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.85 },
   summary: { flexDirection: "row", alignItems: "center", gap: space.s },
   banner: { backgroundColor: colour.orange100, borderRadius: radius.field, padding: space.l, gap: space.s },
+  bannerPressed: { backgroundColor: colour.orange200 },
+  bannerAction: { flexDirection: "row", alignItems: "center", gap: space.xs },
   separator: {
     height: StyleSheet.hairlineWidth * 2,
     backgroundColor: colour.line,

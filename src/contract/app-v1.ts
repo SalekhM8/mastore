@@ -373,7 +373,12 @@ export interface ProblemItem {
   /** "happened 3 times, last at 12 Oct, 15:35". */
   repeats: string | null;
   /** Where the fix is: a product, the products list, or a step the app can't do yet (said in `note`). */
-  open: { kind: "product"; productId: string; label: string } | { kind: "products"; label: string } | null;
+  open:
+    | { kind: "product"; productId: string; label: string }
+    | { kind: "products"; label: string }
+    | { kind: "marketplaces"; label: string }
+    | { kind: "importCheck"; label: string }
+    | null;
   note: string | null;
   dismissible: boolean;
 }
@@ -417,4 +422,85 @@ export interface ReturnItem {
   title: string;
   /** "eBay · order 12-3456 · ×1 · 12 Oct, 15:35 · Not as described" */
   line: string;
+}
+
+/** One connected marketplace, as the web's Marketplaces row shows it. */
+export interface MarketplaceAccount {
+  id: string;
+  channel: string;
+  channelName: string;
+  name: string;
+  status: { label: string; tone: StatusTone };
+  /** The marketplace stopped accepting Mastore's sign-in: Reconnect (owner) or ask the owner. */
+  reconnect: boolean;
+  syncOn: boolean;
+  /** "Can't read your orders: …" for each failed check. */
+  problems: string[];
+  /** What the marketplace needs before the first listing, with a link to do it there. */
+  readiness: { label: string; message: string | null; action: { label: string; url: string } | null }[];
+  /** "All checks passed · …" or when it is checked next. */
+  health: string | null;
+  importText: string;
+  importedBefore: boolean;
+  ordersChecked: string;
+  lastSent: string;
+}
+
+export interface MarketplacesResponse {
+  isOwner: boolean;
+  accounts: MarketplaceAccount[];
+  importedToCheck: number;
+  /** Marketplaces the owner can connect from here; empty for a member. */
+  connect: { channel: string; channelName: string; available: boolean }[];
+}
+
+/** A shop setting, as the web's form asks it (src/lib/shop-settings.ts). */
+export interface ShopSettingField {
+  name: string;
+  label: string;
+  kind: "select" | "text" | "decimal" | "number";
+  options?: readonly (readonly [string, string])[];
+  value: string;
+  hint?: string;
+  placeholder?: string;
+  required?: boolean;
+}
+
+export interface ShopSettingsResponse {
+  id: string;
+  channelName: string;
+  name: string;
+  sections: { intro?: string; fields: ShopSettingField[]; outro?: string }[];
+  /** eBay only: instant updates, in words. Turning them on is done with eBay on mastorehq.com. */
+  instantUpdates: string | null;
+}
+
+/** The import check: listings on several marketplaces that look like the same item. */
+export interface ImportCheckResponse {
+  waiting: number;
+  marketplaces: readonly string[];
+  groups: {
+    reason: "sku" | "barcode" | "title";
+    strong: boolean;
+    suggestedStock: number;
+    products: {
+      productId: string;
+      title: string;
+      photo: string | null;
+      sku: string | null;
+      barcode: string | null;
+      onHand: number;
+      listings: { marketplace: string; shop: string; price: string; quantity: number | null }[];
+    }[];
+  }[];
+  /** Shops whose sync is off: their stock is not updated. */
+  syncOff: string[];
+  /** Connected shops: with none, there is nothing to check yet. */
+  connected: number;
+}
+
+export interface ImportDecision {
+  productIds: string[];
+  merge: boolean;
+  stock: number | null;
 }

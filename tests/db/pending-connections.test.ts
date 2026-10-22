@@ -58,4 +58,19 @@ describe("pending connections", () => {
       /permission denied/,
     );
   });
+
+  it("an app connect's token and a store install's never open each other's door", async () => {
+    const bundle = { accessToken: "tok", scopes: [] };
+    const base = { channel: "tiktok" as const, displayName: "Shop", marketplace: "GB", bundle };
+    const appToken = await savePendingConnection({ ...base, externalAccountId: `app-${Date.now()}`, purpose: "app" });
+    const storeToken = await savePendingConnection({ ...base, externalAccountId: `store-${Date.now()}` });
+    expect(await findPendingConnection(appToken)).toBeNull();
+    expect(await findPendingConnection(storeToken, "app")).toBeNull();
+    expect((await findPendingConnection(appToken, "app"))?.displayName).toBe("Shop");
+    expect((await findPendingConnection(storeToken))?.displayName).toBe("Shop");
+    const [row] = await sql<{ minutes: number }[]>`
+      select round(extract(epoch from (expires_at - now())) / 60)::int as minutes from public.pending_connections
+      where external_account_id like 'app-%' order by created_at desc limit 1`;
+    expect(row.minutes).toBeLessThanOrEqual(10);
+  });
 });

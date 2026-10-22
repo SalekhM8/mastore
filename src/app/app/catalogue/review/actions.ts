@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { reviewNotice } from "@/domain/catalogue/notices";
 import { OperationError } from "@/lib/operations/catalogue";
 import { applyReview, type ReviewDecision } from "@/lib/operations/review";
 import { requireWorkspace } from "@/lib/workspace";
@@ -52,12 +53,5 @@ export async function confirmReview(formData: FormData): Promise<void> {
   }
   revalidatePath("/app/catalogue");
   revalidatePath("/app/channels");
-  const parts = [
-    `Mastore now keeps ${r.syncing} more listing${r.syncing === 1 ? "" : "s"} in sync.`,
-    r.merged ? `${r.merged} item${r.merged === 1 ? " is" : "s are"} now one product across marketplaces.` : "",
-    r.madeStocked
-      ? `${r.madeStocked} one-off item${r.madeStocked === 1 ? " is" : "s are"} now stocked, because you have more than 1.`
-      : "",
-  ].filter(Boolean);
-  redirect(`/app/catalogue?notice=${encodeURIComponent(parts.join(" "))}`);
+  redirect(`/app/catalogue?notice=${encodeURIComponent(reviewNotice(r))}`);
 }

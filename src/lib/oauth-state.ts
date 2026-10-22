@@ -12,6 +12,10 @@ export interface OAuthState {
   readonly channel: string;
   readonly nonce: string;
   readonly exp: number; // unix seconds
+  /** Started from the phone app with a connect ticket: the callback hands back to the app. */
+  readonly app?: boolean;
+  /** The app's challenge (src/lib/app-connect.ts): only the app holding its verifier can finish. */
+  readonly challenge?: string;
 }
 
 const TTL_S = 10 * 60;
@@ -29,7 +33,7 @@ function sign(secret: string, payload: string): string {
 
 export function createOAuthState(
   secret: string,
-  input: { workspaceId: string; userId: string; channel: string },
+  input: { workspaceId: string; userId: string; channel: string; app?: boolean; challenge?: string },
   now: () => number = () => Math.floor(Date.now() / 1000),
 ): { state: string; nonce: string } {
   const nonce = b64url(randomBytes(16));

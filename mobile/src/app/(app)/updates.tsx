@@ -155,7 +155,10 @@ function Problem({ p, onDone }: { p: UpdatesResponse["problems"][number]; onDone
           tone="secondary"
           label={p.open.label}
           onPress={() => {
-            if (p.open?.kind === "product") router.push(`/product/${p.open.productId}`);
+            const o = p.open;
+            if (o?.kind === "product") router.push(`/product/${o.productId}`);
+            else if (o?.kind === "marketplaces") router.navigate("/marketplaces");
+            else if (o?.kind === "importCheck") router.push("/import-check");
             else router.navigate("/products");
           }}
         />

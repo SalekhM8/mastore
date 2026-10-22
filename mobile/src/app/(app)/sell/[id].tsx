@@ -141,10 +141,11 @@ export default function SellOn() {
           <Card>
             <Text>No marketplaces connected yet.</Text>
             <Text tone="ink2">
-              {screen.data.isOwner
-                ? "Connect one on mastorehq.com for now: connecting arrives in the app in a later test build."
-                : "Ask the workspace owner to connect one."}
+              {screen.data.isOwner ? "Connect one under Marketplaces." : "Ask the workspace owner to connect one."}
             </Text>
+            {screen.data.isOwner ? (
+              <Button tone="secondary" label="Go to Marketplaces" onPress={() => router.navigate("/marketplaces")} />
+            ) : null}
           </Card>
         ) : null}
         {screen.status === "ready" && screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}

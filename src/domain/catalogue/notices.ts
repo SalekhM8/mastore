@@ -58,3 +58,16 @@ export function savedNotice(r: { changed: boolean; updated: number; kept: number
   const kept = r.kept > 0 ? `, ${r.kept} kept as ${r.kept === 1 ? "it was" : "they were"}` : "";
   return `Saved. ${plural(r.updated, "listing")} updated${kept}.`;
 }
+
+/** After the import check, as the web says it. */
+export function reviewNotice(r: { syncing: number; merged: number; madeStocked: number }): string {
+  return [
+    `Mastore now keeps ${plural(r.syncing, "more listing")} in sync.`,
+    r.merged ? `${r.merged} item${r.merged === 1 ? " is" : "s are"} now one product across marketplaces.` : "",
+    r.madeStocked
+      ? `${r.madeStocked} one-off item${r.madeStocked === 1 ? " is" : "s are"} now stocked, because you have more than 1.`
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
