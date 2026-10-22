@@ -73,9 +73,13 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 ## Stage 8: Polish
 
-- [ ] Accessibility audit, budgets on real devices, copy pass
+- [ ] Copy pass: no em dashes, exclamation marks or US spellings in the app's or the app API's words (done 22 Oct)
+- [ ] Accessibility audit in code: every tappable thing has a role and a label, images labelled or hidden, 44-point targets (done 22 Oct); VoiceOver, TalkBack and the largest text sizes on a real phone (not done)
+- [ ] Budgets: live endpoints from the UK, empty test workspace, p50 83 to 159 ms, p95 108 to 488 ms round trip (Orders' p95 over 400); cold start, 60 fps lists and real-data timings need a real phone and a real workspace
 
 ## Stage 9: Stores
 
-- [ ] Icons, screenshots, listings, privacy labels, review notes, demo account, submitted, approved
+- [ ] Listing text, keywords, privacy labels, Play data safety, review notes: docs/mobile-store-listing.md (drafted 22 Oct)
+- [ ] Icons and splash (done in stage 0); store screenshots from the simulator once builds exist
+- [ ] Demo login, store records, Team ID, upload keys, submit, approved (founder)
 - [ ] No "later test build" or placeholder wording left anywhere in a store build
