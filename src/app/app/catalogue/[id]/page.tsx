@@ -14,7 +14,7 @@ import { canEnd, failureReason, isLive, isShownOnProduct, listingBadge } from "@
 import { enrichProductFromChannels } from "@/jobs/enrich";
 import { planProduct } from "@/jobs/listing-plan";
 import { supabaseServer } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import {
   endListing,
   followMastore,
@@ -503,6 +503,7 @@ async function SellOnPanel({
       action={publishEverywhere}
       keep={keep}
       isOwner={isOwner}
+      owner={isOwner ? undefined : await ownerToAsk(workspaceId)}
       plans={(planned?.plans ?? []).map((p) => ({
         accountId: p.accountId,
         label: p.label,

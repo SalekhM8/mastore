@@ -301,6 +301,7 @@ export function SellEverywhere({
   action,
   keep = [],
   isOwner,
+  owner,
 }: {
   productId: string;
   plans: PlanView[];
@@ -309,6 +310,8 @@ export function SellEverywhere({
   keep?: string[];
   /** Only the owner can connect a marketplace; a member is told who can. */
   isOwner?: boolean;
+  /** For a member: who to ask (theOwner). */
+  owner?: string;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const intent = useRef<HTMLInputElement>(null);
@@ -321,7 +324,7 @@ export function SellEverywhere({
       <p className="px-5 py-4 text-sm text-ink-2">
         No marketplaces connected yet.{" "}
         {isOwner === false ? (
-          "Ask the workspace owner to connect one."
+          `Ask ${owner ?? "the workspace owner"} to connect one.`
         ) : (
           <>
             <a href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">

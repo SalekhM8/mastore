@@ -8,6 +8,7 @@ import { colour, space } from "../../theme/tokens";
 import { Back } from "../../ui/Back";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { MarketplaceTrouble } from "../../ui/MarketplaceTrouble";
 import { Card, Notice, Screen, Skeleton } from "../../ui/primitives";
 import { Text } from "../../ui/Text";
 
@@ -57,6 +58,7 @@ export default function Updates() {
           {screen.error ? (
             <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
           ) : null}
+          {screen.data.trouble?.length ? <MarketplaceTrouble trouble={screen.data.trouble} /> : null}
           {order(section).map((key) => {
             if (key === "problems")
               return (

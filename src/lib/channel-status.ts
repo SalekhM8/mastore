@@ -1,3 +1,5 @@
+import { accountHealth } from "@/db/channel-accounts";
+import { channelName } from "@/domain/channels/names";
 import type { HealthState } from "@/jobs/health";
 import { ukDateTime, ukTime } from "@/lib/time";
 
@@ -45,4 +47,39 @@ export function healthLine(health: HealthState, nextCheck: Date): string {
   return health.ok
     ? `All checks passed · ${ukDateTime(health.checked_at)}`
     : `Last checked ${ukDateTime(health.checked_at)}. Checked every 3 hours; next check about ${ukTime(nextCheck)}, or press Check this shop now.`;
+}
+
+/**
+ * Connected marketplaces whose last health check failed, with what failed in the seller's words, for
+ * Dashboard, Home and Updates (Marketplaces shows the same lines on each shop). A shop that lost its
+ * sign-in is left out: its own problem card says what to do.
+ */
+export interface MarketplaceTrouble {
+  accountId: string;
+  channelName: string;
+  lines: string[];
+}
+
+export function troubleFor(
+  accounts: readonly { id: string; channelName: string; status: string; health: HealthState | undefined }[],
+): MarketplaceTrouble[] {
+  return accounts
+    .filter((a) => a.status !== "auth_revoked" && a.health && !a.health.ok && a.health.failed.length > 0)
+    .map((a) => ({
+      accountId: a.id,
+      channelName: a.channelName,
+      lines: (a.health as HealthState).failed.map((f) => `Can't ${f.label}: ${f.message}`),
+    }));
+}
+
+/** The workspace's marketplaces in trouble, read and worded for Home and Updates in the app. */
+export async function marketplaceTrouble(workspaceId: string): Promise<MarketplaceTrouble[]> {
+  return troubleFor(
+    (await accountHealth(workspaceId)).map((a) => ({
+      id: a.id,
+      channelName: channelName(a.channel),
+      status: a.status,
+      health: (a.health ?? undefined) as HealthState | undefined,
+    })),
+  );
 }

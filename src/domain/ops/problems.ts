@@ -17,6 +17,8 @@ export interface ProblemInput {
   listingTitle: string | null;
   orderId: string | null;
   isOwner: boolean;
+  /** For a member: who to ask, e.g. "the workspace owner, sam@shop.co.uk," (theOwner). */
+  owner?: string;
 }
 
 export interface ProblemView {
@@ -62,7 +64,7 @@ export function describeProblem(p: ProblemInput): ProblemView {
             : null,
         note: p.isOwner
           ? null
-          : "Ask the workspace owner to reconnect it, or to disconnect it if you no longer sell there.",
+          : `Ask ${p.owner ?? "the workspace owner"} to reconnect it, or to disconnect it if you no longer sell there.`,
         dismissible: false,
         repeats,
       };

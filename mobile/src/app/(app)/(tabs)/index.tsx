@@ -1,4 +1,5 @@
 import type { HomeResponse } from "@contract/app-v1";
+import { theOwner } from "@contract/app-v1";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -9,6 +10,7 @@ import { colour, radius, space } from "../../../theme/tokens";
 import { Button } from "../../../ui/Button";
 import { CancelRequests } from "../../../ui/CancelRequests";
 import { IconAlert, IconArrowRight, IconBell, IconChevron, IconLink, IconSync, IconTag } from "../../../ui/icons";
+import { MarketplaceTrouble } from "../../../ui/MarketplaceTrouble";
 import { NotifyOffer } from "../../../ui/NotifyOffer";
 import { Card, Notice, Screen, Skeleton } from "../../../ui/primitives";
 import { Stat, useStatWidth } from "../../../ui/Stat";
@@ -82,12 +84,14 @@ function RetryButton({ onPress }: { onPress: () => Promise<void> }) {
 }
 
 function HomeBody({ home, reload }: { home: HomeResponse; reload: () => Promise<void> }) {
-  const isOwner = useMe().role === "owner";
+  const me = useMe();
+  const isOwner = me.role === "owner";
   const s = home.stats;
   const icon = (I: typeof IconLink) => <I size={22} color={colour.orange600} />;
   return (
     <>
       {s.importedToCheck > 0 ? <ImportCheckBanner n={s.importedToCheck} /> : null}
+      {home.trouble?.length ? <MarketplaceTrouble trouble={home.trouble} /> : null}
       {home.cancelRequests.length > 0 ? <CancelRequests requests={home.cancelRequests} onChanged={reload} /> : null}
 
       <View style={styles.grid}>
@@ -162,7 +166,8 @@ function HomeBody({ home, reload }: { home: HomeResponse; reload: () => Promise<
             <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate(GO.marketplaces)} />
           ) : (
             <Text tone="ink2" style={styles.center}>
-              Nothing will until a marketplace is connected, which only the workspace owner can do.
+              Nothing will until a marketplace is connected, which only the workspace owner can do. Ask{" "}
+              {theOwner(me.ownerEmail)} to connect one.
             </Text>
           )}
         </Card>

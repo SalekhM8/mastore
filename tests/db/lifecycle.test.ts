@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { countSyncedListings } from "@/db/listings";
 import { canRetryStopped, countStoppedUpdates, countWaitingUpdates, stoppedUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests, settleCancelRequest } from "@/db/sales";
+import { homeFor } from "@/lib/app-api/home";
+import { updatesFor } from "@/lib/app-api/orders";
 import { decideReturn, OperationError } from "@/lib/operations/catalogue";
 import { waitingCount } from "@/lib/operations/review";
 import { createListedProduct, createUser, createWorkspaceFor, sql } from "./setup";
@@ -116,5 +118,38 @@ describe("a return of a product removed since", () => {
     await expect(decideReturn(actor, r.id, true)).rejects.toBeInstanceOf(OperationError);
     await expect(decideReturn(actor, r.id, true)).rejects.toThrow(/Restore it from Removed products first/);
     expect(await decideReturn(actor, r.id, false)).toMatchObject({ restocked: false, alreadyDecided: false });
+  });
+});
+
+describe("a marketplace failing a health check", () => {
+  it("shows on Home and Updates with what failed, and goes once the check passes", async () => {
+    const ws = await createWorkspaceFor(await createUser());
+    const f = await createListedProduct(ws, "stocked", ["ebay"]);
+    const failed = {
+      checked_at: new Date().toISOString(),
+      ok: false,
+      failed: [{ check: "orders", label: "read your orders", message: "eBay is down." }],
+    };
+    await sql`update public.channel_accounts set status = 'degraded', account_settings = ${sql.json({ health: failed })} where id = ${f.accounts.ebay}`;
+    expect((await homeFor(ws)).trouble).toEqual([
+      { accountId: f.accounts.ebay, channelName: "eBay", lines: ["Can't read your orders: eBay is down."] },
+    ]);
+    expect((await updatesFor(ws, true)).trouble).toHaveLength(1);
+    await sql`update public.channel_accounts set status = 'healthy', account_settings = ${sql.json({ health: { ...failed, ok: true, failed: [] } })} where id = ${f.accounts.ebay}`;
+    expect((await homeFor(ws)).trouble).toEqual([]);
+  });
+});
+
+describe("a member asked to get the owner to act", () => {
+  it("is told who the owner is", async () => {
+    const owner = await createUser();
+    const ws = await createWorkspaceFor(owner);
+    const f = await createListedProduct(ws, "stocked", ["ebay"]);
+    await sql`insert into public.incidents (workspace_id, kind, channel_account_id) values (${ws}, 'auth_revoked', ${f.accounts.ebay})`;
+    const p = (await updatesFor(ws, false)).problems[0];
+    expect(p?.note).toBe(
+      `Ask the workspace owner, ${owner}@test.local, to reconnect it, or to disconnect it if you no longer sell there.`,
+    );
+    expect(p?.alternative).toBeNull();
   });
 });

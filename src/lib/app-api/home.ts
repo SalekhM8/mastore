@@ -5,6 +5,7 @@ import { countOpenProblems } from "@/db/ops";
 import { countStoppedUpdates, countWaitingUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests } from "@/db/sales";
 import { channelName } from "@/domain/channels/names";
+import { marketplaceTrouble } from "@/lib/channel-status";
 import { waitingCount } from "@/lib/operations/review";
 import { activityFor } from "./orders";
 
@@ -14,7 +15,7 @@ import { activityFor } from "./orders";
  */
 export async function homeFor(workspaceId: string): Promise<HomeResponse> {
   const sql = db();
-  const [counts, listings, problems, queued, stopped, toCheck, cancels, activity] = await Promise.all([
+  const [counts, listings, problems, queued, stopped, toCheck, cancels, trouble, activity] = await Promise.all([
     sql<{ marketplaces: number; returns: number }[]>`
       select
         (select count(*)::int from public.channel_accounts
@@ -27,6 +28,7 @@ export async function homeFor(workspaceId: string): Promise<HomeResponse> {
     countStoppedUpdates(workspaceId),
     waitingCount(workspaceId),
     pendingCancelRequests(workspaceId),
+    marketplaceTrouble(workspaceId),
     activityFor(workspaceId, 0, 30),
   ]);
   const c = counts[0];
@@ -47,6 +49,7 @@ export async function homeFor(workspaceId: string): Promise<HomeResponse> {
       line: p.line,
       title: p.title,
     })),
+    trouble,
     activity: activity.items,
   };
 }

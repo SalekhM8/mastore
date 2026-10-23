@@ -32,6 +32,16 @@ export interface SessionResponse {
   /** What to show. Never a plan name or price (store rules). */
   features: readonly Feature[];
   workspaces: readonly { id: string; name: string }[];
+  /** For a member: the owner's email, so "ask the owner" can say who. Null for the owner. Missing in an older cached session. */
+  ownerEmail?: string | null;
+}
+
+/**
+ * Who a member should ask, named when known: "the workspace owner, sam@shop.co.uk,". Shared by the
+ * web and the app so the wording never drifts. Reads on inside a sentence ("Ask … to reconnect it").
+ */
+export function theOwner(email: string | null | undefined): string {
+  return email ? `the workspace owner, ${email},` : "the workspace owner";
 }
 
 /** The app sends the workspace it last chose here. It only picks among the user's own. */
@@ -63,7 +73,16 @@ export interface HomeResponse {
   };
   /** Orders the buyer asked to cancel that the marketplace has not confirmed yet. */
   cancelRequests: CancelRequest[];
+  /** Connected marketplaces failing a check, as Marketplaces words them. Missing from an older server. */
+  trouble?: MarketplaceTrouble[];
   activity: ActivityItem[];
+}
+
+/** A connected marketplace failing a health check: "Can't read your orders: …" lines. */
+export interface MarketplaceTrouble {
+  accountId: string;
+  channelName: string;
+  lines: string[];
 }
 
 /** A listing as the Products list shows it: a chip with a dot, and whether a swipe can end it. */
@@ -388,6 +407,8 @@ export interface ProblemItem {
 }
 
 export interface UpdatesResponse {
+  /** As Home's: connected marketplaces failing a check. Missing from an older server. */
+  trouble?: MarketplaceTrouble[];
   problems: ProblemItem[];
   stopped: {
     id: string;

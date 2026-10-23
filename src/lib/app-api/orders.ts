@@ -7,14 +7,16 @@ import type {
   ReturnsResponse,
   UpdatesResponse,
 } from "@/contract/app-v1";
+import { theOwner } from "@/contract/app-v1";
 import { db } from "@/db/client";
-import { countOpenProblems, listOpenProblems } from "@/db/ops";
+import { countOpenProblems, listOpenProblems, ownerEmail } from "@/db/ops";
 import { countStoppedUpdates, stoppedUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests, salesSummary } from "@/db/sales";
 import { listMembers } from "@/db/team";
 import { channelName } from "@/domain/channels/names";
 import { describeProblem, reconnectHref } from "@/domain/ops/problems";
 import { describeChange, describeError, jobBadge } from "@/domain/ops/updates";
+import { marketplaceTrouble } from "@/lib/channel-status";
 import { ukDateTime, ukTime } from "@/lib/time";
 
 /**
@@ -128,7 +130,8 @@ export async function ordersFor(
 
 export async function updatesFor(workspaceId: string, isOwner: boolean): Promise<UpdatesResponse> {
   const sql = db();
-  const [jobs, stopped, open] = await Promise.all([
+  const ask = isOwner ? undefined : theOwner((await ownerEmail(workspaceId))?.email);
+  const [jobs, stopped, open, trouble] = await Promise.all([
     sql<
       {
         id: string;
@@ -157,6 +160,7 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       limit 100`,
     stoppedUpdates(workspaceId),
     listOpenProblems(workspaceId),
+    marketplaceTrouble(workspaceId),
   ]);
   // As the web: a stopped update shows once, under Stopped updates with its Retry.
   const problems: ProblemItem[] = open.map((p) => {
@@ -171,6 +175,7 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       listingTitle: p.listing_title,
       orderId: p.order_id,
       isOwner,
+      owner: ask,
     });
     const lastSeen = typeof p.details?.last_seen_at === "string" ? p.details.last_seen_at : null;
     // The web's links, as the app's screens: Reconnect happens on Marketplaces.
@@ -205,6 +210,7 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
   });
   const stoppedIds = new Set(stopped.map((j) => j.id));
   return {
+    trouble,
     problems,
     stopped: stopped.map((j) => ({
       id: j.id,

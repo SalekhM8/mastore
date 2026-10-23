@@ -395,3 +395,13 @@ export async function workspacesEverConnected(channel: Channel, externalIds: rea
     where channel = ${channel} and external_account_id = any(${externalIds as string[]}::text[])`;
   return rows.map((r) => r.workspace_id);
 }
+
+/** Each connected marketplace's status and last health check, for the "having trouble" banners. */
+export async function accountHealth(
+  workspaceId: string,
+): Promise<{ id: string; channel: Channel; status: string; health: unknown }[]> {
+  return db()<{ id: string; channel: Channel; status: string; health: unknown }[]>`
+    select id, channel, status, account_settings->'health' as health from public.channel_accounts
+    where workspace_id = ${workspaceId} and deleted_at is null
+    order by created_at`;
+}

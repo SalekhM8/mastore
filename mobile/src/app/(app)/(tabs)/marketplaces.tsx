@@ -1,4 +1,5 @@
 import type { MarketplaceAccount, MarketplacesResponse, PublishResponse } from "@contract/app-v1";
+import { theOwner } from "@contract/app-v1";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Switch, View } from "react-native";
@@ -6,6 +7,7 @@ import { useAction } from "../../../lib/action";
 import { ApiError, api } from "../../../lib/api";
 import { connectMarketplace } from "../../../lib/connect";
 import { setFlash, useFlash } from "../../../lib/flash";
+import { useMe } from "../../../lib/session";
 import { useScreen } from "../../../lib/useScreen";
 import { colour, radius, space, TOUCH } from "../../../theme/tokens";
 import { Badge, ChannelChip } from "../../../ui/Badge";
@@ -18,6 +20,7 @@ type Message = { kind: "ok" | "error"; text: string };
 
 /** Marketplaces: the web's /app/channels for the phone. */
 export default function Marketplaces() {
+  const me = useMe();
   const screen = useScreen<MarketplacesResponse>("marketplaces");
   const [flash, clearFlash] = useFlash("marketplaces");
   const [connecting, setConnecting] = useState<string | null>(null);
@@ -88,7 +91,7 @@ export default function Marketplaces() {
               <Text tone="ink2">
                 {screen.data.isOwner
                   ? "Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look like the same item before it keeps them in sync."
-                  : "Only the workspace owner can connect a marketplace: ask them to. Once one is connected, its listings and orders show up here and across Mastore."}
+                  : `Only the workspace owner can connect a marketplace. Ask ${theOwner(me.ownerEmail)} to connect one; its listings and orders then show up here and across Mastore.`}
               </Text>
             </Card>
           ) : (
@@ -176,6 +179,7 @@ function Account({
   onReconnect: () => void;
   onDone: (m: Message) => Promise<void>;
 }) {
+  const me = useMe();
   const action = useAction();
   const [running, setRunning] = useState<"import" | "check" | "sync" | null>(null);
   const run = async (what: "import" | "check" | "sync", fn: () => Promise<Message>) => {
@@ -196,7 +200,7 @@ function Account({
           <Button label={`Reconnect ${a.channelName}`} busy={connecting} onPress={onReconnect} />
         ) : (
           <Text variant="small" tone="ink2">
-            Ask the owner to reconnect it.
+            Ask {theOwner(me.ownerEmail)} to reconnect it.
           </Text>
         )
       ) : null}

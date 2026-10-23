@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { theOwner } from "@/contract/app-v1";
 import { describeProblem, type ProblemInput, reconnectHref } from "@/domain/ops/problems";
 import { renderAlert, renderWeekly } from "@/emails/lifecycle";
 import { nextHealthCheckAt } from "@/jobs/health";
+import { troubleFor } from "@/lib/channel-status";
 
 const base: ProblemInput = {
   kind: "auth_revoked",
@@ -34,6 +36,30 @@ describe("problems in plain English", () => {
     expect(member.alternative).toBeNull();
     expect(member.note).toContain("disconnect it if you no longer sell there");
     expect(describeProblem({ ...base, kind: "oversell", accountId: "acc-1" }).alternative).toBeNull();
+  });
+
+  it("tells a member who the owner is when known", () => {
+    const named = describeProblem({ ...base, isOwner: false, owner: theOwner("sam@shop.co.uk") });
+    expect(named.note).toBe(
+      "Ask the workspace owner, sam@shop.co.uk, to reconnect it, or to disconnect it if you no longer sell there.",
+    );
+    expect(theOwner(null)).toBe("the workspace owner");
+  });
+
+  it("puts a connected marketplace failing a check where the seller looks, but not one that lost its sign-in", () => {
+    const failed = {
+      checked_at: "2026-10-23T09:00:00Z",
+      ok: false,
+      failed: [{ check: "orders" as const, label: "read your orders", message: "eBay is down." }],
+    };
+    expect(
+      troubleFor([
+        { id: "a", channelName: "eBay", status: "degraded", health: failed },
+        { id: "b", channelName: "Etsy", status: "auth_revoked", health: failed },
+        { id: "c", channelName: "Amazon", status: "healthy", health: { ...failed, ok: true, failed: [] } },
+        { id: "d", channelName: "TikTok Shop", status: "healthy", health: undefined },
+      ]),
+    ).toEqual([{ accountId: "a", channelName: "eBay", lines: ["Can't read your orders: eBay is down."] }]);
   });
 
   it("an unmatched sale names the listing, says what to do with stock, and links the import check", () => {

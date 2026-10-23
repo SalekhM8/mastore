@@ -1,4 +1,5 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { MarketplaceTrouble } from "@/components/app/MarketplaceTrouble";
 import {
   Badge,
   Button,
@@ -18,7 +19,7 @@ import { describeProblem, reconnectHref } from "@/domain/ops/problems";
 import { describeChange, describeError, jobBadge } from "@/domain/ops/updates";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ukDateTime, ukTime } from "@/lib/time";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { dismissProblem, retryJob } from "./actions";
 
 export default async function UpdatesPage(props: PageProps<"/app/sync">) {
@@ -44,6 +45,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
   // A stopped update shows once, under Stopped updates with its Retry (listOpenProblems leaves it out).
   const problems = openProblems;
   const stoppedIds = new Set(stopped.map((j) => j.id));
+  const ask = role === "owner" ? null : await ownerToAsk(ws);
 
   return (
     <div>
@@ -60,6 +62,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
       <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <MarketplaceTrouble workspaceId={ws} />
 
       <h2 id="problems" className="t-h4 mb-3 text-ink">
         Problems
@@ -74,6 +77,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
                 marketplace: p.channel ? channelName(p.channel) : null,
                 reconnectHref: p.channel ? reconnectHref(p.channel) : null,
                 accountId: p.channel_account_id,
+                owner: ask ?? undefined,
                 productId: p.product_id,
                 productTitle: p.product_title,
                 listingTitle: p.listing_title,

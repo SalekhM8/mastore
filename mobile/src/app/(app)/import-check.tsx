@@ -1,4 +1,5 @@
 import type { ImportCheckResponse, ImportDecision } from "@contract/app-v1";
+import { theOwner } from "@contract/app-v1";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -106,7 +107,7 @@ export default function ImportCheck() {
               <Text tone="ink2">
                 Every imported listing is linked to a product.
                 {r.syncOff.length
-                  ? ` Sync is off for ${r.syncOff.join(" and ")}, so stock there is not updated. ${me.role === "owner" ? "Turn it on under Marketplaces." : "Ask the workspace owner to turn it on."}`
+                  ? ` Sync is off for ${r.syncOff.join(" and ")}, so stock there is not updated. ${me.role === "owner" ? "Turn it on under Marketplaces." : `Ask ${theOwner(me.ownerEmail)} to turn it on.`}`
                   : " When you connect another marketplace, anything already listed there shows up here first."}
               </Text>
             </Card>

@@ -23,7 +23,7 @@ import { describeImport, healthLine, type ImportStatus, ACCOUNT_STATUS as STATUS
 import { canConnect } from "@/lib/launch";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ukDateTime } from "@/lib/time";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
 const CONNECT = [
@@ -44,6 +44,7 @@ function reconnectHref(channel: string): string {
 
 export default async function ChannelsPage(props: PageProps<"/app/channels">) {
   const { workspace, billing, role } = await requireWorkspace();
+  const ask = role === "owner" ? "" : await ownerToAsk(workspace.id);
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
@@ -85,7 +86,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
         <Empty title="No marketplaces connected" icon={<IconLink size={40} />}>
           {role === "owner"
             ? "Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look like the same item before it keeps them in sync."
-            : "Only the workspace owner can connect a marketplace: ask them to. Once one is connected, its listings and orders show up here and across Mastore."}
+            : `Only the workspace owner can connect a marketplace. Ask ${ask} to connect one; its listings and orders then show up here and across Mastore.`}
         </Empty>
       ) : (
         <Table>
@@ -136,7 +137,7 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
                           </ButtonLink>
                         </div>
                       ) : (
-                        <div className="mt-2 max-w-64 t-small text-ink-2">Ask the owner to reconnect it.</div>
+                        <div className="mt-2 max-w-64 t-small text-ink-2">Ask {ask} to reconnect it.</div>
                       )
                     ) : null}
                     {health && !health.ok ? (

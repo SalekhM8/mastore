@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { CancelRequests } from "@/components/app/CancelRequests";
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { MarketplaceTrouble } from "@/components/app/MarketplaceTrouble";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { ButtonLink, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
@@ -13,7 +14,7 @@ import { listMembers } from "@/db/team";
 import { waitingCount } from "@/lib/operations/review";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { supabaseServer } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { ACTIVITY_SELECT, ActivityList, toActivityRow } from "./sync/ActivityList";
 
 export default async function OverviewPage(props: PageProps<"/app">) {
@@ -58,6 +59,7 @@ export default async function OverviewPage(props: PageProps<"/app">) {
   const emailOf = new Map(members.length > 1 ? members.map((m) => [m.user_id, m.email ?? ""]) : []);
   const rows = (activity.data ?? []).map((r) => toActivityRow(r, emailOf));
   const problems = openProblems;
+  const ask = role === "owner" ? null : await ownerToAsk(ws);
   const returns = returnsWaiting.count ?? 0;
 
   return (
@@ -72,6 +74,9 @@ export default async function OverviewPage(props: PageProps<"/app">) {
       </Suspense>
       <Suspense fallback={null}>
         <CancelRequests workspaceId={workspace.id} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <MarketplaceTrouble workspaceId={workspace.id} />
       </Suspense>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
@@ -139,7 +144,7 @@ export default async function OverviewPage(props: PageProps<"/app">) {
           Sales, stock changes and every update Mastore sends will show up here as they happen.
           {role === "owner"
             ? ""
-            : " Nothing will until a marketplace is connected, which only the workspace owner can do."}
+            : ` Nothing will until a marketplace is connected, which only the workspace owner can do. Ask ${ask} to connect one.`}
         </Empty>
       ) : (
         <ActivityList rows={rows} />
