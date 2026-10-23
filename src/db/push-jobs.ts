@@ -42,6 +42,41 @@ export async function markSuperseded(jobId: string): Promise<void> {
   await db()`update public.push_jobs set status = 'superseded', finished_at = now() where id = ${jobId}`;
 }
 
+/** How long a stock change waits for a publish under way before it is tried again. */
+export const PUBLISH_WAIT_MS = 30_000;
+
+/** Whether a publish for this listing is waiting, running or being tried again. */
+export async function publishInFlight(listingId: string): Promise<boolean> {
+  const rows = await db()`
+    select 1 from public.push_jobs
+    where channel_listing_id = ${listingId} and kind = 'listing_create' and status in ('queued', 'running', 'failed')
+    limit 1`;
+  return rows.length > 0;
+}
+
+/**
+ * Puts a listing's publish back in the queue after a stock change set it aside (the ledger's fan-out
+ * replaces a waiting job of another kind). Nothing when another publish for it is already on its way.
+ * Returns the publish job's id, or null.
+ */
+export async function revivePublish(listingId: string): Promise<string | null> {
+  const rows = await db()<{ id: string }[]>`
+    update public.push_jobs set status = 'queued', attempts = 0, next_attempt_at = now(), finished_at = null, last_error = null
+    where id = (select id from public.push_jobs
+                where channel_listing_id = ${listingId} and kind = 'listing_create' and status = 'superseded'
+                order by created_at desc limit 1)
+      and not exists (select 1 from public.push_jobs n
+                      where n.channel_listing_id = ${listingId} and n.kind = 'listing_create'
+                        and n.status in ('queued', 'running', 'failed'))
+      -- Not for a listing whose product was removed, or one that is no longer waiting to publish.
+      and exists (select 1 from public.channel_listings l
+                  join public.skus s on s.id = l.sku_id and s.deleted_at is null
+                  join public.products p on p.id = s.product_id and p.deleted_at is null
+                  where l.id = ${listingId} and l.status = 'pending')
+    returning id`;
+  return rows[0]?.id ?? null;
+}
+
 /** Ids of jobs for a channel that are due now, oldest priority first. Used by the sweeper. */
 export async function duePushJobIds(
   channel: Channel,
@@ -52,7 +87,9 @@ export async function duePushJobIds(
     from public.push_jobs j
     join public.channel_accounts a on a.id = j.channel_account_id
     where a.channel = ${channel}
-      and a.sync_enabled and a.deleted_at is null and a.status in ('healthy','degraded','connecting')
+      -- Sync off pauses automatic stock changes; the seller's own publish, edit and end still go.
+      and (a.sync_enabled or j.kind not in ('stock', 'relist'))
+      and a.deleted_at is null and a.status in ('healthy','degraded','connecting')
       and not exists (select 1 from public.workspaces sw where sw.id = a.workspace_id and sw.settings ? 'sync_stopped_at')
       and j.status in ('queued','failed')
       and j.next_attempt_at <= now()
@@ -159,10 +196,33 @@ export interface StoppedUpdate {
 }
 
 /**
- * Updates that stopped and still matter: the newest dead job per listing and kind, on a shop still
- * connected, with no later update of the same kind that succeeded. An old failure a later update
- * fixed is history, not something to act on.
+ * Updates that stopped and still matter: the newest dead job per listing and kind, with no later
+ * update of the same kind that succeeded. Left out: an old failure a later update fixed (history),
+ * a listing since ended or a product since removed (nothing to send), and a shop that lost its
+ * sign-in or was disconnected (its own problem card says what to do; a reconnect resends them).
  */
+/** The rule above, over push_jobs j, channel_accounts a, channel_listings l, skus s, products p. */
+function stillMatters() {
+  return db()`a.deleted_at is null and a.status in ('healthy', 'degraded', 'connecting')
+    and l.status in ('active', 'error', 'pending', 'draft')
+    and (l.sku_id is null or (s.deleted_at is null and p.deleted_at is null))`;
+}
+
+/**
+ * Whether a stopped update can still be sent again (the rule above). False for a listing since ended,
+ * a product since removed or a shop not connected: sending its old stock could put it back on sale.
+ */
+export async function canRetryStopped(workspaceId: string, jobId: string): Promise<boolean> {
+  const rows = await db()`
+    select 1 from public.push_jobs j
+    join public.channel_accounts a on a.id = j.channel_account_id
+    join public.channel_listings l on l.id = j.channel_listing_id
+    left join public.skus s on s.id = l.sku_id
+    left join public.products p on p.id = s.product_id
+    where j.id = ${jobId} and j.workspace_id = ${workspaceId} and j.status = 'dead' and ${stillMatters()}`;
+  return rows.length > 0;
+}
+
 export async function stoppedUpdates(workspaceId: string, limit = 100): Promise<StoppedUpdate[]> {
   return db()<StoppedUpdate[]>`
     select * from (
@@ -172,11 +232,11 @@ export async function stoppedUpdates(workspaceId: string, limit = 100): Promise<
              p.id as product_id, p.title as product_title,
              j.desired, j.last_error, j.finished_at, j.created_at
       from public.push_jobs j
-      join public.channel_accounts a on a.id = j.channel_account_id and a.deleted_at is null
+      join public.channel_accounts a on a.id = j.channel_account_id
       join public.channel_listings l on l.id = j.channel_listing_id
       left join public.skus s on s.id = l.sku_id
       left join public.products p on p.id = s.product_id
-      where j.workspace_id = ${workspaceId} and j.status = 'dead'
+      where j.workspace_id = ${workspaceId} and j.status = 'dead' and ${stillMatters()}
       order by j.channel_listing_id, j.kind, j.created_at desc
     ) d
     where not exists (
@@ -187,14 +247,33 @@ export async function stoppedUpdates(workspaceId: string, limit = 100): Promise<
     limit ${limit}`;
 }
 
+/**
+ * Updates on their way: waiting, sending or being tried again, on shops Mastore is sending to (the
+ * sweeper's rule). One held because sync is off or the shop needs reconnecting is not "on its way":
+ * Recent updates shows it as On hold, with why.
+ */
+export async function countWaitingUpdates(workspaceId: string): Promise<number> {
+  const rows = await db()<{ n: number }[]>`
+    select count(*)::int as n from public.push_jobs j
+    join public.channel_accounts a on a.id = j.channel_account_id
+    where j.workspace_id = ${workspaceId} and j.status in ('queued', 'running', 'failed')
+      and (a.sync_enabled or j.kind not in ('stock', 'relist'))
+      and a.deleted_at is null and a.status in ('healthy', 'degraded', 'connecting')
+      and not exists (select 1 from public.workspaces sw where sw.id = a.workspace_id and sw.settings ? 'sync_stopped_at')`;
+  return rows[0]?.n ?? 0;
+}
+
 /** How many updates need the seller, for the dashboard. Same rule as stoppedUpdates. */
 export async function countStoppedUpdates(workspaceId: string): Promise<number> {
   const rows = await db()<{ n: number }[]>`
     select count(*)::int as n from (
       select distinct on (j.channel_listing_id, j.kind) j.channel_listing_id, j.kind, j.created_at
       from public.push_jobs j
-      join public.channel_accounts a on a.id = j.channel_account_id and a.deleted_at is null
-      where j.workspace_id = ${workspaceId} and j.status = 'dead'
+      join public.channel_accounts a on a.id = j.channel_account_id
+      join public.channel_listings l on l.id = j.channel_listing_id
+      left join public.skus s on s.id = l.sku_id
+      left join public.products p on p.id = s.product_id
+      where j.workspace_id = ${workspaceId} and j.status = 'dead' and ${stillMatters()}
       order by j.channel_listing_id, j.kind, j.created_at desc
     ) d
     where not exists (

@@ -1,4 +1,5 @@
 import type { ReturnItem, ReturnsResponse } from "@contract/app-v1";
+import { router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAction } from "../../lib/action";
@@ -110,12 +111,21 @@ function Pending({
       <Text variant="small" tone="ink2">
         {r.line}
       </Text>
-      <Button
-        label="Put back on sale"
-        busy={which === true}
-        disabled={which !== null}
-        onPress={() => void decide(true)}
-      />
+      {r.removed ? (
+        <>
+          <Text variant="small" tone="ink2">
+            You removed this product, so it can't go back on sale. Restore it first, or choose Don't restock.
+          </Text>
+          <Button tone="secondary" label="Removed products" onPress={() => router.push("/removed")} />
+        </>
+      ) : (
+        <Button
+          label="Put back on sale"
+          busy={which === true}
+          disabled={which !== null}
+          onPress={() => void decide(true)}
+        />
+      )}
       <Button
         tone="tertiary"
         label="Don't restock"

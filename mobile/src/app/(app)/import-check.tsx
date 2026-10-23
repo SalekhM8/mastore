@@ -18,7 +18,7 @@ import { Text } from "../../ui/Text";
 type Group = ImportCheckResponse["groups"][number];
 
 const WHY: Record<Group["reason"], (strong: boolean) => string> = {
-  sku: () => "Same SKU",
+  sku: () => "Same SKU (your own product code)",
   barcode: () => "Same barcode",
   title: (strong) => (strong ? "Almost identical titles" : "Similar titles: check the photos"),
 };

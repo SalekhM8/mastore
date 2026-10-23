@@ -1,5 +1,6 @@
 import type { Channel } from "@/domain/channels/types";
 import { db, json } from "./client";
+import { countStoppedUpdates } from "./push-jobs";
 
 /** Seller-facing activity feed. Plain English, no PII, no secrets. */
 export async function logActivity(input: {
@@ -182,8 +183,10 @@ export async function productTitleForSku(skuId: string | null | undefined): Prom
 export interface ProblemSummary {
   /** Shops that no longer accept Mastore's sign-in, by marketplace code. */
   disconnected: Channel[];
-  /** Problems not yet resolved or dismissed. */
+  /** Problems not yet resolved or dismissed, counted as the Dashboard counts them. */
   openProblems: number;
+  /** Updates a marketplace refused that still matter, as Stopped updates counts them. */
+  stoppedUpdates: number;
   /** Returns waiting for the seller to decide. */
   returnsWaiting: number;
   /** Items sold after they had sold out, in the period. */
@@ -199,7 +202,9 @@ export async function problemSummary(workspaceId: string, from: Date, to: Date):
       (select array_agg(a.channel order by a.created_at) from public.channel_accounts a
         where a.workspace_id = ${workspaceId} and a.deleted_at is null and a.status = 'auth_revoked') as disconnected,
       (select count(*)::int from public.incidents i
-        where i.workspace_id = ${workspaceId} and i.status <> 'resolved') as open_problems,
+        left join public.channel_accounts oa on oa.id = i.channel_account_id
+        where i.workspace_id = ${workspaceId} and i.status <> 'resolved' and i.kind <> 'push_dead'
+          and (i.channel_account_id is null or oa.deleted_at is null or i.kind in ('oversell', 'unmatched_sale'))) as open_problems,
       (select count(*)::int from public.return_requests r
         where r.workspace_id = ${workspaceId} and r.status = 'pending') as returns_waiting,
       (select count(*)::int from public.incidents i
@@ -209,6 +214,7 @@ export async function problemSummary(workspaceId: string, from: Date, to: Date):
   return {
     disconnected: r?.disconnected ?? [],
     openProblems: r?.open_problems ?? 0,
+    stoppedUpdates: await countStoppedUpdates(workspaceId),
     returnsWaiting: r?.returns_waiting ?? 0,
     oversells: r?.oversells ?? 0,
   };
@@ -222,6 +228,7 @@ export interface OpenProblem {
   details: Record<string, unknown>;
   created_at: Date;
   channel: Channel | null;
+  channel_account_id: string | null;
   account_name: string | null;
   product_id: string | null;
   product_title: string | null;
@@ -231,15 +238,32 @@ export interface OpenProblem {
 }
 
 /**
+ * How many problems are open: what Dashboard, Home, Orders and the weekly email all show. A stopped
+ * update (push_dead) is counted under Stopped updates instead, and a connection problem on a
+ * marketplace since disconnected is not counted (disconnecting closes them; this covers any left
+ * from before it did). An order problem (oversell, unmatched sale) still counts: it needs the seller.
+ */
+export async function countOpenProblems(workspaceId: string): Promise<number> {
+  const rows = await db()<{ n: number }[]>`
+    select count(*)::int as n from public.incidents i
+    left join public.channel_accounts a on a.id = i.channel_account_id
+    where i.workspace_id = ${workspaceId} and i.status <> 'resolved' and i.kind <> 'push_dead'
+      and (i.channel_account_id is null or a.deleted_at is null or i.kind in ('oversell', 'unmatched_sale'))`;
+  return rows[0]?.n ?? 0;
+}
+
+/**
  * Problems not resolved or dismissed, newest first, with what the seller needs to recognise them.
- * A stopped update (push_dead) is shown under Needs attention instead, so it is left out here, before
+ * A stopped update (push_dead) is shown under Stopped updates instead, so it is left out here, before
  * the limit, where many of them would otherwise crowd real problems out.
  */
 export async function listOpenProblems(workspaceId: string, limit = 50): Promise<OpenProblem[]> {
   return db()<OpenProblem[]>`
     select i.id, i.kind, i.severity, i.status, i.details, i.created_at,
-           a.channel, a.display_name as account_name,
-           p.id as product_id, p.title as product_title, l.title_snapshot as listing_title,
+           i.channel_account_id, a.channel, a.display_name as account_name,
+           -- A removed product keeps its name on the card but has no page to open.
+           case when p.deleted_at is null then p.id end as product_id, p.title as product_title,
+           l.title_snapshot as listing_title,
            e.metadata->>'external_order_id' as order_id
     from public.incidents i
     left join public.channel_accounts a on a.id = i.channel_account_id
@@ -249,6 +273,7 @@ export async function listOpenProblems(workspaceId: string, limit = 50): Promise
     left join public.ledger_events e
       on i.kind = 'oversell' and e.workspace_id = i.workspace_id and e.seq = (i.details->>'event_seq')::bigint
     where i.workspace_id = ${workspaceId} and i.status <> 'resolved' and i.kind <> 'push_dead'
+      and (i.channel_account_id is null or a.deleted_at is null or i.kind in ('oversell', 'unmatched_sale'))
     order by i.severity, i.created_at desc
     limit ${limit}`;
 }

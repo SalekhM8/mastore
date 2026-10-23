@@ -83,8 +83,9 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
 
       {(accounts?.length ?? 0) === 0 ? (
         <Empty title="No marketplaces connected" icon={<IconLink size={40} />}>
-          Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look
-          like the same item before it keeps them in sync.
+          {role === "owner"
+            ? "Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look like the same item before it keeps them in sync."
+            : "Only the workspace owner can connect a marketplace: ask them to. Once one is connected, its listings and orders show up here and across Mastore."}
         </Empty>
       ) : (
         <Table>

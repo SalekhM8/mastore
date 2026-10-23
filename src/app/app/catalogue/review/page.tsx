@@ -17,7 +17,7 @@ function list(words: readonly string[]): string {
 }
 
 const WHY: Record<ReviewGroup["reason"], (strong: boolean) => string> = {
-  sku: () => "Same SKU",
+  sku: () => "Same SKU (your own product code)",
   barcode: () => "Same barcode",
   title: (strong) => (strong ? "Almost identical titles" : "Similar titles: check the photos"),
 };

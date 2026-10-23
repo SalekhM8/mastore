@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeConnector } from "@/connectors/fake";
-import { upsertConnectedAccount } from "@/db/channel-accounts";
+import { disconnectAccount, upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
-import { dismissIncident, raiseIncident, resolveLinkedUnmatchedSales } from "@/db/ops";
+import {
+  countOpenProblems,
+  dismissIncident,
+  listOpenProblems,
+  problemSummary,
+  raiseIncident,
+  resolveLinkedUnmatchedSales,
+} from "@/db/ops";
 import { countStoppedUpdates, stoppedUpdates } from "@/db/push-jobs";
 import { setConnector } from "@/jobs/connectors";
 import { processInbound } from "@/jobs/inbound";
@@ -124,7 +131,7 @@ describe("one problem per cause", () => {
       await sql`select id from public.incidents where channel_account_id = ${a.acct.id} and kind = 'auth_revoked'`;
     expect(incidents).toHaveLength(1);
     const lines =
-      await sql`select 1 from public.activity_log where channel_account_id = ${a.acct.id} and message like '%has disconnected%'`;
+      await sql`select 1 from public.activity_log where channel_account_id = ${a.acct.id} and message like '%needs reconnecting%'`;
     expect(lines).toHaveLength(1);
   });
 });
@@ -253,5 +260,52 @@ describe("reconnecting a shop", () => {
     });
     const [job] = await sql`select status from public.push_jobs where id = ${jobId}`;
     expect(job?.status).toBe("dead");
+  });
+});
+
+describe("a marketplace the seller stops using", () => {
+  it("disconnecting it closes its problems, so nothing is left that can't be acted on", async () => {
+    const mine = await createWorkspaceFor(await createUser());
+    const gone = await upsertConnectedAccount({
+      workspaceId: mine,
+      channel: "storefront",
+      externalAccountId: `store-${randomUUID().slice(0, 8)}`,
+      ...PROFILE,
+    });
+    const kept = await upsertConnectedAccount({
+      workspaceId: mine,
+      channel: "storefront",
+      externalAccountId: `store-${randomUUID().slice(0, 8)}`,
+      ...PROFILE,
+    });
+    await raiseIncident({ workspaceId: mine, kind: "auth_revoked", channelAccountId: gone });
+    await raiseIncident({ workspaceId: mine, kind: "drift", channelAccountId: gone });
+    await raiseIncident({ workspaceId: mine, kind: "drift", channelAccountId: kept });
+    await raiseIncident({ workspaceId: mine, kind: "oversell", channelAccountId: gone, key: "o-1" });
+    expect(await countOpenProblems(mine)).toBe(4);
+
+    expect(await disconnectAccount(mine, gone)).toBe(true);
+    // The oversell is about a buyer's order the seller may still have to refund: it stays.
+    const open = await sql<{ kind: string }[]>`
+      select kind from public.incidents where channel_account_id = ${gone} and status <> 'resolved'`;
+    expect(open.map((r) => r.kind)).toEqual(["oversell"]);
+    expect(await countOpenProblems(mine)).toBe(2);
+    expect((await listOpenProblems(mine)).map((p) => p.kind).sort()).toEqual(["drift", "oversell"]);
+    const week = await problemSummary(mine, new Date(Date.now() - 7 * 86_400_000), new Date());
+    expect(week.openProblems).toBe(2);
+  });
+
+  it("a problem left open on an account disconnected before that rule is not counted or shown", async () => {
+    const mine = await createWorkspaceFor(await createUser());
+    const gone = await upsertConnectedAccount({
+      workspaceId: mine,
+      channel: "storefront",
+      externalAccountId: `store-${randomUUID().slice(0, 8)}`,
+      ...PROFILE,
+    });
+    await raiseIncident({ workspaceId: mine, kind: "auth_revoked", channelAccountId: gone });
+    await sql`update public.channel_accounts set deleted_at = now(), status = 'disconnected' where id = ${gone}`;
+    expect(await countOpenProblems(mine)).toBe(0);
+    expect(await listOpenProblems(mine)).toHaveLength(0);
   });
 });

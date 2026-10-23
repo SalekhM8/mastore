@@ -325,7 +325,7 @@ describe("Product actions", () => {
     expect((await removePOST(post(owner, `products/${f.productId}/remove`, {}), params(id))).status).toBe(400);
     const res = await removePOST(post(owner, `products/${f.productId}/remove`, { confirm: true }), params(id));
     expect((await res.json()).notice).toMatch(
-      / removed\. 1 listing being ended\. You can restore it from Removed for 30 days\.$/,
+      / removed\. Ending 1 listing\. You can restore it from Removed for 30 days\.$/,
     );
     expect((await productGET(get(owner, `products/${f.productId}`), params(id))).status).toBe(404);
 
@@ -334,7 +334,7 @@ describe("Product actions", () => {
     expect(removed.items[0].removed).toMatch(/^\d{2}\/\d{2}\/\d{4}$/);
 
     const restored = await restorePOST(post(owner, `products/${f.productId}/restore`), params(id));
-    expect((await restored.json()).notice).toMatch(/ restored\. It is not listed anywhere yet/);
+    expect((await restored.json()).notice).toMatch(/ restored\. Listings ended when you removed it stay ended/);
     expect((await productGET(get(owner, `products/${f.productId}`), params(id))).status).toBe(200);
     const again = await restorePOST(post(owner, `products/${f.productId}/restore`), params(id));
     expect((await again.json()).error.message).toBe("That removed product was not found.");

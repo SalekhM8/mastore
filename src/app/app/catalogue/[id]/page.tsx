@@ -53,12 +53,21 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
 
   if (!product) {
     return (
-      <p className="text-sm text-ink-2">
-        Product not found.{" "}
-        <Link href="/app/catalogue" className="underline">
-          Back to products
-        </Link>
-      </p>
+      <div className="flex max-w-xl flex-col gap-3 text-[15px] text-ink-2">
+        <p className="font-semibold text-ink">This product isn't in your products.</p>
+        <p>
+          It may have been removed. Removed products stay under Removed for 30 days, where you can restore them. Any
+          listing it still has stays on its marketplace until you end it there.
+        </p>
+        <p className="flex flex-wrap gap-4">
+          <Link href="/app/catalogue?view=removed" className="font-semibold text-ink underline underline-offset-4">
+            See removed products
+          </Link>
+          <Link href="/app/catalogue" className="font-semibold text-ink underline underline-offset-4">
+            Back to products
+          </Link>
+        </p>
+      </div>
     );
   }
   // Imported products: fill missing description, photos, brand and barcode from the channel, after
@@ -463,8 +472,9 @@ export default async function ProductPage(props: PageProps<"/app/catalogue/[id]"
           <input type="hidden" name="productId" value={product.id} />
           <label className="flex items-center gap-2 text-ink-2">
             <input type="checkbox" name="confirm" />
-            End this item on every marketplace and remove it from your products. You can restore it from Removed for 30
-            days.
+            End this item everywhere Mastore keeps it in sync and remove it from your products. A listing Mastore
+            doesn't sync (imported but not checked, or on a disconnected marketplace) stays live: end it on that
+            marketplace. You can restore the product from Removed for 30 days.
           </label>
           <Button type="submit" tone="danger" size="sm">
             Remove product

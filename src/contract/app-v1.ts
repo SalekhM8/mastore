@@ -62,7 +62,7 @@ export interface HomeResponse {
     returnsToDecide: number;
   };
   /** Orders the buyer asked to cancel that the marketplace has not confirmed yet. */
-  cancelRequests: { channel: string; channelName: string; orderId: string; title: string | null }[];
+  cancelRequests: CancelRequest[];
   activity: ActivityItem[];
 }
 
@@ -335,6 +335,8 @@ export interface CancelRequest {
   channel: string;
   channelName: string;
   orderId: string;
+  /** The order line, for "I've dealt with it" (POST cancel-requests/settle). */
+  line: string;
   title: string | null;
 }
 
@@ -379,6 +381,8 @@ export interface ProblemItem {
     | { kind: "marketplaces"; label: string }
     | { kind: "importCheck"; label: string }
     | null;
+  /** A second way to close it: disconnecting a marketplace the seller no longer sells on. Owner only. */
+  alternative: { kind: "disconnect"; accountId: string; label: string } | null;
   note: string | null;
   dismissible: boolean;
 }
@@ -422,6 +426,8 @@ export interface ReturnItem {
   title: string;
   /** "eBay · order 12-3456 · ×1 · 12 Oct, 15:35 · Not as described" */
   line: string;
+  /** The product was removed in Mastore: it can't go back on sale until restored. */
+  removed: boolean;
 }
 
 /** One connected marketplace, as the web's Marketplaces row shows it. */

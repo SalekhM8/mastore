@@ -59,7 +59,7 @@ export default function Home() {
           {screen.error ? (
             <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
           ) : null}
-          <HomeBody home={screen.data} />
+          <HomeBody home={screen.data} reload={screen.reload} />
         </>
       ) : null}
     </Screen>
@@ -81,13 +81,14 @@ function RetryButton({ onPress }: { onPress: () => Promise<void> }) {
   );
 }
 
-function HomeBody({ home }: { home: HomeResponse }) {
+function HomeBody({ home, reload }: { home: HomeResponse; reload: () => Promise<void> }) {
+  const isOwner = useMe().role === "owner";
   const s = home.stats;
   const icon = (I: typeof IconLink) => <I size={22} color={colour.orange600} />;
   return (
     <>
       {s.importedToCheck > 0 ? <ImportCheckBanner n={s.importedToCheck} /> : null}
-      {home.cancelRequests.length > 0 ? <CancelRequests requests={home.cancelRequests} /> : null}
+      {home.cancelRequests.length > 0 ? <CancelRequests requests={home.cancelRequests} onChanged={reload} /> : null}
 
       <View style={styles.grid}>
         <Stat
@@ -115,21 +116,21 @@ function HomeBody({ home }: { home: HomeResponse }) {
           label="Updates waiting"
           value={s.updatesWaiting}
           icon={icon(IconSync)}
-          onPress={() => router.push(GO.updates)}
+          onPress={() => router.push(`${GO.updates}?section=recent`)}
         />
         <Stat
-          label="Needs attention"
+          label="Stopped updates"
           value={s.needsAttention}
           icon={icon(IconAlert)}
           tone={s.needsAttention > 0 ? "bad" : "default"}
-          onPress={() => router.push(GO.updates)}
+          onPress={() => router.push(`${GO.updates}?section=stopped`)}
         />
         <Stat
           label="Problems"
           value={s.problems}
           icon={icon(IconBell)}
           tone={s.problems > 0 ? "warn" : "default"}
-          onPress={() => router.push(GO.updates)}
+          onPress={() => router.push(`${GO.updates}?section=problems`)}
         />
         {s.returnsToDecide > 0 ? (
           <Stat
@@ -157,7 +158,13 @@ function HomeBody({ home }: { home: HomeResponse }) {
           <Text tone="ink2" style={styles.center}>
             Sales, stock changes and every update Mastore sends will show up here as they happen.
           </Text>
-          <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate(GO.marketplaces)} />
+          {isOwner ? (
+            <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate(GO.marketplaces)} />
+          ) : (
+            <Text tone="ink2" style={styles.center}>
+              Nothing will until a marketplace is connected, which only the workspace owner can do.
+            </Text>
+          )}
         </Card>
       ) : (
         <Card style={styles.list}>

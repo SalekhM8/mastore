@@ -88,6 +88,8 @@ export function renderWeekly(input: {
   /** Marketplace names that no longer accept Mastore's sign-in. */
   disconnected?: string[];
   openProblems?: number;
+  /** Updates a marketplace refused, waiting under Stopped updates. */
+  stoppedUpdates?: number;
   returnsWaiting?: number;
   /** Items sold after they had sold out, last week. */
   oversells?: number;
@@ -109,7 +111,7 @@ export function renderWeekly(input: {
   const todo: string[] = [];
   if (disconnected.length > 0)
     todo.push(
-      `${disconnected.join(" and ")} ${disconnected.length === 1 ? "has" : "have"} disconnected, so stock changes are not reaching ${disconnected.length === 1 ? "it" : "them"}. Reconnect on Marketplaces: ${app}/app/channels`,
+      `${disconnected.join(" and ")} ${disconnected.length === 1 ? "needs" : "need"} reconnecting, so stock changes are not reaching ${disconnected.length === 1 ? "it" : "them"}. Reconnect on Marketplaces: ${app}/app/channels`,
     );
   if ((input.oversells ?? 0) > 0)
     todo.push(
@@ -121,6 +123,10 @@ export function renderWeekly(input: {
     );
   const otherProblems = Math.max(0, (input.openProblems ?? 0) - disconnected.length - (input.oversells ?? 0));
   if (otherProblems > 0) todo.push(`${plural(otherProblems, "other problem")} to look at on Updates: ${app}/app/sync`);
+  if ((input.stoppedUpdates ?? 0) > 0)
+    todo.push(
+      `${plural(input.stoppedUpdates ?? 0, "update")} a marketplace refused. See what it said and retry under Stopped updates: ${app}/app/sync#attention`,
+    );
   if (todo.length > 0) blocks.push({ p: "Needs you:" }, ...todo.map((t) => ({ p: `- ${t}` })));
 
   if (input.orders > 0) {
@@ -172,7 +178,7 @@ export function renderAlert(
 ): Rendered {
   const app = input.appUrl.replace(/\/$/, "");
   if (input.kind === "disconnected") {
-    return render(`${input.marketplace} has disconnected from Mastore`, [
+    return render(`${input.marketplace} needs reconnecting to Mastore`, [
       {
         p: `${input.marketplace} stopped accepting Mastore's sign-in for ${input.workspaceName}. Until you reconnect it, Mastore cannot send stock changes there or read new orders from it, so an item that sells elsewhere stays on sale on ${input.marketplace}.`,
       },

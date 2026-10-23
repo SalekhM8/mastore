@@ -52,6 +52,11 @@ export default function Team() {
             />
           ) : null}
           {t.isOwner && t.canInvite && t.seats ? <Invite seats={t.seats} onDone={done} /> : null}
+          {t.isOwner && !t.canInvite ? (
+            <Card>
+              <Text tone="ink2">Inviting people isn't available for this workspace.</Text>
+            </Card>
+          ) : null}
           {t.isOwner ? null : (
             <Card>
               <Text tone="ink2">
@@ -146,10 +151,15 @@ function Invite({ seats, onDone }: { seats: { used: number; total: number }; onD
           await onDone(r);
         }}
       />
+      {full ? (
+        <Text variant="small" tone="ink2">
+          Every login is in use. To invite someone new, remove a member or cancel an invite below first.
+        </Text>
+      ) : null}
       <Text variant="small" tone="ink2">
         {seats.used} of {seats.total} logins used, including invites waiting to be accepted. Members can do everything
-        except the team, connecting, reconnecting or disconnecting marketplaces, pausing sync, downloading the data,
-        closing the workspace and the weekly email setting.
+        except the team, connecting, reconnecting or disconnecting marketplaces, pausing sync, AI assistants,
+        downloading the data, closing the workspace and the weekly email setting.
       </Text>
     </Card>
   );

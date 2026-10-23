@@ -32,7 +32,9 @@ export default function Disconnect() {
             {[
               `Your listings stay live on ${l}. Nothing is ended or deleted there.`,
               `Mastore stops updating them. A sale elsewhere will not lower stock on ${l}, and a sale on ${l} will not lower stock elsewhere.`,
-              `Mastore forgets its sign-in to this ${l} account.`,
+              `Anything still waiting to publish to ${l} is cancelled, and its imported listings you haven't checked leave the import check.`,
+              `Removing a product in Mastore will no longer end it on ${l}: end those listings on ${l} itself.`,
+              `Mastore forgets its sign-in to this ${l} account, and its connection problems close.`,
               "Connect the same account again any time to pick up where you left off.",
             ].map((t) => (
               <Text key={t}>• {t}</Text>

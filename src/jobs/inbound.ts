@@ -269,6 +269,7 @@ export async function processInbound(
                 context: { external_order_id: plan.externalOrderId },
               });
           }
+          if (plan.kind === "cancellation") await confirmCancelRequest(account.workspace_id, account.id, label, plan);
           continue;
         }
         if (plan.kind === "return") {
@@ -304,6 +305,7 @@ export async function processInbound(
           // The channel no longer says how many (Amazon zeroes a cancelled line): put back what was sold.
           const sold = await soldOnOrderLine(account.workspace_id, plan.idempotencyKey.replace(/:cancel$/, ":sale"));
           if (!sold) {
+            await confirmCancelRequest(account.workspace_id, account.id, label, plan);
             summary.ignored++;
             continue;
           }
@@ -408,4 +410,30 @@ export async function processInbound(
   summary.jobsRequested = (await requestPushesOrRun(jobIds)).sent;
   log.info({ ...summary, source }, "inbound processed");
   return summary;
+}
+
+/**
+ * The marketplace confirmed a cancellation Mastore has no stock to put back for (the line was never
+ * linked to a product): the buyer's request is settled all the same, so its "Don't post it" banner goes.
+ * Recorded only when there was such a request.
+ */
+async function confirmCancelRequest(
+  workspaceId: string,
+  accountId: string,
+  label: string,
+  plan: { externalOrderId: string; externalLineId: string },
+): Promise<void> {
+  const asked = await db()`
+    select 1 from public.activity_log
+    where channel_account_id = ${accountId} and context->>'cancel_requested_line' = ${plan.externalLineId}
+      and not exists (select 1 from public.activity_log d
+                      where d.channel_account_id = ${accountId} and d.context->>'cancel_confirmed_line' = ${plan.externalLineId})
+    limit 1`;
+  if (!asked.length) return;
+  await logActivity({
+    workspaceId,
+    channelAccountId: accountId,
+    message: `${label} confirmed order ${plan.externalOrderId} is cancelled.`,
+    context: { cancel_confirmed_line: plan.externalLineId },
+  });
 }

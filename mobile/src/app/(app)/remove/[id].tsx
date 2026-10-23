@@ -25,8 +25,9 @@ export default function RemoveProduct() {
             {screen.data.title}
           </Text>
           <Text>
-            End this item on every marketplace and remove it from your products. You can restore it from Removed for 30
-            days.
+            End this item everywhere Mastore keeps it in sync and remove it from your products. A listing Mastore
+            doesn't sync (imported but not checked, or on a disconnected marketplace) stays live: end it on that
+            marketplace. You can restore the product from Removed for 30 days.
           </Text>
           {error ? <Notice kind="error">{error}</Notice> : null}
           <Button

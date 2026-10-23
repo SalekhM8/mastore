@@ -86,8 +86,9 @@ export default function Marketplaces() {
             <Card>
               <Text variant="bodyStrong">No marketplaces connected</Text>
               <Text tone="ink2">
-                Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any
-                that look like the same item before it keeps them in sync.
+                {screen.data.isOwner
+                  ? "Start with the marketplace you sell on most. Mastore imports your listings and asks you to check any that look like the same item before it keeps them in sync."
+                  : "Only the workspace owner can connect a marketplace: ask them to. Once one is connected, its listings and orders show up here and across Mastore."}
               </Text>
             </Card>
           ) : (

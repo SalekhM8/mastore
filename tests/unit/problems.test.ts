@@ -18,12 +18,22 @@ const base: ProblemInput = {
 describe("problems in plain English", () => {
   it("a disconnected shop offers the owner Reconnect, and tells a member to ask the owner", () => {
     const owner = describeProblem(base);
-    expect(owner.title).toBe("eBay has disconnected");
+    expect(owner.title).toBe("eBay needs reconnecting");
     expect(owner.action).toEqual({ label: "Reconnect eBay", href: "/connect/ebay/start" });
     expect(owner.dismissible).toBe(false);
     const member = describeProblem({ ...base, isOwner: false });
     expect(member.action).toBeNull();
     expect(member.note).toContain("Ask the workspace owner");
+  });
+
+  it("a disconnected shop the seller no longer uses can be disconnected instead, owner only", () => {
+    const owner = describeProblem({ ...base, accountId: "acc-1" });
+    expect(owner.alternative).toEqual({ label: "Disconnect eBay", href: "/app/channels/acc-1/disconnect" });
+    expect(owner.body).toContain("No longer sell on eBay? Disconnect it instead");
+    const member = describeProblem({ ...base, accountId: "acc-1", isOwner: false });
+    expect(member.alternative).toBeNull();
+    expect(member.note).toContain("disconnect it if you no longer sell there");
+    expect(describeProblem({ ...base, kind: "oversell", accountId: "acc-1" }).alternative).toBeNull();
   });
 
   it("an unmatched sale names the listing, says what to do with stock, and links the import check", () => {
@@ -119,7 +129,7 @@ describe("weekly email", () => {
       oversells: 1,
     });
     expect(m.subject).toBe("Your week: 4 things need you");
-    expect(m.text).toContain("Etsy has disconnected");
+    expect(m.text).toContain("Etsy needs reconnecting");
     expect(m.text).toContain("2 returns waiting");
     expect(m.text).toContain("1 item sold after selling out");
     expect(m.text).toContain("1 other problem");
@@ -136,7 +146,7 @@ describe("alert emails", () => {
       marketplace: "eBay",
       reconnectPath: "/app/channels",
     });
-    expect(m.subject).toBe("eBay has disconnected from Mastore");
+    expect(m.subject).toBe("eBay needs reconnecting to Mastore");
     expect(m.text).toContain("https://app.test/app/channels");
   });
 

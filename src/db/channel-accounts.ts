@@ -110,6 +110,8 @@ export async function upsertConnectedAccount(input: {
     values (${input.workspaceId}, ${input.channel}, ${input.externalAccountId}, ${input.displayName}, ${input.marketplace}, 'healthy', true, ${json(sql, input.settings ?? {})})
     on conflict (workspace_id, channel, external_account_id)
     do update set display_name = excluded.display_name, status = 'healthy', deleted_at = null,
+                  -- The last health check's failures were about the old sign-in: the next check reruns them.
+                  account_settings = public.channel_accounts.account_settings - 'health' - 'last_status_detail',
                   sync_enabled = case when public.channel_accounts.deleted_at is not null then true
                                       else public.channel_accounts.sync_enabled end
     returning id, (select status from prev) as prev_status, (select removed from prev) as prev_removed`;
@@ -207,9 +209,12 @@ export async function mergeAccountSettings(id: string, settings: Record<string, 
   await sql`update public.channel_accounts set account_settings = account_settings || ${json(sql, settings)} where id = ${id}`;
 }
 
+/** Problems about an order, which outlive the shop's connection. */
+export const ORDER_PROBLEMS = ["oversell", "unmatched_sale"] as const;
+
 /**
  * Disconnect: Mastore stops speaking to this account. Sync off, stored credentials erased, queued
- * pushes cancelled, the account hidden. Listings stay live on the marketplace and keep their link to
+ * and stopped pushes cancelled, its connection problems closed, the account hidden. Listings stay live on the marketplace and keep their link to
  * products, so connecting the same account again resumes where it stopped.
  */
 export async function disconnectAccount(workspaceId: string, id: string): Promise<boolean> {
@@ -223,7 +228,21 @@ export async function disconnectAccount(workspaceId: string, id: string): Promis
   if (!rows[0]) return false;
   await sql`
     update public.push_jobs set status = 'superseded'
-    where channel_account_id = ${id} and status in ('queued', 'failed')`;
+    where channel_account_id = ${id} and status in ('queued', 'failed', 'dead')`;
+  // A publish it cancelled never reached the marketplace: once reconnected, the product offers Try again.
+  await sql`
+    update public.channel_listings
+    set status = 'error',
+        last_error = ${json(sql, { messageForSeller: "Publishing stopped because this marketplace was disconnected. Reconnect it, then try again." })}
+    where channel_account_id = ${id} and status = 'pending' and external_listing_id like 'pending:%'`;
+  // Problems about the connection itself (sign-in lost, stopped updates, differing counts) can't be
+  // acted on any more. An oversell or unmatched sale is about an order the seller may still have to
+  // refund or adjust by hand, so it stays until dismissed.
+  await sql`
+    update public.incidents set status = 'resolved', resolved_at = now(),
+        details = details || jsonb_build_object('closed_by', 'disconnect')
+    where workspace_id = ${workspaceId} and channel_account_id = ${id} and status <> 'resolved'
+      and kind not in ${sql(ORDER_PROBLEMS)}`;
   return true;
 }
 

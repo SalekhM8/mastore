@@ -34,7 +34,7 @@ const HOW: { q: string; a: string; owner?: boolean; feature?: "team" }[] = [
   },
   {
     q: "An update stopped",
-    a: "Orders › Updates › Needs attention. Fix what the marketplace said on the product, then Retry.",
+    a: "Orders › Updates › Stopped updates. Fix what the marketplace said on the product, then Retry.",
   },
   {
     q: "Add someone to your team",

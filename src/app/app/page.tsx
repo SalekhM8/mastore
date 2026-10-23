@@ -6,7 +6,9 @@ import { ClearMessageParams } from "@/components/app/ClearMessageParams";
 import { ReviewPrompt } from "@/components/app/ReviewPrompt";
 import { ButtonLink, Empty, Notice, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { IconAlert, IconBell, IconLink, IconSync, IconTag } from "@/components/ui/icons";
-import { countStoppedUpdates } from "@/db/push-jobs";
+import { countSyncedListings } from "@/db/listings";
+import { countOpenProblems } from "@/db/ops";
+import { countStoppedUpdates, countWaitingUpdates } from "@/db/push-jobs";
 import { listMembers } from "@/db/team";
 import { waitingCount } from "@/lib/operations/review";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
@@ -32,24 +34,10 @@ export default async function OverviewPage(props: PageProps<"/app">) {
         .select("id", { count: "exact", head: true })
         .eq("workspace_id", ws)
         .is("deleted_at", null),
-      supabase
-        .from("channel_listings")
-        .select("id", { count: "exact", head: true })
-        .eq("workspace_id", ws)
-        .eq("managed", true),
-      // Dismissed problems are resolved too, so this is what is still open. A stopped update is counted
-      // once, under Needs attention where its Retry is, not again here.
-      supabase
-        .from("incidents")
-        .select("id", { count: "exact", head: true })
-        .eq("workspace_id", ws)
-        .neq("status", "resolved")
-        .neq("kind", "push_dead"),
-      supabase
-        .from("push_jobs")
-        .select("id", { count: "exact", head: true })
-        .eq("workspace_id", ws)
-        .in("status", ["queued", "running", "failed"]),
+      countSyncedListings(ws),
+      // The same count as Home, Orders and the weekly email (src/db/ops.ts).
+      countOpenProblems(ws),
+      countWaitingUpdates(ws),
       countStoppedUpdates(ws),
       supabase
         .from("return_requests")
@@ -69,7 +57,7 @@ export default async function OverviewPage(props: PageProps<"/app">) {
 
   const emailOf = new Map(members.length > 1 ? members.map((m) => [m.user_id, m.email ?? ""]) : []);
   const rows = (activity.data ?? []).map((r) => toActivityRow(r, emailOf));
-  const problems = openProblems.count ?? 0;
+  const problems = openProblems;
   const returns = returnsWaiting.count ?? 0;
 
   return (
@@ -87,7 +75,7 @@ export default async function OverviewPage(props: PageProps<"/app">) {
       </Suspense>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Stat label="Marketplaces" value={accounts.count ?? 0} href="/app/channels" icon={<IconLink size={24} />} />
-        <Stat label="Listings synced" value={listings.count ?? 0} href="/app/catalogue" icon={<IconTag size={24} />} />
+        <Stat label="Listings synced" value={listings} href="/app/catalogue" icon={<IconTag size={24} />} />
         {toCheck > 0 ? (
           <Stat
             label="Imported listings to check"
@@ -97,9 +85,9 @@ export default async function OverviewPage(props: PageProps<"/app">) {
             tone="warn"
           />
         ) : null}
-        <Stat label="Updates waiting" value={queued.count ?? 0} href="/app/sync" icon={<IconSync size={24} />} />
+        <Stat label="Updates waiting" value={queued} href="/app/sync" icon={<IconSync size={24} />} />
         <Stat
-          label="Needs attention"
+          label="Stopped updates"
           value={stopped}
           href="/app/sync#attention"
           icon={<IconAlert size={24} />}
@@ -141,12 +129,17 @@ export default async function OverviewPage(props: PageProps<"/app">) {
           title="No activity yet"
           icon={<IconSync size={40} />}
           action={
-            <ButtonLink href="/app/channels" size="sm">
-              Connect a marketplace
-            </ButtonLink>
+            role === "owner" ? (
+              <ButtonLink href="/app/channels" size="sm">
+                Connect a marketplace
+              </ButtonLink>
+            ) : undefined
           }
         >
           Sales, stock changes and every update Mastore sends will show up here as they happen.
+          {role === "owner"
+            ? ""
+            : " Nothing will until a marketplace is connected, which only the workspace owner can do."}
         </Empty>
       ) : (
         <ActivityList rows={rows} />

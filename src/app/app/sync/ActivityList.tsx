@@ -41,7 +41,8 @@ export function ActivityList({ rows }: { rows: readonly ActivityRow[] }) {
 }
 
 /** Supabase select for activity rows with their product. */
-export const ACTIVITY_SELECT = "id, level, message, created_at, context, skus(product_id)";
+export const ACTIVITY_SELECT =
+  "id, level, message, created_at, context, skus(product_id, deleted_at, products(deleted_at))";
 
 /** Turns a selected row into what the list shows. */
 export function toActivityRow(
@@ -50,13 +51,18 @@ export function toActivityRow(
 ): ActivityRow {
   const id = (r.context as { actor_user_id?: unknown } | null)?.actor_user_id;
   const email = typeof id === "string" ? emailOf.get(id) : undefined;
-  const sku = (Array.isArray(r.skus) ? r.skus[0] : r.skus) as { product_id?: string } | null | undefined;
+  const sku = (Array.isArray(r.skus) ? r.skus[0] : r.skus) as
+    | { product_id?: string; deleted_at?: string | null; products?: { deleted_at?: string | null } | null }
+    | null
+    | undefined;
+  // A removed product has no page to open, so its lines don't link.
+  const live = sku && !sku.deleted_at && !sku.products?.deleted_at;
   return {
     id: r.id,
     level: r.level,
     message: r.message,
     created_at: r.created_at,
-    productId: sku?.product_id ?? null,
+    productId: live ? (sku.product_id ?? null) : null,
     by: email && !r.message.includes(email) ? email : null,
   };
 }
