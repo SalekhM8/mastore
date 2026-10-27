@@ -185,7 +185,20 @@ describe("app routes", () => {
       features: ["dashboard", "assistants"],
     });
     // What the app receives: no billing state, no exemption flag, no plan words.
-    expect(Object.keys(body).sort()).toEqual(["features", "locked", "role", "user", "workspace", "workspaces"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "features",
+      "locked",
+      "ownerEmail",
+      "role",
+      "user",
+      "workspace",
+      "workspaces",
+    ]);
+    expect(body.ownerEmail).toBeNull();
+    const member = await createUser();
+    await sql`insert into public.workspace_members (workspace_id, user_id, role) values (${ws}, ${member}, 'member')`;
+    const asMember = await (await sessionGET(req(`user:${member}`, ws), params)).json();
+    expect(asMember.ownerEmail).toBe(`${me}@test.local`);
     expect(JSON.stringify(body)).not.toMatch(/growth|starter|pro"|price|trial|billing|exempt|sub_/i);
     await lockedTrial(ws);
     expect(await (await sessionGET(req(`user:${me}`), params)).json()).toMatchObject({ locked: true, features: [] });

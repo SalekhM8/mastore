@@ -7,14 +7,16 @@ import type {
   ReturnsResponse,
   UpdatesResponse,
 } from "@/contract/app-v1";
+import { theOwner } from "@/contract/app-v1";
 import { db } from "@/db/client";
-import { listOpenProblems } from "@/db/ops";
+import { countOpenProblems, listOpenProblems, ownerEmail } from "@/db/ops";
 import { countStoppedUpdates, stoppedUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests, salesSummary } from "@/db/sales";
 import { listMembers } from "@/db/team";
 import { channelName } from "@/domain/channels/names";
 import { describeProblem, reconnectHref } from "@/domain/ops/problems";
-import { describeChange, describeError, JOB_STATUS } from "@/domain/ops/updates";
+import { describeChange, describeError, jobBadge } from "@/domain/ops/updates";
+import { marketplaceTrouble } from "@/lib/channel-status";
 import { ukDateTime, ukTime } from "@/lib/time";
 
 /**
@@ -46,13 +48,11 @@ export async function ordersFor(
   const sql = db();
   const from = new Date(now.getTime() - days * 86_400_000);
   const before = new Date(from.getTime() - days * 86_400_000);
-  const [cancels, counts, stopped, s, prev] = await Promise.all([
+  const [cancels, counts, problems, stopped, s, prev] = await Promise.all([
     pendingCancelRequests(workspaceId),
-    sql<{ returns: number; problems: number }[]>`
-      select
-        (select count(*)::int from public.return_requests where workspace_id = ${workspaceId} and status = 'pending') as returns,
-        (select count(*)::int from public.incidents
-          where workspace_id = ${workspaceId} and status <> 'resolved' and kind <> 'push_dead') as problems`,
+    sql<{ returns: number }[]>`
+      select count(*)::int as returns from public.return_requests where workspace_id = ${workspaceId} and status = 'pending'`,
+    countOpenProblems(workspaceId),
     countStoppedUpdates(workspaceId),
     showSales ? salesSummary(workspaceId, from, now) : null,
     showSales ? salesSummary(workspaceId, before, from) : null,
@@ -64,6 +64,7 @@ export async function ordersFor(
       channel: c.channel,
       channelName: channelName(c.channel),
       orderId: c.orderId,
+      line: c.line,
       title: c.title,
     })),
     sales:
@@ -123,13 +124,14 @@ export async function ordersFor(
         : null,
     returnsToDecide: counts[0]?.returns ?? 0,
     needsAttention: stopped,
-    problems: counts[0]?.problems ?? 0,
+    problems,
   };
 }
 
 export async function updatesFor(workspaceId: string, isOwner: boolean): Promise<UpdatesResponse> {
   const sql = db();
-  const [jobs, stopped, open] = await Promise.all([
+  const ask = isOwner ? undefined : theOwner((await ownerEmail(workspaceId))?.email);
+  const [jobs, stopped, open, trouble] = await Promise.all([
     sql<
       {
         id: string;
@@ -141,11 +143,15 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
         last_error: unknown;
         created_at: Date;
         channel: string | null;
+        sync_enabled: boolean | null;
+        account_status: string | null;
+        removed: boolean | null;
         listing: string | null;
       }[]
     >`
       select j.id, j.kind, j.status, j.attempts, j.desired, j.next_attempt_at, j.last_error, j.created_at,
-             a.channel, coalesce(l.title_snapshot, l.external_listing_id) as listing
+             a.channel, a.sync_enabled, a.status as account_status, a.deleted_at is not null as removed,
+             coalesce(l.title_snapshot, l.external_listing_id) as listing
       from public.push_jobs j
       left join public.channel_accounts a on a.id = j.channel_account_id
       left join public.channel_listings l on l.id = j.channel_listing_id
@@ -154,19 +160,22 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       limit 100`,
     stoppedUpdates(workspaceId),
     listOpenProblems(workspaceId),
+    marketplaceTrouble(workspaceId),
   ]);
-  // As the web: a stopped update shows once, under Needs attention with its Retry.
+  // As the web: a stopped update shows once, under Stopped updates with its Retry.
   const problems: ProblemItem[] = open.map((p) => {
     const view = describeProblem({
       kind: p.kind,
       details: p.details ?? {},
       marketplace: p.channel ? channelName(p.channel) : null,
       reconnectHref: p.channel ? reconnectHref(p.channel) : null,
+      accountId: p.channel_account_id,
       productId: p.product_id,
       productTitle: p.product_title,
       listingTitle: p.listing_title,
       orderId: p.order_id,
       isOwner,
+      owner: ask,
     });
     const lastSeen = typeof p.details?.last_seen_at === "string" ? p.details.last_seen_at : null;
     // The web's links, as the app's screens: Reconnect happens on Marketplaces.
@@ -190,11 +199,18 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       when: ukDateTime(p.created_at),
       repeats: view.repeats && lastSeen ? `happened ${view.repeats} times, last at ${ukDateTime(lastSeen)}` : null,
       open,
+      // Disconnecting happens on the app's own confirm sheet, as on the web.
+      alternative:
+        view.alternative && p.channel_account_id
+          ? { kind: "disconnect", accountId: p.channel_account_id, label: view.alternative.label }
+          : null,
       note: view.note,
       dismissible: view.dismissible,
     };
   });
+  const stoppedIds = new Set(stopped.map((j) => j.id));
   return {
+    trouble,
     problems,
     stopped: stopped.map((j) => ({
       id: j.id,
@@ -206,7 +222,18 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
       why: describeError(j.last_error) || "Stopped",
     })),
     recent: jobs.map((j) => {
-      const st = JOB_STATUS[j.status] ?? { label: j.status, tone: "neutral" as const };
+      const stillStopped = stoppedIds.has(j.id);
+      const { badge: st, held } = jobBadge(
+        { status: j.status, kind: j.kind, stillStopped },
+        j.channel
+          ? {
+              name: channelName(j.channel),
+              syncEnabled: j.sync_enabled ?? true,
+              status: j.account_status ?? "healthy",
+              removed: j.removed ?? false,
+            }
+          : null,
+      );
       return {
         id: j.id,
         when: ukDateTime(j.created_at),
@@ -215,12 +242,13 @@ export async function updatesFor(workspaceId: string, isOwner: boolean): Promise
         change: describeChange(j.kind, j.desired),
         status: st,
         detail:
-          j.status === "failed" && j.next_attempt_at
+          held ??
+          (j.status === "failed" && j.next_attempt_at
             ? `Tried ${j.attempts} time${j.attempts === 1 ? "" : "s"}, trying again at ${ukTime(j.next_attempt_at)}`
-            : j.status === "dead" && j.last_error
+            : j.status === "dead" && stillStopped && j.last_error
               ? describeError(j.last_error) || null
-              : null,
-        failed: j.status === "dead",
+              : null),
+        failed: j.status === "dead" && stillStopped,
       };
     }),
   };
@@ -240,9 +268,11 @@ export async function activityFor(workspaceId: string, offset: number, limit: nu
         product_id: string | null;
       }[]
     >`
-      select l.id, l.level, l.message, l.created_at, l.context->>'actor_user_id' as actor, s.product_id
+      select l.id, l.level, l.message, l.created_at, l.context->>'actor_user_id' as actor, p.id as product_id
       from public.activity_log l
-      left join public.skus s on s.id = l.sku_id
+      -- A removed product has no page to open, so its lines don't link.
+      left join public.skus s on s.id = l.sku_id and s.deleted_at is null
+      left join public.products p on p.id = s.product_id and p.deleted_at is null
       where l.workspace_id = ${workspaceId}
       order by l.created_at desc, l.id desc
       limit ${limit + 1} offset ${offset}`,
@@ -278,17 +308,23 @@ export async function returnsFor(workspaceId: string): Promise<ReturnsResponse> 
       channel: string | null;
       sku: string | null;
       title: string | null;
+      removed: boolean;
     }[]
   >`
-    select r.id, r.quantity, r.reason, r.status, r.occurred_at, r.external_order_id,
-           a.channel, s.sku, p.title
-    from public.return_requests r
-    left join public.channel_accounts a on a.id = r.channel_account_id
-    left join public.skus s on s.id = r.sku_id
-    left join public.products p on p.id = s.product_id
-    where r.workspace_id = ${workspaceId}
-    order by r.created_at desc
-    limit 200`;
+    select * from (
+      select r.id, r.quantity, r.reason, r.status, r.occurred_at, r.external_order_id, r.created_at,
+             a.channel, s.sku, p.title,
+             coalesce(s.deleted_at is not null or p.deleted_at is not null, false) as removed,
+             row_number() over (partition by r.status = 'pending' order by r.created_at desc) as n
+      from public.return_requests r
+      left join public.channel_accounts a on a.id = r.channel_account_id
+      left join public.skus s on s.id = r.sku_id
+      left join public.products p on p.id = s.product_id
+      where r.workspace_id = ${workspaceId}
+    ) x
+    -- Every return still waiting, however old; the last 100 decided.
+    where x.status = 'pending' or x.n <= 100
+    order by x.created_at desc`;
   const item = (r: (typeof rows)[number]): ReturnItem => ({
     id: r.id,
     title: r.title ?? r.sku ?? "Unknown item",
@@ -301,6 +337,7 @@ export async function returnsFor(workspaceId: string): Promise<ReturnsResponse> 
     ]
       .filter(Boolean)
       .join(" · "),
+    removed: r.removed,
   });
   return {
     pending: rows.filter((r) => r.status === "pending").map(item),

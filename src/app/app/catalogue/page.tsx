@@ -34,7 +34,7 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
   const sp = await props.searchParams;
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
-  const { workspace } = await requireWorkspace();
+  const { workspace, role } = await requireWorkspace();
   if (sp.view === "removed") return <RemovedView workspaceId={workspace.id} notice={notice} error={error} />;
   const supabase = await supabaseServer();
 
@@ -166,11 +166,17 @@ export default async function CataloguePage(props: PageProps<"/app/catalogue">) 
             </ButtonLink>
           }
         >
-          Add your first product here, or{" "}
-          <Link href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
-            connect a marketplace
-          </Link>{" "}
-          to bring in what you already sell there.
+          {role === "owner" ? (
+            <>
+              Add your first product here, or{" "}
+              <Link href="/app/channels" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
+                connect a marketplace
+              </Link>{" "}
+              to bring in what you already sell there.
+            </>
+          ) : (
+            "Add your first product here. What the workspace already sells comes in once the owner connects a marketplace."
+          )}
         </Empty>
       ) : (
         <form action="/app/catalogue/publish" method="get">

@@ -4,7 +4,7 @@ import { Button, ButtonLink, Card, ChannelChip, channelName, Empty, Notice, Page
 import { IconCheck } from "@/components/ui/icons";
 import { loadReview, type ReviewGroup, type ReviewProduct } from "@/lib/operations/review";
 import { supabaseServer } from "@/lib/supabase/server";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { confirmReview } from "./actions";
 
 function pounds(minor: number | null): string {
@@ -17,7 +17,7 @@ function list(words: readonly string[]): string {
 }
 
 const WHY: Record<ReviewGroup["reason"], (strong: boolean) => string> = {
-  sku: () => "Same SKU",
+  sku: () => "Same SKU (your own product code)",
   barcode: () => "Same barcode",
   title: (strong) => (strong ? "Almost identical titles" : "Similar titles: check the photos"),
 };
@@ -90,7 +90,7 @@ export default async function ReviewPage(props: PageProps<"/app/catalogue/review
           <Empty title="Nothing to check" icon={<IconCheck size={40} />}>
             Every imported listing is linked to a product.
             {off.length
-              ? ` Sync is off for ${off.map((a) => channelName(a.channel)).join(" and ")}, so stock there is not updated. ${role === "owner" ? "Turn it on under Marketplaces." : "Ask the workspace owner to turn it on."}`
+              ? ` Sync is off for ${off.map((a) => channelName(a.channel)).join(" and ")}, so stock there is not updated. ${role === "owner" ? "Turn it on under Marketplaces." : `Ask ${await ownerToAsk(workspace.id)} to turn it on.`}`
               : " When you connect another marketplace, anything already listed there shows up here first."}
           </Empty>
         )}

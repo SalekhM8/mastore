@@ -47,7 +47,9 @@ export default function Orders() {
           {screen.error ? (
             <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
           ) : null}
-          {screen.data.cancelRequests.length ? <CancelRequests requests={screen.data.cancelRequests} /> : null}
+          {screen.data.cancelRequests.length ? (
+            <CancelRequests requests={screen.data.cancelRequests} onChanged={screen.reload} />
+          ) : null}
           <Card style={styles.links}>
             <LinkRow
               icon={<IconSync size={22} color={colour.orange600} />}

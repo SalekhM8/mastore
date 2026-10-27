@@ -1,4 +1,5 @@
 import { ClearMessageParams } from "@/components/app/ClearMessageParams";
+import { MarketplaceTrouble } from "@/components/app/MarketplaceTrouble";
 import {
   Badge,
   Button,
@@ -15,16 +16,11 @@ import {
 import { listOpenProblems } from "@/db/ops";
 import { stoppedUpdates } from "@/db/push-jobs";
 import { describeProblem, reconnectHref } from "@/domain/ops/problems";
-import { describeChange, describeError, JOB_STATUS } from "@/domain/ops/updates";
+import { describeChange, describeError, jobBadge } from "@/domain/ops/updates";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ukDateTime, ukTime } from "@/lib/time";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { dismissProblem, retryJob } from "./actions";
-
-/** The web's badge has a yellow where the shared tone says orange. */
-const JOB = Object.fromEntries(
-  Object.entries(JOB_STATUS).map(([k, v]) => [k, { ...v, tone: v.tone === "orange" ? ("yellow" as const) : v.tone }]),
-);
 
 export default async function UpdatesPage(props: PageProps<"/app/sync">) {
   const { workspace, role } = await requireWorkspace();
@@ -37,7 +33,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
     supabase
       .from("push_jobs")
       .select(
-        "id, kind, status, attempts, desired, next_attempt_at, last_error, created_at, channel_accounts(channel, display_name), channel_listings(external_listing_id, title_snapshot)",
+        "id, kind, status, attempts, desired, next_attempt_at, last_error, created_at, channel_accounts(channel, display_name, sync_enabled, status, deleted_at), channel_listings(external_listing_id, title_snapshot)",
       )
       .eq("workspace_id", ws)
       .neq("status", "superseded")
@@ -46,8 +42,10 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
     stoppedUpdates(ws),
     listOpenProblems(ws),
   ]);
-  // A stopped update shows once, under Needs attention with its Retry (listOpenProblems leaves it out).
+  // A stopped update shows once, under Stopped updates with its Retry (listOpenProblems leaves it out).
   const problems = openProblems;
+  const stoppedIds = new Set(stopped.map((j) => j.id));
+  const ask = role === "owner" ? null : await ownerToAsk(ws);
 
   return (
     <div>
@@ -64,6 +62,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
       <ClearMessageParams />
       {notice ? <Notice>{notice}</Notice> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
+      <MarketplaceTrouble workspaceId={ws} />
 
       <h2 id="problems" className="t-h4 mb-3 text-ink">
         Problems
@@ -77,6 +76,8 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
                 details: p.details ?? {},
                 marketplace: p.channel ? channelName(p.channel) : null,
                 reconnectHref: p.channel ? reconnectHref(p.channel) : null,
+                accountId: p.channel_account_id,
+                owner: ask ?? undefined,
                 productId: p.product_id,
                 productTitle: p.product_title,
                 listingTitle: p.listing_title,
@@ -106,6 +107,11 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
                         {view.action.label}
                       </ButtonLink>
                     ) : null}
+                    {view.alternative ? (
+                      <ButtonLink href={view.alternative.href} size="sm" tone="tertiary">
+                        {view.alternative.label}
+                      </ButtonLink>
+                    ) : null}
                     {view.note ? <span className="t-small text-ink-2">{view.note}</span> : null}
                     {view.dismissible ? (
                       <form action={dismissProblem}>
@@ -126,7 +132,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
       )}
 
       <h2 id="attention" className="t-h4 mt-10 mb-3 text-ink">
-        Needs attention
+        Stopped updates
       </h2>
       {stopped.length ? (
         <Table>
@@ -186,12 +192,30 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
           </thead>
           <tbody>
             {jobs.data.map((j) => {
-              const acct = j.channel_accounts as { channel: string; display_name: string } | null;
+              const acct = j.channel_accounts as {
+                channel: string;
+                display_name: string;
+                sync_enabled: boolean;
+                status: string;
+                deleted_at: string | null;
+              } | null;
               const listing = j.channel_listings as {
                 external_listing_id: string;
                 title_snapshot: string | null;
               } | null;
-              const st = JOB[j.status] ?? { label: j.status, tone: "neutral" as const };
+              const { badge, held } = jobBadge(
+                { status: j.status, kind: j.kind, stillStopped: stoppedIds.has(j.id) },
+                acct
+                  ? {
+                      name: channelName(acct.channel),
+                      syncEnabled: acct.sync_enabled,
+                      status: acct.status,
+                      removed: acct.deleted_at !== null,
+                    }
+                  : null,
+              );
+              // The web's badge has a yellow where the shared tone says orange.
+              const st = { ...badge, tone: badge.tone === "orange" ? ("yellow" as const) : badge.tone };
               return (
                 <tr key={j.id}>
                   <Td className="tnum whitespace-nowrap text-ink-2">{ukDateTime(j.created_at)}</Td>
@@ -200,13 +224,14 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
                   <Td>{describeChange(j.kind, j.desired as { quantity?: number } | null)}</Td>
                   <Td>
                     <Badge tone={st.tone}>{st.label}</Badge>
-                    {j.status === "failed" ? (
+                    {held ? <span className="ml-2 t-small text-ink-2">{held}</span> : null}
+                    {j.status === "failed" && !held ? (
                       <span className="ml-2 t-small text-ink-2">
                         Tried {j.attempts} time{j.attempts === 1 ? "" : "s"}, trying again at{" "}
                         {ukTime(j.next_attempt_at)}
                       </span>
                     ) : null}
-                    {j.status === "dead" && j.last_error ? (
+                    {j.status === "dead" && stoppedIds.has(j.id) && j.last_error ? (
                       <div className="mt-1 t-small text-bad-ink">{describeError(j.last_error)}</div>
                     ) : null}
                   </Td>
@@ -216,7 +241,10 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
           </tbody>
         </Table>
       ) : (
-        <Empty>No updates yet.</Empty>
+        <Empty>
+          No updates yet. Mastore sends one to a marketplace whenever stock, a price or a listing changes, and each
+          shows here.
+        </Empty>
       )}
     </div>
   );

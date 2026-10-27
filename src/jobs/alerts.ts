@@ -86,7 +86,7 @@ export async function reportSignInLost(input: {
     workspaceId: input.workspaceId,
     channelAccountId: input.channelAccountId,
     level: "error",
-    message: `${label} has disconnected: it no longer accepts Mastore's sign-in. Stock changes are not reaching ${label} until you reconnect it on Marketplaces.`,
+    message: `${label} needs reconnecting: it no longer accepts Mastore's sign-in. Stock changes are not reaching ${label} until it is reconnected on Marketplaces.`,
     context: input.jobId ? { job_id: input.jobId } : {},
   });
   await alertOwner({

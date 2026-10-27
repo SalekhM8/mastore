@@ -139,8 +139,14 @@ export async function reconcileListingsForAccount(
   if (!loaded.ok) return { skipped: loaded.reason };
   const log = withContext({ workspaceId: row.workspace_id, channel, channelAccountId: row.id });
 
+  // A sale on a listing that has since been linked to a product is no longer a loose end.
+  await resolveLinkedUnmatchedSales(row.workspace_id, row.id);
   let listings = await listManagedListings(row.id);
-  if (listings.length === 0) return { checked: 0, drift: 0, corrected: 0, followed: 0 };
+  if (listings.length === 0) {
+    // Nothing kept in sync here any more, so no counts can differ.
+    await resolveIncidents({ workspaceId: row.workspace_id, kind: "drift", channelAccountId: row.id });
+    return { checked: 0, drift: 0, corrected: 0, followed: 0 };
+  }
   const remote = await connector.pullListingQuantities(loaded.context, listings.map(toListingRef));
   if (remote.kind !== "ok") return { skipped: remote.kind };
 
@@ -220,7 +226,6 @@ export async function reconcileListingsForAccount(
     }
   }
 
-  // A sale on a listing that has since been linked to a product is no longer a loose end.
   await resolveLinkedUnmatchedSales(row.workspace_id, row.id);
 
   if (drifted.length / listings.length > MAX_DRIFT_RATIO && drifted.length > 2) {
@@ -268,12 +273,14 @@ export async function reconcileListingsForAccount(
       kind: l.item_type === "unique" && l.on_hand <= 0 ? "delist" : "stock",
     });
     jobIds.push(id);
+    // Mastore puts this right by itself, so it is only a warning when the marketplace offered more
+    // than is really in stock; showing the held-back unit is routine.
     await logActivity({
       workspaceId: row.workspace_id,
       channelAccountId: row.id,
       skuId: l.sku_id,
-      level: dangerous ? "warn" : "info",
-      message: `${label}: ${l.title_snapshot ?? l.external_listing_id} showed ${remoteQty} but should be ${expected(l)}${expected(l) !== l.desired_quantity ? ` (${l.desired_quantity} in stock, ${l.desired_quantity - expected(l)} held back on ${label})` : ""}. Correcting.`,
+      level: remoteQty > l.desired_quantity ? "warn" : "info",
+      message: `${label} showed ${remoteQty} of ${l.title_snapshot ?? l.external_listing_id} instead of ${expected(l)}${expected(l) !== l.desired_quantity ? ` (${l.desired_quantity} in stock, ${l.desired_quantity - expected(l)} held back on ${label})` : ""}. Mastore is correcting it, nothing for you to do.`,
       context: { listing_id: l.id },
     });
   }

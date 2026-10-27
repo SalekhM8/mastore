@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeConnector } from "@/connectors/fake";
-import { listAccountsForPull, upsertConnectedAccount } from "@/db/channel-accounts";
+import { disconnectAccount, listAccountsForPull, upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { duePushJobIds } from "@/db/push-jobs";
 import { pendingCancelRequests } from "@/db/sales";
@@ -706,7 +706,7 @@ describe("hold back", () => {
       Number((await sql`select on_hand from public.sku_stock where sku_id = ${f.skuId}`)[0]?.on_hand);
     expect(await onHand()).toBe(5);
     const corrections =
-      await sql`select 1 from public.activity_log where channel_account_id = ${acct} and message like ${"%Correcting%"}`;
+      await sql`select 1 from public.activity_log where channel_account_id = ${acct} and message like ${"%Mastore is correcting it%"}`;
     expect(corrections).toHaveLength(0);
 
     // The seller types 6 on that shop: with 1 held back, that means 7 in stock.
@@ -752,5 +752,121 @@ describe("what a held-back shop was sent", () => {
     expect(fake.pushed).toEqual([{ op: "stock", externalListingId: "held-1", value: 4 }]);
     const [l] = await sql`select pushed_quantity from public.channel_listings where id = ${listing}`;
     expect(l?.pushed_quantity).toBe(4);
+  });
+});
+
+describe("a stock change while a listing is still publishing", () => {
+  async function publishing(onHand: number) {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acc = await connectedAccount(wsA, `race-${randomUUID().slice(0, 6)}`);
+    await apply(sql, { workspaceId: wsA, skuId: f.skuId, kind: "import_baseline", delta: onHand, key: `b:${f.skuId}` });
+    const [l] = await sql<{ id: string }[]>`
+      insert into public.channel_listings (workspace_id, channel_account_id, sku_id, external_listing_id, status, managed, desired_quantity)
+      values (${wsA}, ${acc}, ${f.skuId}, ${`pending:${randomUUID()}`}, 'pending', true, ${onHand}) returning id`;
+    const [seq] = await sql<
+      { s: string }[]
+    >`select last_event_seq as s from public.sku_stock where sku_id = ${f.skuId}`;
+    const [job] = await sql<{ id: string }[]>`
+      insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired, ledger_seq)
+      values (${wsA}, ${acc}, ${l?.id as string}, 'listing_create', ${sql.json({ quantity: onHand, draft: { quantity: onHand } })}, ${Number(seq?.s)})
+      returning id`;
+    return { f, acc, listingId: l?.id as string, publishId: job?.id as string };
+  }
+
+  it("the publish still goes out, with the count as it is when it runs, and the listing goes live", async () => {
+    const { f, listingId, publishId } = await publishing(3);
+    // A sale elsewhere: the ledger sets the waiting publish aside and queues a stock change instead.
+    const r = await apply(sql, {
+      workspaceId: wsA,
+      skuId: f.skuId,
+      kind: "manual_adjust",
+      delta: -1,
+      key: `s:${randomUUID()}`,
+    });
+    const [publish] = await sql<{ status: string }[]>`select status from public.push_jobs where id = ${publishId}`;
+    expect(publish?.status).toBe("superseded");
+    const stockJob = r.job_ids[0] as string;
+    expect(await runPushJob("storefront", stockJob)).toEqual({ outcome: "superseded" });
+
+    const [after] = await sql<{ status: string; pushed_quantity: number; external_listing_id: string }[]>`
+      select status, pushed_quantity, external_listing_id from public.channel_listings where id = ${listingId}`;
+    expect(after?.status).toBe("active");
+    expect(after?.external_listing_id.startsWith("pending:")).toBe(false);
+    expect(after?.pushed_quantity).toBe(2);
+  });
+
+  it("a publish that waited behind newer stock changes is not dropped as stale", async () => {
+    const { f, listingId, publishId } = await publishing(2);
+    // Newer ledger event without the fan-out (as if the listing had not been picked up by it).
+    await sql`update public.sku_stock set last_event_seq = last_event_seq + 5 where sku_id = ${f.skuId}`;
+    expect((await runPushJob("storefront", publishId)).outcome).toBe("succeeded");
+    const [after] = await sql<{ status: string }[]>`select status from public.channel_listings where id = ${listingId}`;
+    expect(after?.status).toBe("active");
+  });
+
+  it("one that sold out while it waited is not published, and the product offers Try again", async () => {
+    const { f, listingId, publishId } = await publishing(1);
+    await sql`update public.sku_stock set on_hand = 0 where sku_id = ${f.skuId}`;
+    expect((await runPushJob("storefront", publishId)).outcome).toBe("superseded");
+    const [after] = await sql<{ status: string; last_error: { message?: string } | null }[]>`
+      select status, last_error from public.channel_listings where id = ${listingId}`;
+    expect(after?.status).toBe("error");
+    expect(after?.last_error?.message).toMatch(/sold out before it went live/);
+    // The marketplace never saw it: no "turned down" problem, nothing under Stopped updates.
+    const incidents = await sql`select 1 from public.incidents where channel_listing_id = ${listingId}`;
+    expect(incidents).toHaveLength(0);
+  });
+
+  it("a stock change while the publish is already under way waits for it, then goes", async () => {
+    const { f, listingId, publishId } = await publishing(3);
+    await sql`update public.push_jobs set status = 'running' where id = ${publishId}`;
+    const r = await apply(sql, {
+      workspaceId: wsA,
+      skuId: f.skuId,
+      kind: "manual_adjust",
+      delta: -1,
+      key: `s:${randomUUID()}`,
+    });
+    const stockJob = r.job_ids[0] as string;
+    expect(await runPushJob("storefront", stockJob)).toEqual({ outcome: "skipped", reason: "publishing" });
+    const [held] = await sql<{ status: string }[]>`select status from public.push_jobs where id = ${stockJob}`;
+    expect(held?.status).toBe("queued");
+    expect(listingId).toBeTruthy();
+  });
+
+  it("a product removed while its publish ran is ended on the marketplace once the publish lands", async () => {
+    const { f, listingId, publishId } = await publishing(2);
+    await sql`update public.channel_listings set status = 'ended' where id = ${listingId}`;
+    await sql`update public.products set deleted_at = now() where id = ${f.productId}`;
+    expect((await runPushJob("storefront", publishId)).outcome).toBe("succeeded");
+    const ends = await sql<{ kind: string }[]>`
+      select kind from public.push_jobs where channel_listing_id = ${listingId} and kind = 'delist'`;
+    expect(ends).toHaveLength(1);
+  });
+
+  it("disconnecting the shop mid-publish leaves Try again, not Publishing for ever", async () => {
+    const { acc, listingId, publishId } = await publishing(2);
+    expect(await disconnectAccount(wsA, acc)).toBe(true);
+    const [job] = await sql<{ status: string }[]>`select status from public.push_jobs where id = ${publishId}`;
+    expect(job?.status).toBe("superseded");
+    const [after] = await sql<{ status: string }[]>`select status from public.channel_listings where id = ${listingId}`;
+    expect(after?.status).toBe("error");
+  });
+});
+
+describe("sync off for one shop", () => {
+  it("holds automatic stock changes there, but still sends what the seller did (an end, a publish)", async () => {
+    const f = await createListedProduct(wsA, "stocked", []);
+    const acc = await connectedAccount(wsA, `paused-${randomUUID().slice(0, 6)}`);
+    const listing = await listingOn(wsA, acc, f.skuId, `p-${randomUUID().slice(0, 6)}`, "Mug");
+    const jobs = await sql<{ id: string }[]>`
+      insert into public.push_jobs (workspace_id, channel_account_id, channel_listing_id, kind, desired, status, next_attempt_at)
+      values (${wsA}, ${acc}, ${listing}, 'stock', '{"quantity":1}'::jsonb, 'failed', now() - interval '1 minute'),
+             (${wsA}, ${acc}, ${listing}, 'delist', '{}'::jsonb, 'failed', now() - interval '1 minute')
+      returning id`;
+    await sql`update public.channel_accounts set sync_enabled = false where id = ${acc}`;
+    const due = (await duePushJobIds("storefront", 5000)).map((j) => j.id);
+    expect(due).not.toContain(jobs[0]?.id);
+    expect(due).toContain(jobs[1]?.id);
   });
 });

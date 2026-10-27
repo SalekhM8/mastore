@@ -259,6 +259,7 @@ function ImportCheckBanner({ n }: { n: number }) {
 }
 
 function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }) {
+  const isOwner = useMe().role === "owner";
   return (
     <View style={styles.pad}>
       <Card style={styles.empty}>
@@ -275,10 +276,14 @@ function Empty({ filtered, onClear }: { filtered: boolean; onClear: () => void }
           <>
             <Text variant="bodyStrong">No products yet</Text>
             <Text tone="ink2" style={styles.center}>
-              Add your first product here, or connect a marketplace to bring in what you already sell there.
+              {isOwner
+                ? "Add your first product here, or connect a marketplace to bring in what you already sell there."
+                : "Add your first product here. What the workspace already sells comes in once the owner connects a marketplace."}
             </Text>
             <Button label="Add new" onPress={() => router.push("/new")} />
-            <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate("/marketplaces")} />
+            {isOwner ? (
+              <Button tone="secondary" label="Connect a marketplace" onPress={() => router.navigate("/marketplaces")} />
+            ) : null}
           </>
         )}
       </Card>

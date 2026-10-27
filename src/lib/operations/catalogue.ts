@@ -154,7 +154,7 @@ export async function setStock(
     workspaceId: actor.workspaceId,
     actorUserId: actor.userId,
     skuId: product.sku_id,
-    message: `${product.title}: stock set to ${result.on_hand}. ${plural(result.job_ids.length, "marketplace update")} queued.`,
+    message: `${product.title}: stock set to ${result.on_hand}.${result.job_ids.length ? ` Sending it to ${plural(result.job_ids.length, "marketplace")}.` : " It isn't live anywhere Mastore syncs, so nothing to send."}`,
   });
   await requestPushesOrRun(result.job_ids);
   return {
@@ -384,6 +384,23 @@ export async function publish(
     );
     sent.push(plan.label);
   }
+  // A shop asked for but left out of the plan can't take a publish now (its sign-in lapsed, or it was
+  // disconnected): say so, rather than report nothing happened.
+  const inPlan = new Set(plans.map((p) => p.accountId));
+  const missing = [...accountIds].filter((id) => !inPlan.has(id));
+  if (missing.length) {
+    const shops = await db()<{ channel: keyof typeof CHANNEL_LABEL; deleted_at: Date | null }[]>`
+      select channel, deleted_at from public.channel_accounts
+      where workspace_id = ${actor.workspaceId} and id = any(${missing}::uuid[])`;
+    for (const s of shops) {
+      const label = CHANNEL_LABEL[s.channel];
+      blocked.push(
+        s.deleted_at
+          ? `${label}: not connected any more. Connect it on Marketplaces to publish there.`
+          : `${label}: needs reconnecting before Mastore can publish to it. Reconnect it on Marketplaces, then try again.`,
+      );
+    }
+  }
   if (jobIds.length) {
     await logActivity({
       workspaceId: actor.workspaceId,
@@ -420,12 +437,21 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
     });
     seq = Number(zeroed.event_seq);
   }
+  // A publish still waiting is cancelled: the product is going, so it shouldn't go live anywhere.
+  const publishing = live.filter((l) => l.external_listing_id.startsWith("pending:"));
+  if (publishing.length) {
+    const ids = publishing.map((l) => l.id);
+    await db()`
+      update public.push_jobs set status = 'superseded', finished_at = now()
+      where channel_listing_id = any(${ids}::uuid[]) and kind = 'listing_create' and status in ('queued', 'failed')`;
+    await db()`update public.channel_listings set status = 'ended' where id = any(${ids}::uuid[]) and status = 'pending'`;
+  }
   const ending = live.filter((l) => !l.external_listing_id.startsWith("pending:") && l.status !== "ended");
   if (ending.length) {
     // Ending a listing makes its stock change moot.
     await db()`
       update public.push_jobs set status = 'superseded', finished_at = now()
-      where channel_listing_id = any(${ending.map((l) => l.id)}::uuid[]) and kind = 'stock' and status = 'queued'`;
+      where channel_listing_id = any(${ending.map((l) => l.id)}::uuid[]) and kind = 'stock' and status in ('queued', 'failed', 'dead')`;
   }
   const jobIds: string[] = [];
   for (const l of ending) {
@@ -453,7 +479,7 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
     workspaceId: actor.workspaceId,
     actorUserId: actor.userId,
     skuId: product.sku_id,
-    message: `${product.title} removed. ${plural(jobIds.length, "listing")} being ended.`,
+    message: `${product.title} removed.${jobIds.length ? ` Ending ${plural(jobIds.length, "listing")}.` : " It wasn't live anywhere Mastore syncs."}`,
   });
   await requestPushesOrRun(jobIds);
   return { title: product.title, ending: jobIds.length };
@@ -495,22 +521,18 @@ export async function endListing(actor: Actor, productId: string, listingId: str
   if (!listing.managed || !["active", "error"].includes(listing.status)) {
     throw new OperationError(`This is not a listing Mastore can end on ${label}.`);
   }
-  const [shop] = await db()<{ status: string; deleted_at: Date | null; sync_enabled: boolean }[]>`
-    select status, deleted_at, sync_enabled from public.channel_accounts where id = ${listing.channel_account_id}`;
+  // Sync off pauses automatic stock changes only: ending a listing is the seller's own action, so it goes.
+  const [shop] = await db()<{ status: string; deleted_at: Date | null }[]>`
+    select status, deleted_at from public.channel_accounts where id = ${listing.channel_account_id}`;
   if (!shop || shop.deleted_at || !["healthy", "degraded"].includes(shop.status)) {
     throw new OperationError(
       `${label} is not connected, so Mastore can't end it there. Reconnect ${label} on Marketplaces first, or end it on ${label} itself.`,
     );
   }
-  if (!shop.sync_enabled) {
-    throw new OperationError(
-      `Sync is off for ${label}, so Mastore isn't sending it anything. Turn sync on under Marketplaces first, or end it on ${label} itself.`,
-    );
-  }
   // Ending it makes any stock change still waiting for it moot.
   await db()`
     update public.push_jobs set status = 'superseded', finished_at = now()
-    where channel_listing_id = ${listing.id} and kind in ('stock','relist','price','listing_update') and status = 'queued'`;
+    where channel_listing_id = ${listing.id} and kind in ('stock','relist','price','listing_update') and status in ('queued', 'failed', 'dead')`;
   const jobId = await enqueueStockJob({
     workspaceId: actor.workspaceId,
     channelAccountId: listing.channel_account_id,
@@ -710,6 +732,13 @@ export async function decideReturn(
   if (r.status !== "pending") return { orderId: r.external_order_id, restocked: false, alreadyDecided: true };
   let seq: number | undefined;
   if (restock && r.sku_id) {
+    const [gone] = await db()<{ title: string | null }[]>`
+      select p.title from public.skus s join public.products p on p.id = s.product_id
+      where s.id = ${r.sku_id} and (s.deleted_at is not null or p.deleted_at is not null)`;
+    if (gone)
+      throw new OperationError(
+        `${gone.title ?? "This product"} was removed from Mastore, so there is no stock to put it back into. Restore it from Removed products first, or choose Don't restock.`,
+      );
     const result = await applyLedgerEvent({
       workspaceId: actor.workspaceId,
       skuId: r.sku_id,

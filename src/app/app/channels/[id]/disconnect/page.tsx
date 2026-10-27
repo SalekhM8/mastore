@@ -22,7 +22,14 @@ export default async function DisconnectPage(props: PageProps<"/app/channels/[id
             Mastore stops updating them. A sale elsewhere will not lower stock on {label}, and a sale on {label} will
             not lower stock elsewhere.
           </li>
-          <li>Mastore forgets its sign-in to this {label} account.</li>
+          <li>
+            Anything still waiting to publish to {label} is cancelled, and its imported listings you haven't checked
+            leave the import check.
+          </li>
+          <li>
+            Removing a product in Mastore will no longer end it on {label}: end those listings on {label} itself.
+          </li>
+          <li>Mastore forgets its sign-in to this {label} account, and its connection problems close.</li>
           <li>Connect the same account again any time to pick up where you left off.</li>
         </ul>
         <form action={disconnectAction} className="mt-6 flex flex-wrap items-center gap-3">

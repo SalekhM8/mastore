@@ -86,7 +86,7 @@ export const notification = {
   disconnected(i: { marketplace: string }): Notification {
     return {
       kind: "disconnected",
-      title: `${i.marketplace} has disconnected`,
+      title: `${i.marketplace} needs reconnecting`,
       body: `Stock changes aren't reaching ${i.marketplace} until it is reconnected, on Marketplaces.`,
       url: "/marketplaces",
     };

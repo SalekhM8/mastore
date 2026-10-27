@@ -1,8 +1,11 @@
 import type { HomeResponse } from "@/contract/app-v1";
 import { db } from "@/db/client";
-import { countStoppedUpdates } from "@/db/push-jobs";
+import { countSyncedListings } from "@/db/listings";
+import { countOpenProblems } from "@/db/ops";
+import { countStoppedUpdates, countWaitingUpdates } from "@/db/push-jobs";
 import { pendingCancelRequests } from "@/db/sales";
 import { channelName } from "@/domain/channels/names";
+import { marketplaceTrouble } from "@/lib/channel-status";
 import { waitingCount } from "@/lib/operations/review";
 import { activityFor } from "./orders";
 
@@ -12,42 +15,41 @@ import { activityFor } from "./orders";
  */
 export async function homeFor(workspaceId: string): Promise<HomeResponse> {
   const sql = db();
-  const [counts, stopped, toCheck, cancels, activity] = await Promise.all([
-    sql<{ marketplaces: number; listings: number; problems: number; queued: number; returns: number }[]>`
+  const [counts, listings, problems, queued, stopped, toCheck, cancels, trouble, activity] = await Promise.all([
+    sql<{ marketplaces: number; returns: number }[]>`
       select
         (select count(*)::int from public.channel_accounts
           where workspace_id = ${workspaceId} and deleted_at is null) as marketplaces,
-        (select count(*)::int from public.channel_listings
-          where workspace_id = ${workspaceId} and managed) as listings,
-        -- Dismissed problems are resolved too. A stopped update is counted under Needs attention only.
-        (select count(*)::int from public.incidents
-          where workspace_id = ${workspaceId} and status <> 'resolved' and kind <> 'push_dead') as problems,
-        (select count(*)::int from public.push_jobs
-          where workspace_id = ${workspaceId} and status in ('queued', 'running', 'failed')) as queued,
         (select count(*)::int from public.return_requests
           where workspace_id = ${workspaceId} and status = 'pending') as returns`,
+    countSyncedListings(workspaceId),
+    countOpenProblems(workspaceId),
+    countWaitingUpdates(workspaceId),
     countStoppedUpdates(workspaceId),
     waitingCount(workspaceId),
     pendingCancelRequests(workspaceId),
+    marketplaceTrouble(workspaceId),
     activityFor(workspaceId, 0, 30),
   ]);
   const c = counts[0];
   return {
     stats: {
       marketplaces: c?.marketplaces ?? 0,
-      listingsSynced: c?.listings ?? 0,
+      listingsSynced: listings,
       importedToCheck: toCheck,
-      updatesWaiting: c?.queued ?? 0,
+      updatesWaiting: queued,
       needsAttention: stopped,
-      problems: c?.problems ?? 0,
+      problems,
       returnsToDecide: c?.returns ?? 0,
     },
     cancelRequests: cancels.map((p) => ({
       channel: p.channel,
       channelName: channelName(p.channel),
       orderId: p.orderId,
+      line: p.line,
       title: p.title,
     })),
+    trouble,
     activity: activity.items,
   };
 }

@@ -21,15 +21,15 @@ async function orBack<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Pause or resume one shop. Off stops Mastore sending changes there. */
+/** Pause or resume one shop. Off stops automatic stock changes going there. */
 export async function setSyncEnabled(formData: FormData): Promise<void> {
   const { workspace, userId } = await requireOwner();
   const parsed = ToggleForm.safeParse({ accountId: formData.get("accountId"), enabled: formData.get("enabled") });
   if (!parsed.success) redirect(NOT_FOUND);
-  await orBack(() =>
-    ops.setSyncEnabled({ workspaceId: workspace.id, userId }, parsed.data.accountId, parsed.data.enabled === "1"),
-  );
+  const enabled = parsed.data.enabled === "1";
+  await orBack(() => ops.setSyncEnabled({ workspaceId: workspace.id, userId }, parsed.data.accountId, enabled));
   revalidatePath("/app/channels");
+  redirect(`/app/channels?notice=${encodeURIComponent(ops.syncSwitchMessage(enabled))}`);
 }
 
 /** Import the account's listings (queued, or inline when the job runner is away). */

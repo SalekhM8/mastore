@@ -39,7 +39,7 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
       <div className="mx-auto max-w-3xl">
         <PageHeader eyebrow="Insights" title="Sales" />
         <Suspense fallback={null}>
-          <CancelRequests workspaceId={workspace.id} />
+          <CancelRequests workspaceId={workspace.id} back="/app/sales" />
         </Suspense>
         <Card>
           <h2 className="text-[17px] font-semibold text-ink">The Sales page is on {planFor("dashboard").name}</h2>
@@ -102,7 +102,7 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
         }
       />
       <Suspense fallback={null}>
-        <CancelRequests workspaceId={workspace.id} />
+        <CancelRequests workspaceId={workspace.id} back="/app/sales" />
       </Suspense>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

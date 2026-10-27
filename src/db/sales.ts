@@ -1,4 +1,5 @@
 import { db } from "./client";
+import { logActivity } from "./ops";
 
 /**
  * Sales figures for the dashboard and the weekly email, from the ledger. A sale line counts once;
@@ -105,21 +106,58 @@ export async function salesSummary(workspaceId: string, from: Date, to: Date): P
  */
 export async function pendingCancelRequests(
   workspaceId: string,
-): Promise<{ channel: string; orderId: string; title: string | null; at: string }[]> {
-  const rows = await db()<{ channel: string; order_id: string; title: string | null; at: Date }[]>`
-    select a.channel, l.context->>'cancel_requested_order' as order_id, p.title, l.created_at as at
+): Promise<{ channel: string; accountId: string; orderId: string; line: string; title: string | null; at: string }[]> {
+  const rows = await db()<
+    { channel: string; account_id: string; order_id: string; line: string; title: string | null; at: Date }[]
+  >`
+    select a.channel, a.id as account_id, l.context->>'cancel_requested_order' as order_id,
+           l.context->>'cancel_requested_line' as line,
+           p.title, l.created_at as at
     from public.activity_log l
-    join public.channel_accounts a on a.id = l.channel_account_id
+    join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null
     left join public.skus s on s.id = l.sku_id
     left join public.products p on p.id = s.product_id
     where l.workspace_id = ${workspaceId} and l.context ? 'cancel_requested_line'
+      and not exists (
+        select 1 from public.activity_log d
+        where d.workspace_id = l.workspace_id and d.channel_account_id = l.channel_account_id
+          and d.context->>'cancel_confirmed_line' = l.context->>'cancel_requested_line')
       and l.created_at > now() - interval '5 days'
       and not exists (
         select 1 from public.ledger_events c
         where c.workspace_id = l.workspace_id and c.kind = 'cancellation'
           and c.metadata->>'external_line_id' = l.context->>'cancel_requested_line')
     order by l.created_at desc limit 20`;
-  return rows.map((r) => ({ channel: r.channel, orderId: r.order_id, title: r.title, at: r.at.toISOString() }));
+  return rows.map((r) => ({
+    channel: r.channel,
+    accountId: r.account_id,
+    orderId: r.order_id,
+    line: r.line,
+    title: r.title,
+    at: r.at.toISOString(),
+  }));
+}
+
+/**
+ * The seller says a buyer's cancel request is dealt with (cancelled on the marketplace, or the
+ * marketplace turned it down), so its banner goes. Stock is untouched: a confirmed cancellation that
+ * arrives later still puts it back. False when there was no such open request.
+ */
+export async function settleCancelRequest(
+  workspaceId: string,
+  line: string,
+  by: { userId: string; email: string | null },
+): Promise<boolean> {
+  const open = (await pendingCancelRequests(workspaceId)).find((r) => r.line === line);
+  if (!open) return false;
+  await logActivity({
+    workspaceId,
+    channelAccountId: open.accountId,
+    actorUserId: by.userId,
+    message: `${by.email ?? "Someone"} marked the cancel request on order ${open.orderId} as dealt with.`,
+    context: { cancel_confirmed_line: line },
+  });
+  return true;
 }
 
 /** Items at or below this many in stock that are listed somewhere, for the weekly email. */

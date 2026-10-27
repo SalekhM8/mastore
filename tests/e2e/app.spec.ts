@@ -4,7 +4,7 @@ const SCREENS = [
   ["Dashboard", "/app"],
   ["Products", "/app/catalogue"],
   ["Marketplaces", "/app/channels"],
-  ["Sync activity", "/app/sync"],
+  ["Updates", "/app/sync"],
   ["Returns", "/app/returns"],
   ["Billing", "/app/billing"],
 ] as const;

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { dismissIncident } from "@/db/ops";
+import { canRetryStopped } from "@/db/push-jobs";
 import { requestPushesOrRun } from "@/jobs/push";
 import { supabaseServer } from "@/lib/supabase/server";
 import { requireWorkspace } from "@/lib/workspace";
@@ -22,6 +23,9 @@ function messageOf(e: unknown): string | null {
 }
 
 /** One-click retry of a stopped update. The RPC checks membership; then we nudge the queue. */
+const NO_LONGER_NEEDED =
+  "That update isn't needed any more: the listing has ended, the product was removed, or the marketplace isn't connected.";
+
 export async function retryJob(formData: FormData): Promise<void> {
   const { workspace } = await requireWorkspace();
   const parsed = JobForm.safeParse({ jobId: formData.get("jobId") });
@@ -35,6 +39,7 @@ export async function retryJob(formData: FormData): Promise<void> {
     .eq("workspace_id", workspace.id)
     .maybeSingle();
   if (!own) back("error", "That update could not be found. Refresh the page and try again.");
+  if (!(await canRetryStopped(workspace.id, parsed.data.jobId))) back("notice", NO_LONGER_NEEDED);
   const { error } = await supabase.rpc("retry_push_job", { p_job_id: parsed.data.jobId });
   if (error) {
     // Only one waiting update per listing and kind: a newer one already carries the latest values.

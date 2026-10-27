@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { theOwner } from "@/contract/app-v1";
 import { type MembershipRow, membershipsForUser } from "@/db/memberships";
+import { ownerEmail } from "@/db/ops";
 import { accessFor, type BillingColumns, type BillingState, billingState } from "@/domain/billing";
 import { billingConfigured } from "./stripe";
 import { currentUser } from "./supabase/server";
@@ -101,3 +103,8 @@ export async function requireOwner(opts: { gate?: boolean } = {}): Promise<Works
   if (ctx.role !== "owner") redirect("/app?error=Only+the+workspace+owner+can+do+that.");
   return ctx;
 }
+
+/** Who a member should ask for owner-only things, named when known ("the workspace owner, sam@…,"). */
+export const ownerToAsk = cache(
+  async (workspaceId: string): Promise<string> => theOwner((await ownerEmail(workspaceId))?.email),
+);

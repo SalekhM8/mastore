@@ -1,5 +1,5 @@
 import type { UpdatesResponse } from "@contract/app-v1";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useAction } from "../../lib/action";
@@ -8,12 +8,15 @@ import { colour, space } from "../../theme/tokens";
 import { Back } from "../../ui/Back";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { MarketplaceTrouble } from "../../ui/MarketplaceTrouble";
 import { Card, Notice, Screen, Skeleton } from "../../ui/primitives";
 import { Text } from "../../ui/Text";
 
 /** Updates: the web's /app/sync. Problems, stopped updates with Retry, and recent updates. */
 export default function Updates() {
   const screen = useScreen<UpdatesResponse>("updates");
+  // From a Home card: the section it counts comes first.
+  const { section } = useLocalSearchParams<{ section?: string }>();
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const done = async (r: { ok: true; notice: string } | { ok: false; error: string }) => {
     setMessage(r.ok ? { kind: "ok", text: r.notice } : { kind: "error", text: r.error });
@@ -55,51 +58,70 @@ export default function Updates() {
           {screen.error ? (
             <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
           ) : null}
-          <Section title="Problems">
-            {screen.data.problems.length === 0 ? (
-              <Empty text="No problems. Mastore tells you here if something needs you." />
-            ) : (
-              screen.data.problems.map((p) => <Problem key={p.id} p={p} onDone={done} />)
-            )}
-          </Section>
-          <Section title="Needs attention">
-            {screen.data.stopped.length === 0 ? (
-              <Empty text="Nothing stopped. Every update either went through or is still being sent." />
-            ) : (
-              screen.data.stopped.map((j) => <Stopped key={j.id} j={j} onDone={done} />)
-            )}
-          </Section>
-          <Section title="Recent updates">
-            {screen.data.recent.length === 0 ? (
-              <Empty text="No updates yet." />
-            ) : (
-              <Card style={styles.list}>
-                {screen.data.recent.map((j, i) => (
-                  <View key={j.id} style={[styles.row, i > 0 ? styles.divider : null]}>
-                    <View style={styles.between}>
-                      <Text variant="small" tone="ink3">
-                        {j.when} · {j.channelName}
-                      </Text>
-                      <Badge label={j.status.label} tone={j.status.tone} />
-                    </View>
-                    <Text numberOfLines={2}>{j.listing}</Text>
-                    <Text variant="small" tone="ink2">
-                      {j.change}
-                    </Text>
-                    {j.detail ? (
-                      <Text variant="small" tone={j.failed ? "badInk" : "ink2"}>
-                        {j.detail}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
-              </Card>
-            )}
-          </Section>
+          {screen.data.trouble?.length ? <MarketplaceTrouble trouble={screen.data.trouble} /> : null}
+          {order(section).map((key) => {
+            if (key === "problems")
+              return (
+                <Section key={key} title="Problems">
+                  {screen.data.problems.length === 0 ? (
+                    <Empty text="No problems. Mastore tells you here if something needs you." />
+                  ) : (
+                    screen.data.problems.map((p) => <Problem key={p.id} p={p} onDone={done} />)
+                  )}
+                </Section>
+              );
+            if (key === "stopped")
+              return (
+                <Section key={key} title="Stopped updates">
+                  {screen.data.stopped.length === 0 ? (
+                    <Empty text="Nothing stopped. Every update either went through or is still being sent." />
+                  ) : (
+                    screen.data.stopped.map((j) => <Stopped key={j.id} j={j} onDone={done} />)
+                  )}
+                </Section>
+              );
+            return (
+              <Section key={key} title="Recent updates">
+                {screen.data.recent.length === 0 ? (
+                  <Empty text="No updates yet. Mastore sends one to a marketplace whenever stock, a price or a listing changes, and each shows here." />
+                ) : (
+                  <Card style={styles.list}>
+                    {screen.data.recent.map((j, i) => (
+                      <View key={j.id} style={[styles.row, i > 0 ? styles.divider : null]}>
+                        <View style={styles.between}>
+                          <Text variant="small" tone="ink3">
+                            {j.when} · {j.channelName}
+                          </Text>
+                          <Badge label={j.status.label} tone={j.status.tone} />
+                        </View>
+                        <Text numberOfLines={2}>{j.listing}</Text>
+                        <Text variant="small" tone="ink2">
+                          {j.change}
+                        </Text>
+                        {j.detail ? (
+                          <Text variant="small" tone={j.failed ? "badInk" : "ink2"}>
+                            {j.detail}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </Card>
+                )}
+              </Section>
+            );
+          })}
         </>
       ) : null}
     </Screen>
   );
+}
+
+const SECTIONS = ["problems", "stopped", "recent"] as const;
+
+/** The three sections, the one asked for first. */
+function order(first: string | undefined): readonly (typeof SECTIONS)[number][] {
+  const pick = SECTIONS.find((k) => k === first);
+  return pick ? [pick, ...SECTIONS.filter((k) => k !== pick)] : SECTIONS;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -163,6 +185,13 @@ function Problem({ p, onDone }: { p: UpdatesResponse["problems"][number]; onDone
             else if (o?.kind === "importCheck") router.push("/import-check");
             else router.navigate("/products");
           }}
+        />
+      ) : null}
+      {p.alternative ? (
+        <Button
+          tone="tertiary"
+          label={p.alternative.label}
+          onPress={() => router.push(`/disconnect/${p.alternative?.accountId}`)}
         />
       ) : null}
       {p.dismissible ? (

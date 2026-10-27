@@ -13,7 +13,17 @@ import {
   toListingRef,
 } from "@/db/listings";
 import { getConnectorSwitch, logActivity, productTitleForSku, raiseIncident, resolveIncidents } from "@/db/ops";
-import { claimPushJob, deferPushJob, duePushJobIds, finishPushJob, markSuperseded } from "@/db/push-jobs";
+import {
+  claimPushJob,
+  deferPushJob,
+  duePushJobIds,
+  enqueueStockJob,
+  finishPushJob,
+  markSuperseded,
+  PUBLISH_WAIT_MS,
+  publishInFlight,
+  revivePublish,
+} from "@/db/push-jobs";
 import { syncStopped } from "@/db/sync-stop";
 import type { Channel, PushResult } from "@/domain/channels/types";
 import { bufferFor, shownQuantity } from "@/domain/ledger/buffer";
@@ -35,7 +45,7 @@ import { loadFreshAccount } from "./credentials";
 export type PushOutcome =
   | {
       outcome: "skipped";
-      reason: "kill_switch" | "not_claimable" | "no_connector" | "no_credentials" | "sync_stopped";
+      reason: "kill_switch" | "not_claimable" | "no_connector" | "no_credentials" | "sync_stopped" | "publishing";
     }
   | { outcome: "superseded" }
   | { outcome: "succeeded" }
@@ -80,9 +90,27 @@ export async function runPushJob(
     return { outcome: "dead", sideEffect: "none" };
   }
 
-  // Ordering: never apply an older quantity after a newer one.
+  // A listing still being published isn't on the marketplace yet. A stock change made meanwhile goes
+  // out with the publish when the publish is still waiting (it is queued again and sends the count at
+  // the time it runs). When the publish is already under way, its count may be from before the change,
+  // so the change waits and goes once the listing is live.
+  if (listing.external_listing_id.startsWith("pending:") && job.kind !== "listing_create") {
+    if (await publishInFlight(listing.id)) {
+      await deferPushJob(jobId, PUBLISH_WAIT_MS);
+      jlog.info("stock change waits for the publish under way");
+      return { outcome: "skipped", reason: "publishing" };
+    }
+    await markSuperseded(jobId);
+    const publish = await revivePublish(listing.id);
+    jlog.info({ revived: publish !== null }, "stock change for a listing still publishing; publish carries it");
+    if (publish) await requestPushesOrRun([publish]);
+    return { outcome: "superseded" };
+  }
+
+  // Ordering: never apply an older quantity after a newer one. A publish is never stale: it sends the
+  // count as it is now (below), so a stock change made while it waited can't strand the listing.
   const lastSeq = await skuLastEventSeq(listing.sku_id);
-  if (isSuperseded(Number(job.ledger_seq), lastSeq)) {
+  if (job.kind !== "listing_create" && isSuperseded(Number(job.ledger_seq), lastSeq)) {
     await markSuperseded(jobId);
     jlog.info({ jobSeq: job.ledger_seq, lastSeq }, "job superseded by a newer ledger event");
     return { outcome: "superseded" };
@@ -125,106 +153,137 @@ export async function runPushJob(
   }
 
   const started = Date.now();
-  let result: PushResult<unknown>;
+  let result: PushResult<unknown> | undefined;
   const account = loaded.context;
   const ref = toListingRef(listing);
   // Mastore's real count, and what this shop is sent once its hold-back is taken off.
-  const real = job.desired.quantity ?? 0;
+  const real = job.kind === "listing_create" ? await onHandNow(listing.sku_id) : (job.desired.quantity ?? 0);
+  if (job.kind === "listing_create" && real <= 0 && (job.desired.quantity ?? 0) > 0) {
+    // It sold out elsewhere while the publish waited: listing it now would offer what isn't there. The
+    // marketplace never saw it, so this is not a refusal: the product just offers Publish again.
+    const message =
+      "It sold out before it went live, so it wasn't published. Publish it again once it's back in stock.";
+    await markSuperseded(jobId);
+    await setListingError(listing.id, { kind: "terminal", code: "sold_out_before_publish", message });
+    await logActivity({
+      workspaceId: job.workspace_id,
+      channelAccountId: job.channel_account_id,
+      skuId: listing.sku_id,
+      message: `${CHANNEL_LABEL[channel]}: ${(await productTitleForSku(listing.sku_id)) ?? "the item"} sold out before it went live, so it wasn't published there.`,
+      context: { job_id: jobId },
+    });
+    return { outcome: "superseded" };
+  }
   const held = bufferFor(channel, account.settings.defaults as Record<string, unknown> | undefined);
   const quantity = shownQuantity(real, held, await itemTypeForSku(listing.sku_id));
-  switch (job.kind) {
-    case "stock":
-    case "relist":
-      result = await connector.pushStock(account, ref, quantity);
-      break;
-    case "delist":
-      result = await connector.delist(account, ref);
-      break;
-    case "price":
-      result = await connector.pushPrice(account, ref, job.desired.price_minor ?? 0);
-      break;
-    case "listing_update": {
-      // Fields this listing keeps as its own are never sent, unless the seller set this listing's own
-      // value in Mastore itself (desired.explicit): that is the value it should have.
-      const explicit = new Set(((job.desired as { explicit?: string[] }).explicit ?? []) as string[]);
-      let changes = withoutOwn(
-        (job.desired.changes ?? {}) as Record<string, unknown>,
-        (listing.own_fields ?? []).filter((f) => !explicit.has(f)),
-      );
-      // A title or price the seller changed on the marketplace since Mastore last knew it becomes the
-      // listing's own, rather than being overwritten. Webhooks catch most of these; this read catches
-      // marketplaces without listing webhooks (Etsy, Amazon) and missed notifications.
-      const checkable: OwnField[] = fieldsTouched(changes).filter((f) => f !== "description" && !explicit.has(f));
-      if (checkable.length > 0 && connector.snapshotListing) {
-        const snap = await connector.snapshotListing(account, ref);
-        if (snap.kind === "ok" && snap.value.status !== "ended") {
-          const kept = changedOnMarketplace({
-            channel,
-            lastKnown: {
-              priceMinor: listing.price_minor === null ? null : Number(listing.price_minor),
-              title: listing.title_snapshot,
-            },
-            live: { priceMinor: snap.value.priceMinor, title: snap.value.title },
-            mastore: {
-              ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
-              ...(typeof changes.title === "string" ? { title: changes.title } : {}),
-            },
-          }).filter((f) => checkable.includes(f));
-          if (kept.length > 0) {
-            await addOwnFields(listing.id, kept);
-            await recordListingDetails(listing.id, {
-              ...(kept.includes("title") ? { title: snap.value.title } : {}),
-              ...(kept.includes("price") ? { priceMinor: snap.value.priceMinor } : {}),
-            });
-            changes = withoutOwn(changes, kept);
-            await logActivity({
-              workspaceId: job.workspace_id,
-              channelAccountId: job.channel_account_id,
-              skuId: listing.sku_id,
-              message: `${CHANNEL_LABEL[channel]}: kept the ${kept.join(" and ")} you set on ${CHANNEL_LABEL[channel]}. Mastore leaves it alone until you choose ${kept.map((f) => `"Use the product's ${f}"`).join(" or ")} on the product page.`,
-              context: { job_id: jobId, kept },
-            });
+  if (result === undefined)
+    switch (job.kind) {
+      case "stock":
+      case "relist":
+        result = await connector.pushStock(account, ref, quantity);
+        break;
+      case "delist":
+        result = await connector.delist(account, ref);
+        break;
+      case "price":
+        result = await connector.pushPrice(account, ref, job.desired.price_minor ?? 0);
+        break;
+      case "listing_update": {
+        // Fields this listing keeps as its own are never sent, unless the seller set this listing's own
+        // value in Mastore itself (desired.explicit): that is the value it should have.
+        const explicit = new Set(((job.desired as { explicit?: string[] }).explicit ?? []) as string[]);
+        let changes = withoutOwn(
+          (job.desired.changes ?? {}) as Record<string, unknown>,
+          (listing.own_fields ?? []).filter((f) => !explicit.has(f)),
+        );
+        // A title or price the seller changed on the marketplace since Mastore last knew it becomes the
+        // listing's own, rather than being overwritten. Webhooks catch most of these; this read catches
+        // marketplaces without listing webhooks (Etsy, Amazon) and missed notifications.
+        const checkable: OwnField[] = fieldsTouched(changes).filter((f) => f !== "description" && !explicit.has(f));
+        if (checkable.length > 0 && connector.snapshotListing) {
+          const snap = await connector.snapshotListing(account, ref);
+          if (snap.kind === "ok" && snap.value.status !== "ended") {
+            const kept = changedOnMarketplace({
+              channel,
+              lastKnown: {
+                priceMinor: listing.price_minor === null ? null : Number(listing.price_minor),
+                title: listing.title_snapshot,
+              },
+              live: { priceMinor: snap.value.priceMinor, title: snap.value.title },
+              mastore: {
+                ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
+                ...(typeof changes.title === "string" ? { title: changes.title } : {}),
+              },
+            }).filter((f) => checkable.includes(f));
+            if (kept.length > 0) {
+              await addOwnFields(listing.id, kept);
+              await recordListingDetails(listing.id, {
+                ...(kept.includes("title") ? { title: snap.value.title } : {}),
+                ...(kept.includes("price") ? { priceMinor: snap.value.priceMinor } : {}),
+              });
+              changes = withoutOwn(changes, kept);
+              await logActivity({
+                workspaceId: job.workspace_id,
+                channelAccountId: job.channel_account_id,
+                skuId: listing.sku_id,
+                message: `${CHANNEL_LABEL[channel]}: kept the ${kept.join(" and ")} you set on ${CHANNEL_LABEL[channel]}. Mastore leaves it alone until you choose ${kept.map((f) => `"Use the product's ${f}"`).join(" or ")} on the product page.`,
+                context: { job_id: jobId, kept },
+              });
+            }
           }
         }
-      }
-      if (Object.keys(changes).length === 0) {
-        result = { kind: "ok", value: undefined };
+        if (Object.keys(changes).length === 0) {
+          result = { kind: "ok", value: undefined };
+          break;
+        }
+        result = await connector.updateListing(account, ref, changes);
+        if (result.kind === "ok") {
+          await recordListingDetails(listing.id, {
+            ...(typeof changes.title === "string" ? { title: changes.title } : {}),
+            ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
+          });
+          // The marketplace re-checks a listing it had flagged; its old reason no longer applies.
+          if ((listing.channel_payload as { review?: { state?: string } } | null)?.review?.state === "problem")
+            await recordListingReview(listing.id, { state: "processing" });
+        }
         break;
       }
-      result = await connector.updateListing(account, ref, changes);
-      if (result.kind === "ok") {
-        await recordListingDetails(listing.id, {
-          ...(typeof changes.title === "string" ? { title: changes.title } : {}),
-          ...(typeof changes.priceMinor === "number" ? { priceMinor: changes.priceMinor } : {}),
-        });
-        // The marketplace re-checks a listing it had flagged; its old reason no longer applies.
-        if ((listing.channel_payload as { review?: { state?: string } } | null)?.review?.state === "problem")
-          await recordListingReview(listing.id, { state: "processing" });
+      case "listing_create": {
+        const draft = job.desired.draft as { quantity?: number } | undefined;
+        const created = await connector.createListing(
+          account,
+          draft && typeof draft.quantity === "number" ? { ...draft, quantity } : job.desired.draft,
+        );
+        if (created.kind === "ok") {
+          const live = await finalizeCreatedListing({
+            listingId: listing.id,
+            externalListingId: created.value.externalListingId,
+            externalIds: created.value.externalIds,
+            ledgerSeq: Math.max(Number(job.ledger_seq), lastSeq),
+            quantity,
+          });
+          if (!live) {
+            // Its product was removed while it was being published: end it there too.
+            const end = await enqueueStockJob({
+              workspaceId: job.workspace_id,
+              channelAccountId: job.channel_account_id,
+              channelListingId: listing.id,
+              quantity: 0,
+              ledgerSeq: lastSeq,
+              priority: 0,
+              kind: "delist",
+              reason: "removed",
+            });
+            await requestPushesOrRun([end]);
+          }
+          if (created.value.processing) await recordListingReview(listing.id, { state: "processing" });
+        }
+        result = created;
+        break;
       }
-      break;
+      default:
+        result = { kind: "terminal", code: "unsupported_job", messageForSeller: `${job.kind} is not supported yet.` };
     }
-    case "listing_create": {
-      const draft = job.desired.draft as { quantity?: number } | undefined;
-      const created = await connector.createListing(
-        account,
-        draft && typeof draft.quantity === "number" ? { ...draft, quantity } : job.desired.draft,
-      );
-      if (created.kind === "ok") {
-        await finalizeCreatedListing({
-          listingId: listing.id,
-          externalListingId: created.value.externalListingId,
-          externalIds: created.value.externalIds,
-          ledgerSeq: Number(job.ledger_seq),
-          quantity,
-        });
-        if (created.value.processing) await recordListingReview(listing.id, { state: "processing" });
-      }
-      result = created;
-      break;
-    }
-    default:
-      result = { kind: "terminal", code: "unsupported_job", messageForSeller: `${job.kind} is not supported yet.` };
-  }
   const durationMs = Date.now() - started;
   const transition = decideTransition(result, job.attempts, now());
   await finishPushJob(jobId, transition);
@@ -446,4 +505,10 @@ export function makePushSweeper(channel: Channel) {
       return { sent: due.length };
     },
   );
+}
+
+/** Mastore's count for a SKU as it is now, for a publish that may have waited behind a stock change. */
+async function onHandNow(skuId: string): Promise<number> {
+  const rows = await db()<{ on_hand: number }[]>`select on_hand from public.sku_stock where sku_id = ${skuId}`;
+  return Math.max(0, Number(rows[0]?.on_hand ?? 0));
 }
