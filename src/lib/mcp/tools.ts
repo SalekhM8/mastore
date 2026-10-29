@@ -9,6 +9,7 @@ import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
 import * as ops from "@/lib/operations/catalogue";
 import { applyReview, loadReview } from "@/lib/operations/review";
 import { billingConfigured } from "@/lib/stripe";
+import { confirmationCode, confirmed } from "./confirm";
 import { issuer } from "./metadata";
 import { PANEL_MIME, PANEL_URI, panelHtml } from "./photo-panel";
 import { addPhotos, fetchPhoto, grantFrom, productSummary, uploadToken, uploadUrls } from "./photos";
@@ -32,7 +33,8 @@ How to work:
 - Removed products can be restored from Removed products in Mastore; ended listings can be published again.
 - To take a product off one marketplace only, use end_listing; remove_product takes it off everywhere.
 - After publish_product, tell the seller each marketplace's actual result. Never say a listing is live or in review unless the result says so.
-- Always confirm with the seller before remove_product, before end_listing, before turning sync off, and before changing prices on many products at once.
+- remove_product and end_listing answer first with a question for the seller and a confirmation code; ask it and wait for their reply before calling again with the code.
+- Always confirm with the seller before turning sync off, and before changing prices on many products at once.
 - Amazon titles come from Amazon's catalogue; Amazon matches products by barcode (EAN, UPC or ISBN).`;
 
 const MARKETPLACE_NAMES: Record<string, string> = {
@@ -742,14 +744,39 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       title: "Remove a product and end its listings",
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Ask the seller to confirm first, then pass confirm: true.",
+        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller, and only after they reply yes in a new message call it again with that code. Never make both calls in the same turn.",
       inputSchema: z.object({
         product_id: productId,
-        confirm: z.literal(true).describe("Only after the seller said yes in this chat."),
+        confirmation: z
+          .string()
+          .optional()
+          .describe(
+            "Leave out the first time. Pass the code from that first answer only after the seller has said yes in a new message.",
+          ),
       }),
     },
-    async ({ product_id }) =>
+    async ({ product_id, confirmation }) =>
       guarded(principal(), true, async (actor) => {
+        if (!confirmed("remove_product", actor.workspaceId, product_id, confirmation)) {
+          const [p] = await db()<{ title: string; live: string[] | null }[]>`
+            select p.title, array_agg(distinct a.channel) filter (where l.status = 'active' and l.managed) as live
+            from public.products p
+            left join public.skus s on s.product_id = p.id
+            left join public.channel_listings l on l.sku_id = s.id
+            left join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null
+            where p.id = ${product_id} and p.workspace_id = ${actor.workspaceId} and p.deleted_at is null
+            group by p.title`;
+          if (!p) return problem("That product was not found.");
+          const live = (p.live ?? []).map((c) => CHANNEL_LABEL[c as keyof typeof CHANNEL_LABEL] ?? c);
+          return ok({
+            not_done_yet: true,
+            would_remove: p.title,
+            would_end_on: live,
+            confirmation: confirmationCode("remove_product", actor.workspaceId, product_id),
+            ask_the_seller: `Remove ${p.title}${live.length ? ` and end it on ${live.join(", ")}` : ""}? It can be restored later from Removed products.`,
+            note: "Nothing has changed. Ask the seller this question and stop. Only if they reply yes, call remove_product again with this confirmation.",
+          });
+        }
         const r = await ops.removeProduct(actor, product_id);
         return ok({ removed: r.title, listings_being_ended: r.ending });
       }),
@@ -761,11 +788,16 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       title: "End a listing on one marketplace",
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. Ask the seller to confirm first, then pass confirm: true. To take a product off everywhere and out of the catalogue, use remove_product.",
+        "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. To take a product off everywhere and out of the catalogue, use remove_product. Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller, and only after they reply yes in a new message call it again with that code. Never make both calls in the same turn.",
       inputSchema: z.object({
         product_id: productId,
         marketplace: z.string().min(1).describe('"ebay", "amazon", "etsy", "tiktok" or a marketplace_account_id.'),
-        confirm: z.literal(true).describe("Only after the seller said yes in this chat."),
+        confirmation: z
+          .string()
+          .optional()
+          .describe(
+            "Leave out the first time. Pass the code from that first answer only after the seller has said yes in a new message.",
+          ),
       }),
     },
     async (a) =>
@@ -778,6 +810,19 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             and l.channel_account_id = any(${ids}) and l.status in ('active', 'error')`;
         if (!listings.length)
           return problem(`This product isn't listed on ${a.marketplace}, so there is nothing to end.`);
+        const target = `${a.product_id}:${[...ids].sort().join(",")}`;
+        if (!confirmed("end_listing", actor.workspaceId, target, a.confirmation)) {
+          const [p] = await db()<{ title: string }[]>`
+            select title from public.products where id = ${a.product_id} and workspace_id = ${actor.workspaceId}`;
+          return ok({
+            not_done_yet: true,
+            would_end: p?.title ?? "this product",
+            on: a.marketplace,
+            confirmation: confirmationCode("end_listing", actor.workspaceId, target),
+            ask_the_seller: `End ${p?.title ?? "this product"} on ${a.marketplace}? It stays in Mastore and on your other marketplaces.`,
+            note: "Nothing has changed. Ask the seller this question and stop. Only if they reply yes, call end_listing again with this confirmation.",
+          });
+        }
         const ended: string[] = [];
         for (const l of listings) ended.push((await ops.endListing(actor, a.product_id, l.id)).label);
         return ok({
