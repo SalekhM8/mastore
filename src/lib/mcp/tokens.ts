@@ -10,7 +10,8 @@ import { safeEqual } from "@/lib/crypto";
  * (`settings.mcp_token_gen`), and "Disconnect AI assistants" bumps it, which voids every token at once.
  *
  * Kinds: a registered client (its name and redirect URIs, so registration needs no table), a
- * 2-minute authorization code bound to a PKCE challenge, a 1-hour access token, a 30-day refresh token.
+ * 2-minute authorization code bound to a PKCE challenge, a 1-hour access token, a 30-day refresh token,
+ * and a 30-minute photo upload token for one product (src/lib/mcp/photos.ts).
  * A code is not single-use; PKCE means a stolen code is useless without the client's verifier.
  * See docs/security-and-compliance.md, "AI assistants".
  */
@@ -20,7 +21,7 @@ export const REFRESH_TTL_S = 30 * 24 * 60 * 60;
 export const CODE_TTL_S = 2 * 60;
 export const SCOPE = "mastore";
 
-const PREFIX = { client: "mcl_", code: "mac_", access: "mat_", refresh: "mrt_" } as const;
+const PREFIX = { client: "mcl_", code: "mac_", access: "mat_", refresh: "mrt_", upload: "mup_" } as const;
 type Kind = keyof typeof PREFIX;
 
 export interface ClientClaims {
@@ -51,7 +52,18 @@ export interface AccessClaims {
   readonly exp: number;
   readonly j: string;
 }
-type Claims = ClientClaims | CodeClaims | AccessClaims;
+export interface UploadClaims {
+  readonly k: "upload";
+  readonly cid: string;
+  readonly u: string;
+  readonly w: string;
+  readonly g: number;
+  /** The one product photos may be added to. */
+  readonly p: string;
+  readonly exp: number;
+  readonly j: string;
+}
+type Claims = ClientClaims | CodeClaims | AccessClaims | UploadClaims;
 
 function key(secret: string): Buffer {
   return createHmac("sha256", secret).update("mastore-mcp-tokens-v1").digest();
@@ -68,7 +80,7 @@ export function jti(): string {
 export function signClaims(secret: string, claims: Claims): string {
   const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
   const sig = createHmac("sha256", key(secret)).update(payload).digest("base64url");
-  return `${PREFIX[claims.k === "refresh" ? "refresh" : claims.k]}${payload}.${sig}`;
+  return `${PREFIX[claims.k]}${payload}.${sig}`;
 }
 
 /** Verifies the signature, the kind and (for anything but a client) the expiry. Null when any fails. */
@@ -77,7 +89,15 @@ export function readClaims<K extends Kind>(
   token: string | undefined | null,
   kind: K,
   now = nowS(),
-): (K extends "client" ? ClientClaims : K extends "code" ? CodeClaims : AccessClaims) | null {
+):
+  | (K extends "client"
+      ? ClientClaims
+      : K extends "code"
+        ? CodeClaims
+        : K extends "upload"
+          ? UploadClaims
+          : AccessClaims)
+  | null {
   if (!token?.startsWith(PREFIX[kind])) return null;
   const body = token.slice(PREFIX[kind].length);
   const dot = body.indexOf(".");

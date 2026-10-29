@@ -9,7 +9,10 @@ import * as ops from "@/lib/operations/catalogue";
 import { applyReview, loadReview } from "@/lib/operations/review";
 import { billingConfigured } from "@/lib/stripe";
 import { issuer } from "./metadata";
+import { PANEL_MIME, PANEL_URI, panelHtml } from "./photo-panel";
+import { addPhotos, fetchPhoto, grantFrom, productSummary, uploadToken, uploadUrls } from "./photos";
 import type { McpPrincipal } from "./session";
+import { tokenGeneration } from "./session";
 
 /**
  * Everything a seller's Claude or ChatGPT can do in Mastore. Every tool acts as the signed-in seller,
@@ -23,8 +26,9 @@ How to work:
 - To list something new: create_product, then get_product to see what each connected marketplace still needs, then publish_product with any answers (use search_categories when a category is missing). Marketplaces that are not ready are reported with what is missing; nothing is half-published.
 - Marketplaces can be named by their name ("ebay", "amazon", "etsy", "tiktok") or by the marketplace_account_id from list_marketplaces.
 - update_product sends only what changed. Pass only_marketplaces to change some marketplaces and leave the others as they are (those keep their own title, price or description until use_mastore_value).
-- Photos must be public https image links. If the seller's photos are only in this chat, give them the add_photos_url from create_product or get_product so they can add them in Mastore.
+- Photos: create_product and update_product take public https image links. For photos the seller has in this chat or on their phone, call add_photos after create_product: where it can, it takes the photo straight from the chat; otherwise it shows Mastore's photo panel in the chat, and its upload_page link works on any phone. Tell the seller to add the photos there, then carry on (get_product shows them).
 - After a marketplace is connected, listings already on it wait for review_imported_listings and confirm_imported_listings before they sync.
+- Removed products can be restored from Removed products in Mastore; ended listings can be published again.
 - Always confirm with the seller before remove_product, before turning sync off, and before changing prices on many products at once.
 - Amazon titles come from Amazon's catalogue; Amazon matches products by barcode (EAN, UPC or ISBN).`;
 
@@ -258,7 +262,6 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           price_gbp: pounds(product.base_price_minor),
           stock: product.on_hand,
           photos: product.photo_urls,
-          add_photos_url: `${issuer()}/app/catalogue/${product.id}/edit`,
           product_page: `${issuer()}/app/catalogue/${product.id}`,
           listings: listings.map((l) => ({
             marketplace_account_id: l.channel_account_id,
@@ -367,8 +370,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           product_id: r.productId,
           sku: r.sku,
           photos_added: photos.length,
-          add_photos_url: `${issuer()}/app/catalogue/${r.productId}/edit`,
-          next: "Call get_product to see what each marketplace needs, then publish_product.",
+          next: "If the seller has photos to add, call add_photos. Then call get_product to see what each marketplace needs, and publish_product.",
         });
       }),
   );
@@ -431,6 +433,95 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           listings_left_as_they_are: r.kept,
         });
       }),
+  );
+
+  server.registerTool(
+    "add_photos",
+    {
+      title: "Add photos",
+      description:
+        "Add photos to a product, after its others; every live listing gets them. In ChatGPT, pass a photo from the chat as `photo` (once per photo). With public https links, pass photo_urls. With neither, call it anyway: it shows Mastore's photo panel in the chat where the seller picks photos from their device, and returns upload_page, a link that works on any phone for 30 minutes.",
+      inputSchema: z.object({
+        product_id: productId,
+        photo: z
+          .object({
+            download_url: z.string().url(),
+            file_id: z.string().optional(),
+            mime_type: z.string().optional(),
+            file_name: z.string().optional(),
+          })
+          .optional()
+          .describe("A photo the seller attached in the chat (ChatGPT passes these)."),
+        photo_urls: z.array(z.string().url()).max(12).optional().describe("Public https image links."),
+      }),
+      _meta: {
+        ui: { resourceUri: PANEL_URI },
+        "openai/fileParams": ["photo"],
+        "openai/toolInvocation/invoking": "Opening Mastore's photo panel",
+        "openai/toolInvocation/invoked": "Photo panel ready",
+      },
+    },
+    async (a) =>
+      guarded(principal(), true, async (actor) => {
+        const p = principal();
+        const token = uploadToken({
+          userId: actor.userId,
+          workspaceId: actor.workspaceId,
+          clientId: p.clientId,
+          productId: a.product_id,
+          generation: await tokenGeneration(actor.workspaceId),
+        });
+        const grant = await grantFrom(token);
+        if (!grant) return problem("Adding photos isn't available for this workspace right now.");
+        const links = (a.photo_urls ?? []).filter((u) => /^https:\/\//.test(u));
+        const files = [
+          ...(a.photo ? [await fetchPhoto(a.photo.download_url)] : []),
+          ...(await Promise.all(links.map(fetchPhoto))),
+        ];
+        let r: { added: number; photos: string[]; title: string };
+        if (files.length) r = await addPhotos(grant, files);
+        else {
+          const current = await productSummary(grant);
+          if (!current) return problem("That product was not found.");
+          r = { added: 0, photos: current.photos, title: current.title };
+        }
+        const urls = uploadUrls(token);
+        return ok({
+          product_id: a.product_id,
+          title: r.title,
+          photos_added: r.added,
+          photos: r.photos,
+          upload_api: urls.api,
+          upload_page: urls.page,
+          upload_link_expires_in_minutes: 30,
+          note: r.added
+            ? `Added ${r.added} photo(s).`
+            : "No photo was passed. The seller can add photos in the panel shown in the chat, or at upload_page from any phone. Give them the link if the panel doesn't appear.",
+        });
+      }),
+  );
+
+  server.registerResource(
+    "photo-panel",
+    PANEL_URI,
+    { title: "Add photos", description: "Mastore's photo panel", mimeType: PANEL_MIME },
+    async (uri) => {
+      const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL as string).origin;
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: PANEL_MIME,
+            text: panelHtml(),
+            _meta: {
+              ui: { csp: { connectDomains: [issuer()], resourceDomains: [storage] }, prefersBorder: false },
+              "openai/widgetCSP": { connect_domains: [issuer()], resource_domains: [storage] },
+              "openai/widgetDescription": "Mastore's photo panel: the seller adds photos to the product here.",
+            },
+          },
+        ],
+      };
+    },
   );
 
   server.registerTool(
@@ -565,7 +656,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     {
       title: "Remove a product and end its listings",
       description:
-        "Ends the product on every marketplace it is live on and removes it from the catalogue. Cannot be undone from the chat. Ask the seller to confirm first, then pass confirm: true.",
+        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Ask the seller to confirm first, then pass confirm: true.",
       inputSchema: z.object({
         product_id: productId,
         confirm: z.literal(true).describe("Only after the seller said yes in this chat."),

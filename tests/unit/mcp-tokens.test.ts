@@ -67,3 +67,18 @@ describe("connector clients", () => {
     expect(await resolveClient(SECRET, "https://10.0.0.1/meta.json")).toBeNull();
   });
 });
+
+describe("photo upload tokens", () => {
+  const upload = { k: "upload" as const, cid: "c", u: "u1", w: "w1", g: 0, p: "p1", exp: now + 60, j: "j" };
+
+  it("carry their one product and are never taken for an access token, nor the other way round", () => {
+    const t = signClaims(SECRET, upload);
+    expect(t.startsWith("mup_")).toBe(true);
+    expect(readClaims(SECRET, t, "upload")).toMatchObject({ p: "p1", w: "w1" });
+    expect(readClaims(SECRET, t, "access")).toBeNull();
+    const access = signClaims(SECRET, { k: "access", cid: "c", u: "u1", w: "w1", g: 0, exp: now + 60, j: "j" });
+    expect(readClaims(SECRET, access, "upload")).toBeNull();
+    expect(readClaims(SECRET, `mup_${access.slice(4)}`, "upload")).toBeNull();
+    expect(readClaims(SECRET, signClaims(SECRET, { ...upload, exp: now - 1 }), "upload")).toBeNull();
+  });
+});
