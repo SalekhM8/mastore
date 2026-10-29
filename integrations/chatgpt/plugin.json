@@ -1,0 +1,33 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mastore",
+  "version": "1.0.0",
+  "description": "Manage a UK seller's Mastore shop by chatting: list products on eBay, Amazon, Etsy and TikTok Shop, change stock and prices, add photos and check sales.",
+  "author": { "name": "Salekh Ventures Ltd", "email": "hello@mastorehq.com", "url": "https://mastorehq.com" },
+  "homepage": "https://mastorehq.com/ai",
+  "keywords": ["ecommerce", "inventory", "listings", "ebay", "etsy", "amazon", "tiktok shop"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Mastore",
+        "shortDescription": "List once. Sell everywhere.",
+        "longDescription": "Mastore keeps one catalogue and one stock count for UK sellers across eBay, Amazon, Etsy and TikTok Shop. Connect your Mastore account and manage it by chatting: add a product with a photo, publish it to the marketplaces you choose, change stock or a price everywhere or on one marketplace, end a listing, decide returns, and see what sold. A sale on one marketplace updates stock on the others. Removing a product or ending a listing always asks you first, and every change shows in your Mastore activity. Requires a Mastore account (mastorehq.com) with at least one marketplace connected.",
+        "developerName": "Salekh Ventures Ltd",
+        "category": "Business",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://mastorehq.com",
+        "privacyPolicyURL": "https://mastorehq.com/privacy#ai-assistants",
+        "termsOfServiceURL": "https://mastorehq.com/terms",
+        "defaultPrompt": [
+          "What sold this week, and which marketplace made the most?",
+          "Create a product called Linen tote bag, £12, 10 in stock, with this photo.",
+          "Change the tote bag's price to £11 on Etsy only."
+        ],
+        "brandColor": "#FF5B32",
+        "composerIcon": "./assets/composer-icon.png",
+        "logo": "./assets/logo.png",
+        "screenshots": []
+      }
+    }
+  }
+}

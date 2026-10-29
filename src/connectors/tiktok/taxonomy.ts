@@ -35,6 +35,9 @@ const Attributes = z.object({
         id: z.string(),
         name: z.string(),
         type: z.string().optional(),
+        // TikTok's response spells it "is_requried" (seen live 29 Oct 2026); the correct spelling is
+        // read too in case they fix it.
+        is_requried: z.boolean().optional(),
         is_required: z.boolean().optional(),
         is_customizable: z.boolean().optional(),
         values: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
@@ -238,7 +241,7 @@ export async function attributes(
 export function toRequirements(attrs: readonly TikTokAttribute[]): Requirement[] {
   return attrs.map((a) => ({
     name: a.name,
-    required: a.is_required === true,
+    required: a.is_required === true || a.is_requried === true,
     selectionOnly: a.is_customizable === false && (a.values?.length ?? 0) > 0,
     values: (a.values ?? []).map((v) => v.name),
   }));

@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { plainMarketplaceMessage } from "@/domain/channels/messages";
 import type { PushResult } from "@/domain/channels/types";
 import { endpoints, type TikTokConfig } from "./config";
 import { Envelope } from "./schemas";
@@ -140,6 +141,6 @@ export function unwrap(x: Exchange, context: string): { kind: "ok"; value: unkno
   return {
     kind: "terminal",
     code: `tiktok.${code}`,
-    messageForSeller: message || `TikTok Shop rejected the ${context}.`,
+    messageForSeller: plainMarketplaceMessage(message) || `TikTok Shop rejected the ${context}.`,
   };
 }

@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { accessFor, type BillingColumns, billingState } from "@/domain/billing";
+import { plainMarketplaceMessage } from "@/domain/channels/messages";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
@@ -110,7 +111,7 @@ async function writeBlocked(workspaceId: string): Promise<string | null> {
   if (!w) return "Workspace not found.";
   const a = accessFor(billingState(w), new Date(), w.settings);
   return a.kind === "locked"
-    ? `This Mastore account is paused (${a.reason.replace("_", " ")}). The seller can fix it at ${issuer()}/app/billing; nothing was changed.`
+    ? `This Mastore account is paused, so nothing was changed. The seller can see why by signing in to Mastore at ${issuer()}.`
     : null;
 }
 
@@ -159,7 +160,11 @@ async function publishOutcome(
   return rows.map((r) => {
     const marketplace = CHANNEL_LABEL[r.channel as keyof typeof CHANNEL_LABEL] ?? r.channel;
     if (r.status === "error")
-      return { marketplace, result: "refused" as const, reason: r.last_error?.message ?? "refused" };
+      return {
+        marketplace,
+        result: "refused" as const,
+        reason: plainMarketplaceMessage(r.last_error?.message ?? "refused"),
+      };
     if (r.external_listing_id.startsWith("pending:")) return { marketplace, result: "still sending" as const };
     return { marketplace, result: "live" as const };
   });
@@ -314,7 +319,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             price_gbp: pounds(l.price_minor),
             title_on_marketplace: l.title_snapshot,
             keeps_its_own: l.own_fields,
-            error: l.status === "error" ? (l.last_error?.message ?? "failed") : undefined,
+            error: l.status === "error" ? plainMarketplaceMessage(l.last_error?.message ?? "failed") : undefined,
           })),
           publishing: plans.map((p) => ({
             marketplace_account_id: p.accountId,
@@ -448,7 +453,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "update_product",
     {
       title: "Edit a product",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       description:
         "Change a product's details for every marketplace. Only what changes is sent. To give one marketplace a different price or title while the product stays the same, use set_marketplace_value instead. Stock is changed with set_stock.",
       inputSchema: z.object({
@@ -564,7 +569,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           upload_link_expires_in_minutes: 30,
           note: r.added
             ? `Added ${r.added} photo(s).`
-            : "No photo was passed. The seller can add photos in the panel shown in the chat, or at upload_page from any phone. Give them the link if the panel doesn't appear.",
+            : "Mastore's photo panel is shown in the chat: tell the seller to add photos there. Do not paste upload_page unless the seller says the panel isn't showing; it is a private link for this product.",
         });
       }),
   );
@@ -600,7 +605,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_stock",
     {
       title: "Set stock",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       description: "Set a product's stock to an exact number. Every live listing on every marketplace follows.",
       inputSchema: z.object({ product_id: productId, quantity: z.number().int().min(0).max(100000) }),
     },
@@ -673,7 +678,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_marketplace_value",
     {
       title: "Set one marketplace's own price or title",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       description:
         "Gives a product a different price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change. use_mastore_value undoes it.",
       inputSchema: z.object({
@@ -708,7 +713,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "use_mastore_value",
     {
       title: "Make a marketplace follow Mastore again",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       description:
         "A listing that keeps its own title, price or description (set on the marketplace, or left out of an edit) goes back to the product's value now and follows future edits.",
       inputSchema: z.object({
@@ -822,7 +827,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "confirm_imported_listings",
     {
       title: "Confirm imported listings and start syncing",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
         "Apply the seller's answers from review_imported_listings: for each group, whether it is the same item (merge into one product with one stock count) and the stock. Groups left out are kept as separate items. Then every waiting listing starts syncing. Ask the seller before calling.",
       inputSchema: z.object({
@@ -894,7 +899,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "decide_return",
     {
       title: "Restock or keep off sale",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
         "Decide a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale. Ask the seller whether the item is fit to resell.",
       inputSchema: z.object({ return_id: z.string().uuid(), restock: z.boolean() }),
@@ -989,7 +994,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_sync",
     {
       title: "Turn sync on or off for a marketplace",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
       description:
         "Pause (off) or resume (on) Mastore's updates to one marketplace. Confirm with the seller before pausing.",
       inputSchema: z.object({ marketplace: z.string().min(1), on: z.boolean() }),

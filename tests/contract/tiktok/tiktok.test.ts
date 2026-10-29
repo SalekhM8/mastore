@@ -764,6 +764,45 @@ describe("TikTok Shop listing planning", () => {
   });
 });
 
+describe("TikTok required details", () => {
+  it("reads TikTok's own spelling of the required flag, so a required detail is asked for before publishing", async () => {
+    // As TikTok returned it live on 29 Oct 2026: "is_requried", not "is_required".
+    const { c } = connector({
+      "GET /product/202309/categories/839824/attributes": () =>
+        json(
+          JSON.stringify({
+            code: 0,
+            message: "Success",
+            data: {
+              attributes: [
+                {
+                  id: "100393",
+                  name: "Neckline",
+                  type: "PRODUCT_PROPERTY",
+                  is_requried: true,
+                  is_customizable: true,
+                  values: [],
+                },
+                {
+                  id: "101063",
+                  name: "Hfss",
+                  type: "PRODUCT_PROPERTY",
+                  is_requried: false,
+                  is_customizable: true,
+                  values: [],
+                },
+              ],
+            },
+          }),
+        ),
+    });
+    const r = await c.categoryRequirements(account, "839824");
+    expect(r).toMatchObject({ kind: "ok" });
+    if (r.kind !== "ok") return;
+    expect(r.value.filter((q) => q.required).map((q) => q.name)).toEqual(["Neckline"]);
+  });
+});
+
 describe("TikTok parcel weight", () => {
   it("defaults to 0.5 kg when the shop has no default, as the settings page says", async () => {
     const { TikTokConnector } = await import("@/connectors/tiktok");
