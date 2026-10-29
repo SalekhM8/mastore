@@ -248,6 +248,12 @@ export async function runPushJob(
       await touchAccount(job.channel_account_id, "outbound");
       // A later update that landed means an earlier one that stopped no longer matters.
       await resolveIncidents({ workspaceId: job.workspace_id, kind: "push_dead", channelListingId: listing.id });
+      // The shop took an update, so its sign-in works: a "reconnect" notice from before is out of date.
+      await resolveIncidents({
+        workspaceId: job.workspace_id,
+        kind: "auth_revoked",
+        channelAccountId: job.channel_account_id,
+      });
       // What the shop shows: the real count less its hold-back, which the seller set on purpose.
       const heldBack = real - quantity;
       const shown = `${quantity}${heldBack > 0 ? ` (${heldBack} held back)` : ""}`;
