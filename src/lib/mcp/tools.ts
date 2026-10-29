@@ -456,6 +456,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       }),
       _meta: {
         ui: { resourceUri: PANEL_URI },
+        "openai/outputTemplate": PANEL_URI,
         "openai/fileParams": ["photo"],
         "openai/toolInvocation/invoking": "Opening Mastore's photo panel",
         "openai/toolInvocation/invoked": "Photo panel ready",
@@ -474,10 +475,10 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         const grant = await grantFrom(token);
         if (!grant) return problem("Adding photos isn't available for this workspace right now.");
         const links = (a.photo_urls ?? []).filter((u) => /^https:\/\//.test(u));
-        const files = [
-          ...(a.photo ? [await fetchPhoto(a.photo.download_url)] : []),
-          ...(await Promise.all(links.map(fetchPhoto))),
-        ];
+        if (!(await productSummary(grant))) return problem("That product was not found.");
+        // One at a time: each photo can be up to 15 MB.
+        const files: Uint8Array[] = [];
+        for (const u of [...(a.photo ? [a.photo.download_url] : []), ...links]) files.push(await fetchPhoto(u));
         let r: { added: number; photos: string[]; title: string };
         if (files.length) r = await addPhotos(grant, files);
         else {

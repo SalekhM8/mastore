@@ -76,7 +76,8 @@ async function normalise(bytes: Uint8Array): Promise<Buffer> {
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES)
     throw new ops.OperationError("Photos can be up to 15 MB.");
   try {
-    return await sharp(bytes)
+    // A small file can claim a huge picture; 50 megapixels is far above any camera photo.
+    return await sharp(bytes, { limitInputPixels: 50_000_000 })
       .rotate()
       .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
       .flatten({ background: "#ffffff" })
@@ -107,25 +108,100 @@ export async function addPhotos(
 ): Promise<{ added: number; photos: string[]; title: string }> {
   const current = await productSummary(grant);
   if (!current) throw new ops.OperationError("That product was not found. It may have been removed.");
+  if (!files.length) return { added: 0, photos: current.photos, title: current.title };
   const room = MAX_PHOTOS - current.photos.length;
   if (room <= 0) throw new ops.OperationError(`This product already has ${MAX_PHOTOS} photos, the most it can have.`);
   const urls: string[] = [];
   for (const f of files.slice(0, room)) {
     urls.push(await store(grant.actor.workspaceId, grant.productId, await normalise(f)));
   }
-  // Read again just before saving, so a photo added from elsewhere meanwhile is kept.
-  const latest = (await productSummary(grant))?.photos ?? current.photos;
-  const photos = [...latest, ...urls].slice(0, MAX_PHOTOS);
-  await ops.updateProduct(grant.actor, grant.productId, { photoUrls: photos });
-  return { added: urls.length, photos, title: current.title };
+  // One save at a time per product: the panel and the upload page can send at once, and each save
+  // rewrites the product's photo list. The lock is held on one connection for the whole save.
+  const conn = await db().reserve();
+  try {
+    await conn`select pg_advisory_lock(hashtext(${`photos:${grant.productId}`}))`;
+    try {
+      const latest = (await productSummary(grant))?.photos;
+      if (!latest) throw new ops.OperationError("That product was not found. It may have been removed.");
+      const photos = [...latest, ...urls].slice(0, MAX_PHOTOS);
+      await ops.updateProduct(grant.actor, grant.productId, { photoUrls: photos });
+      return { added: urls.length, photos, title: current.title };
+    } finally {
+      await conn`select pg_advisory_unlock(hashtext(${`photos:${grant.productId}`}))`;
+    }
+  } finally {
+    conn.release();
+  }
 }
 
 /** A photo ChatGPT passes from the chat: fetched from its short-lived link, then added as any other. */
 export async function fetchPhoto(url: string): Promise<Uint8Array> {
-  if (!/^https:\/\//.test(url)) throw new ops.OperationError("The photo link must be https.");
-  const res = await fetch(url, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
-  if (!res.ok) throw new ops.OperationError("Couldn't fetch that photo. Try sending it again.");
-  const length = Number(res.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new ops.OperationError("Photos can be up to 15 MB.");
-  return new Uint8Array(await res.arrayBuffer());
+  // The link comes from the assistant, so it is treated as untrusted: https only at every redirect,
+  // never a private or local address, and the body read no further than 15 MB.
+  let at = url;
+  let res: Response | null = null;
+  for (let hop = 0; hop < 4; hop++) {
+    if (!publicHttps(at)) throw new ops.OperationError("The photo link must be a public https address.");
+    res = await fetch(at, { signal: AbortSignal.timeout(20_000), redirect: "manual" });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) break;
+    at = new URL(next, at).toString();
+    res = null;
+  }
+  if (!res?.ok || !res.body) throw new ops.OperationError("Couldn't fetch that photo. Try sending it again.");
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_BYTES)
+    throw new ops.OperationError("Photos can be up to 15 MB.");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BYTES) {
+      await reader.cancel();
+      throw new ops.OperationError("Photos can be up to 15 MB.");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.byteLength;
+  }
+  return out;
+}
+
+/** https, and a host name or address that is not local, private or link-local. */
+function publicHttps(raw: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const h = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local")) return false;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    )
+      return false;
+  }
+  if (
+    h.includes(":") &&
+    (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80") || h.startsWith("::ffff:"))
+  )
+    return false;
+  return true;
 }

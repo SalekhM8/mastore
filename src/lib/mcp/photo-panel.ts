@@ -109,13 +109,14 @@ export function panelHtml(): string {
   }
 
   window.addEventListener("message", function(e){
+    if (e.source !== window.parent) return;
     var m = e.data; if (!m || m.jsonrpc !== "2.0") return;
     if (m.id != null && pending[m.id] && !m.method) { var r = pending[m.id]; delete pending[m.id]; r(m.result || null); return; }
     if (m.method === "ui/notifications/tool-result" && m.params) { data = m.params.structuredContent || data; render(); }
     if (m.method === "ui/resource-teardown" && m.id != null) send({ jsonrpc: "2.0", id: m.id, result: {} });
   });
 
-  request("ui/initialize", { protocolVersion: "2026-01-26", appCapabilities: {}, clientInfo: { name: "mastore-photo-panel", version: "1.0.0" } })
+  request("ui/initialize", { protocolVersion: "2026-01-26", appCapabilities: {}, appInfo: { name: "mastore-photo-panel", version: "1.0.0" }, clientInfo: { name: "mastore-photo-panel", version: "1.0.0" } })
     .then(function(){ notify("ui/notifications/initialized"); });
 
   // ChatGPT also hands the result over directly.

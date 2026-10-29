@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addPhotos, grantFrom, productSummary, uploadToken } from "@/lib/mcp/photos";
+import { addPhotos, fetchPhoto, grantFrom, productSummary, uploadToken } from "@/lib/mcp/photos";
 import { revokeAllConnectorTokens } from "@/lib/mcp/session";
 import { createListedProduct, createUser, createWorkspaceFor, sql } from "./setup";
 
@@ -91,5 +91,32 @@ describe("adding photos from an assistant", () => {
     await sql`update public.products set deleted_at = now() where id = ${f.productId}`;
     expect(await productSummary(grant)).toBeNull();
     await expect(addPhotos(grant, [new Uint8Array(await png())])).rejects.toThrow(/not found/);
+  });
+
+  it("keeps every photo when two arrive at once", async () => {
+    const { token } = await setup();
+    const grant = await grantFrom(token);
+    if (!grant) throw new Error("no grant");
+    const before = (await productSummary(grant))?.photos.length ?? 0;
+    await Promise.all([
+      addPhotos(grant, [new Uint8Array(await png())]),
+      addPhotos(grant, [new Uint8Array(await png())]),
+    ]);
+    expect((await productSummary(grant))?.photos).toHaveLength(before + 2);
+  });
+
+  it("fetches an assistant's photo link only from a public https address", async () => {
+    for (const bad of [
+      "http://example.com/a.jpg",
+      "https://localhost/a.jpg",
+      "https://127.0.0.1/a.jpg",
+      "https://169.254.169.254/latest",
+      "https://10.0.0.5/a.jpg",
+      "https://192.168.1.1/a.jpg",
+      "https://[::1]/a.jpg",
+      "https://user:pass@example.com/a.jpg",
+    ]) {
+      await expect(fetchPhoto(bad)).rejects.toThrow(/public https/);
+    }
   });
 });
