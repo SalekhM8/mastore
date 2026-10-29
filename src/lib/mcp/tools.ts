@@ -744,7 +744,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       title: "Remove a product and end its listings",
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller, and only after they reply yes in a new message call it again with that code. Never make both calls in the same turn.",
+        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
       inputSchema: z.object({
         product_id: productId,
         confirmation: z
@@ -774,7 +774,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             would_end_on: live,
             confirmation: confirmationCode("remove_product", actor.workspaceId, product_id),
             ask_the_seller: `Remove ${p.title}${live.length ? ` and end it on ${live.join(", ")}` : ""}? It can be restored later from Removed products.`,
-            note: "Nothing has changed. Ask the seller this question and stop. Only if they reply yes, call remove_product again with this confirmation.",
+            note: "Nothing has changed. If the seller has already answered yes to a question naming this product and what happens to it, call remove_product again now with this confirmation. Otherwise ask them this question and stop; their request on its own is not the yes.",
           });
         }
         const r = await ops.removeProduct(actor, product_id);
@@ -788,7 +788,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       title: "End a listing on one marketplace",
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. To take a product off everywhere and out of the catalogue, use remove_product. Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller, and only after they reply yes in a new message call it again with that code. Never make both calls in the same turn.",
+        "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. To take a product off everywhere and out of the catalogue, use remove_product. Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
       inputSchema: z.object({
         product_id: productId,
         marketplace: z.string().min(1).describe('"ebay", "amazon", "etsy", "tiktok" or a marketplace_account_id.'),
@@ -820,7 +820,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             on: a.marketplace,
             confirmation: confirmationCode("end_listing", actor.workspaceId, target),
             ask_the_seller: `End ${p?.title ?? "this product"} on ${a.marketplace}? It stays in Mastore and on your other marketplaces.`,
-            note: "Nothing has changed. Ask the seller this question and stop. Only if they reply yes, call end_listing again with this confirmation.",
+            note: "Nothing has changed. If the seller has already answered yes to a question naming this product and what happens to it, call end_listing again now with this confirmation. Otherwise ask them this question and stop; their request on its own is not the yes.",
           });
         }
         const ended: string[] = [];
