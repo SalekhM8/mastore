@@ -34,6 +34,9 @@ How to work:
 - To take a product off one marketplace only, use end_listing; remove_product takes it off everywhere.
 - After publish_product, tell the seller each marketplace's actual result. Never say a listing is live or in review unless the result says so.
 - remove_product and end_listing answer first with a question for the seller and a confirmation code; ask it and wait for their reply before calling again with the code.
+- After create_product without photos, call add_photos so the seller can add them. To give one marketplace a different price or title, use set_marketplace_value; use_mastore_value undoes it; stock changes go through set_stock.
+- After review_imported_listings, go through the groups with the seller, then call confirm_imported_listings with their answers.
+- Before decide_return, ask the seller whether the item is fit to resell.
 - Always confirm with the seller before turning sync off, and before changing prices on many products at once.
 - Amazon titles come from Amazon's catalogue; Amazon matches products by barcode (EAN, UPC or ISBN).`;
 
@@ -180,7 +183,7 @@ const chatFile = z.object({
   file_name: z.string().optional(),
 });
 
-const productId = z.string().uuid().describe("The product's id, from list_products or create_product.");
+const productId = z.string().uuid().describe("The product's id.");
 const marketplaceList = z
   .array(z.string().min(1))
   .min(1)
@@ -382,7 +385,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Find a category (or, for Amazon, a catalogue product by keywords, barcode or ASIN) on one connected marketplace. Use the id in publish_product's answers.",
+        "Finds a category (or, for Amazon, a catalogue product by keywords, barcode or ASIN) on one connected marketplace, with ids usable when publishing.",
       inputSchema: z.object({
         marketplace: z
           .string()
@@ -413,7 +416,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: false,
       },
       description:
-        "Add a product to the catalogue with its stock. Does not publish it; call publish_product next. Photos the seller attached in the chat go in `photos` (ChatGPT passes them); public https image links go in photo_urls. With no photos, call add_photos afterwards so the seller can add them.",
+        "Adds a product to the catalogue with its price, stock and details. It is not published anywhere. Accepts photos attached in the chat (photos) and public https image links (photo_urls).",
       inputSchema: z.object({
         title: z.string().min(1).max(80).describe("Up to 80 characters (eBay's limit)."),
         description: z.string().min(1).max(20000),
@@ -493,7 +496,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Change a product's details for every marketplace. Only what changes is sent. To give one marketplace a different price or title while the product stays the same, use set_marketplace_value instead. Stock is changed with set_stock.",
+        "Changes a product's details everywhere it is listed, sending only what changed. Optionally limited to some marketplaces. Stock and one-marketplace prices are changed separately.",
       inputSchema: z.object({
         product_id: productId,
         title: z.string().min(1).max(80).optional(),
@@ -560,7 +563,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Add photos to a product, after its others; every live listing gets them. In ChatGPT, pass the photos from the chat as `photos`. With public https links, pass photo_urls. With neither, call it anyway: it shows Mastore's photo panel in the chat where the seller picks photos from their device, and returns upload_page, a link that works on any phone for 30 minutes.",
+        "Adds photos to a product after its existing ones; every live listing gets them. Accepts photos attached in the chat (photos) or public https links (photo_urls). With neither, shows Mastore's photo panel, where the seller picks photos from their device, and returns a private upload page that works on any phone for 30 minutes.",
       inputSchema: z.object({
         product_id: productId,
         photos: z
@@ -678,7 +681,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "List a product on one or more connected marketplaces. answers fills what get_product reported missing (a category id and field values). Marketplaces that are still not ready are reported with what is missing.",
+        "Lists a product on one or more connected marketplaces and reports each marketplace's answer (live, refused with its reason, or still sending). Takes category and field answers for what a marketplace still needs; a marketplace that is not ready is reported with what is missing.",
       inputSchema: z.object({
         product_id: productId,
         marketplaces: marketplaceList,
@@ -691,7 +694,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
               values: z
                 .record(z.string(), z.string())
                 .optional()
-                .describe("Field name to value, as get_product names them."),
+                .describe("Field name to value, as Mastore names the fields."),
             }),
           )
           .optional(),
@@ -742,7 +745,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Gives a product a different price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change. use_mastore_value undoes it.",
+        "Gives a product its own price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change.",
       inputSchema: z.object({
         product_id: productId,
         marketplace: z.string().min(1).describe("e.g. TikTok Shop, eBay, Etsy, Amazon, or the shop's name"),
@@ -816,15 +819,10 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
+        "Removes a product from the catalogue to Removed products (restorable in Mastore) and ends it on every marketplace it is live on. Two-step: without a confirmation code nothing changes and the answer describes what would happen with a code; with that code the removal happens.",
       inputSchema: z.object({
         product_id: productId,
-        confirmation: z
-          .string()
-          .optional()
-          .describe(
-            "Leave out the first time. Pass the code from that first answer only after the seller has said yes in a new message.",
-          ),
+        confirmation: z.string().optional().describe("The confirmation code from the first answer."),
       }),
     },
     async ({ product_id, confirmation }) =>
@@ -866,16 +864,11 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. To take a product off everywhere and out of the catalogue, use remove_product. Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
+        "Ends a product's listing on one marketplace only; the product, its stock and its other marketplaces stay as they are, and it can be published there again later. Two-step: without a confirmation code nothing changes and the answer describes what would happen with a code; with that code the listing ends.",
       inputSchema: z.object({
         product_id: productId,
         marketplace: z.string().min(1).describe('"ebay", "amazon", "etsy", "tiktok" or a marketplace_account_id.'),
-        confirmation: z
-          .string()
-          .optional()
-          .describe(
-            "Leave out the first time. Pass the code from that first answer only after the seller has said yes in a new message.",
-          ),
+        confirmation: z.string().optional().describe("The confirmation code from the first answer."),
       }),
     },
     async (a) =>
@@ -922,7 +915,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: false,
       },
       description:
-        "Listings that were already on a marketplace wait for one check before Mastore syncs them. Shows the ones that look like the same item on more than one marketplace (with why: same SKU, same barcode or similar titles) and a safe stock number for each. Go through them with the seller, then call confirm_imported_listings.",
+        "Shows listings already on a marketplace that are waiting for one check before Mastore syncs them: the ones that look like the same item on more than one marketplace (and why: same SKU, same barcode or similar titles), with a safe stock number for each.",
       inputSchema: z.object({}),
     },
     async () =>
@@ -964,7 +957,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Apply the seller's answers from review_imported_listings: for each group, whether it is the same item (merge into one product with one stock count) and the stock. Groups left out are kept as separate items. Then every waiting listing starts syncing. Ask the seller before calling.",
+        "Applies the seller's decisions on imported listings: for each group, whether it is the same item (merged into one product with one stock count) and its stock. Groups left out stay separate items. Every waiting listing then starts syncing.",
       inputSchema: z.object({
         decisions: z
           .array(
@@ -1048,7 +1041,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         openWorldHint: true,
       },
       description:
-        "Decide a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale. Ask the seller whether the item is fit to resell.",
+        "Records the seller's decision on a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale.",
       inputSchema: z.object({ return_id: z.string().uuid(), restock: z.boolean() }),
     },
     async ({ return_id, restock }) =>
@@ -1160,8 +1153,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         idempotentHint: true,
         openWorldHint: true,
       },
-      description:
-        "Pause (off) or resume (on) Mastore's updates to one marketplace. Confirm with the seller before pausing.",
+      description: "Pauses (off) or resumes (on) Mastore's updates to one marketplace.",
       inputSchema: z.object({ marketplace: z.string().min(1), on: z.boolean() }),
     },
     async ({ marketplace, on }) =>
