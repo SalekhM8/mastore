@@ -26,7 +26,7 @@ How to work:
 - To list something new: create_product, then get_product to see what each connected marketplace still needs, then publish_product with any answers (use search_categories when a category is missing). Marketplaces that are not ready are reported with what is missing; nothing is half-published.
 - Marketplaces can be named by their name ("ebay", "amazon", "etsy", "tiktok") or by the marketplace_account_id from list_marketplaces.
 - update_product sends only what changed. Pass only_marketplaces to change some marketplaces and leave the others as they are (those keep their own title, price or description until use_mastore_value).
-- Photos: create_product and update_product take public https image links. For photos the seller has in this chat or on their phone, call add_photos after create_product: where it can, it takes the photo straight from the chat; otherwise it shows Mastore's photo panel in the chat, and its upload_page link works on any phone. Tell the seller to add the photos there, then carry on (get_product shows them).
+- Photos: in ChatGPT, photos the seller attaches go straight into create_product or add_photos as photos; never ask for a link. Public https links go in photo_urls. Otherwise call add_photos after create_product: where it can, it takes the photo straight from the chat; otherwise it shows Mastore's photo panel in the chat, and its upload_page link works on any phone. Tell the seller to add the photos there, then carry on (get_product shows them).
 - After a marketplace is connected, listings already on it wait for review_imported_listings and confirm_imported_listings before they sync.
 - Removed products can be restored from Removed products in Mastore; ended listings can be published again.
 - To take a product off one marketplace only, use end_listing; remove_product takes it off everywhere.
@@ -376,7 +376,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
       title: "Create a product",
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       description:
-        "Add a product to the catalogue with its stock. Does not publish it; call publish_product next. Photos must be public https image links.",
+        "Add a product to the catalogue with its stock. Does not publish it; call publish_product next. Photos the seller attached in the chat go in `photos` (ChatGPT passes them); public https image links go in photo_urls. With no photos, call add_photos afterwards so the seller can add them.",
       inputSchema: z.object({
         title: z.string().min(1).max(80).describe("Up to 80 characters (eBay's limit)."),
         description: z.string().min(1).max(20000),
@@ -391,7 +391,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         sku: z.string().max(80).optional().describe("Left out, Mastore makes one."),
         cost_gbp: z.number().min(0).optional().describe("What the seller paid, for margin."),
         photo_urls: z.array(z.string().url()).max(12).optional(),
+        photos: z
+          .array(chatFile)
+          .max(12)
+          .optional()
+          .describe("Photos the seller attached in the chat (ChatGPT passes these)."),
       }),
+      _meta: { "openai/fileParams": ["photos"] },
     },
     async (a) =>
       guarded(principal(), true, async (actor) => {
@@ -411,10 +417,28 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           costMinor: a.cost_gbp === undefined ? null : pence(a.cost_gbp),
           photoUrls: photos,
         });
+        let attached = 0;
+        if (a.photos?.length) {
+          const p = principal();
+          const grant = await grantFrom(
+            uploadToken({
+              userId: actor.userId,
+              workspaceId: actor.workspaceId,
+              clientId: p.clientId,
+              productId: r.productId,
+              generation: await tokenGeneration(actor.workspaceId),
+            }),
+          );
+          if (grant) {
+            const files: Uint8Array[] = [];
+            for (const f of a.photos) files.push(await fetchPhoto(f.download_url));
+            attached = (await addPhotos(grant, files)).added;
+          }
+        }
         return ok({
           product_id: r.productId,
           sku: r.sku,
-          photos_added: photos.length,
+          photos_added: photos.length + attached,
           next: "If the seller has photos to add, call add_photos. Then call get_product to see what each marketplace needs, and publish_product.",
         });
       }),

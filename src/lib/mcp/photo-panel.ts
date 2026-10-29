@@ -72,20 +72,23 @@ export function panelHtml(): string {
     resize();
   }
 
+  // Shrink to JPEG in the panel. createImageBitmap needs no image URL, which ChatGPT's frame blocks
+  // for blob: addresses. If the browser can't, the original goes up as it is (Mastore shrinks it),
+  // provided it fits in one upload.
   function toJpeg(file){
-    return new Promise(function(resolve, reject){
-      var url = URL.createObjectURL(file), img = new Image();
-      img.onload = function(){
-        var scale = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
-        var c = document.createElement("canvas");
-        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
-        var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
-        URL.revokeObjectURL(url);
-        c.toBlob(function(b){ b ? resolve(b) : reject(new Error("encode")); }, "image/jpeg", 0.86);
-      };
-      img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("read")); };
-      img.src = url;
-    });
+    if (!window.createImageBitmap) return asIs(file);
+    return createImageBitmap(file).then(function(bmp){
+      var scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+      var c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      var ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      if (bmp.close) bmp.close();
+      return new Promise(function(resolve){ c.toBlob(function(b){ resolve(b || file); }, "image/jpeg", 0.86); });
+    }).catch(function(){ return asIs(file); });
+  }
+  function asIs(file){
+    if (file.size > 4000000) return Promise.reject(new Error(file.name + " is too large to send from here. Use the upload page below."));
+    return Promise.resolve(file);
   }
 
   function add(files){
@@ -99,7 +102,7 @@ export function panelHtml(): string {
           return fetch(data.upload_api, { method: "POST", body: body });
         }).then(function(res){ return res.json().then(function(j){ if (!res.ok || !j.photos) throw new Error(j.message || "Could not add " + file.name + "."); return j; }); })
           .then(function(j){ data.photos = j.photos; added++; })
-          .catch(function(e){ error = (e && e.message && e.message !== "read" && e.message !== "encode") ? e.message : "Could not add " + file.name + ". Try a JPEG or PNG."; })
+          .catch(function(e){ error = (e && e.message && e.message !== "Failed to fetch") ? e.message : "Could not send " + file.name + " to Mastore. Try the upload page below."; })
           .then(function(){ busy--; render(); });
       });
     });
