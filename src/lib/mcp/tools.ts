@@ -191,7 +191,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_marketplaces",
     {
       title: "List connected marketplaces",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "List connected marketplaces",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "The seller's connected marketplace accounts, whether each is healthy, and whether sync is on.",
       inputSchema: z.object({}),
     },
@@ -220,7 +226,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_products",
     {
       title: "List products",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "List products",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "Products in the catalogue with stock, price and where each is live. Search matches title, SKU or barcode.",
       inputSchema: z.object({
@@ -277,7 +289,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "get_product",
     {
       title: "Get a product",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "Get a product",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "One product in full: details, photos, each marketplace listing (status, price, anything it keeps as its own, last error) and, for marketplaces it is not on yet, whether it is ready to publish and exactly what is missing.",
       inputSchema: z.object({ product_id: productId }),
@@ -356,7 +374,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "search_categories",
     {
       title: "Search a marketplace's categories",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Search a marketplace's categories",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "Find a category (or, for Amazon, a catalogue product by keywords, barcode or ASIN) on one connected marketplace. Use the id in publish_product's answers.",
       inputSchema: z.object({
@@ -381,7 +405,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "create_product",
     {
       title: "Create a product",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: {
+        title: "Create a product",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       description:
         "Add a product to the catalogue with its stock. Does not publish it; call publish_product next. Photos the seller attached in the chat go in `photos` (ChatGPT passes them); public https image links go in photo_urls. With no photos, call add_photos afterwards so the seller can add them.",
       inputSchema: z.object({
@@ -455,7 +485,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "update_product",
     {
       title: "Edit a product",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Edit a product",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "Change a product's details for every marketplace. Only what changes is sent. To give one marketplace a different price or title while the product stays the same, use set_marketplace_value instead. Stock is changed with set_stock.",
       inputSchema: z.object({
@@ -516,7 +552,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "add_photos",
     {
       title: "Add photos",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "Add photos",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "Add photos to a product, after its others; every live listing gets them. In ChatGPT, pass the photos from the chat as `photos`. With public https links, pass photo_urls. With neither, call it anyway: it shows Mastore's photo panel in the chat where the seller picks photos from their device, and returns upload_page, a link that works on any phone for 30 minutes.",
       inputSchema: z.object({
@@ -607,7 +649,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_stock",
     {
       title: "Set stock",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Set stock",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description: "Set a product's stock to an exact number. Every live listing on every marketplace follows.",
       inputSchema: z.object({ product_id: productId, quantity: z.number().int().min(0).max(100000) }),
     },
@@ -622,7 +670,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "publish_product",
     {
       title: "Publish to marketplaces",
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "Publish to marketplaces",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "List a product on one or more connected marketplaces. answers fills what get_product reported missing (a category id and field values). Marketplaces that are still not ready are reported with what is missing.",
       inputSchema: z.object({
@@ -680,7 +734,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_marketplace_value",
     {
       title: "Set one marketplace's own price or title",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Set one marketplace's own price or title",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "Gives a product a different price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change. use_mastore_value undoes it.",
       inputSchema: z.object({
@@ -715,7 +775,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "use_mastore_value",
     {
       title: "Make a marketplace follow Mastore again",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Make a marketplace follow Mastore again",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "A listing that keeps its own title, price or description (set on the marketplace, or left out of an edit) goes back to the product's value now and follows future edits.",
       inputSchema: z.object({
@@ -742,7 +808,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "remove_product",
     {
       title: "Remove a product and end its listings",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "Remove a product and end its listings",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "Ends the product on every marketplace it is live on and moves it to Removed products, where the seller can restore it in Mastore (listings that ended stay ended until published again). Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
       inputSchema: z.object({
@@ -786,7 +858,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "end_listing",
     {
       title: "End a listing on one marketplace",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "End a listing on one marketplace",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "Ends a product's listing on one marketplace only. The product, its stock and its other marketplaces stay as they are, and it can be published there again later. To take a product off everywhere and out of the catalogue, use remove_product. Call it once without confirmation: nothing changes, and you get back what would happen and a code. Ask the seller (unless they already answered yes to a question naming this product), and only after their yes call it again with that code. The request to remove or end is not itself the yes.",
       inputSchema: z.object({
@@ -836,7 +914,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "review_imported_listings",
     {
       title: "Check imported listings",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "Check imported listings",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "Listings that were already on a marketplace wait for one check before Mastore syncs them. Shows the ones that look like the same item on more than one marketplace (with why: same SKU, same barcode or similar titles) and a safe stock number for each. Go through them with the seller, then call confirm_imported_listings.",
       inputSchema: z.object({}),
@@ -872,7 +956,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "confirm_imported_listings",
     {
       title: "Confirm imported listings and start syncing",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "Confirm imported listings and start syncing",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "Apply the seller's answers from review_imported_listings: for each group, whether it is the same item (merge into one product with one stock count) and the stock. Groups left out are kept as separate items. Then every waiting listing starts syncing. Ask the seller before calling.",
       inputSchema: z.object({
@@ -901,7 +991,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_returns",
     {
       title: "List returns",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "List returns",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "Buyer returns waiting for the seller's decision (or all recent ones).",
       inputSchema: z.object({ only_waiting: z.boolean().default(true) }),
     },
@@ -944,7 +1040,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "decide_return",
     {
       title: "Restock or keep off sale",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      annotations: {
+        title: "Restock or keep off sale",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
         "Decide a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale. Ask the seller whether the item is fit to resell.",
       inputSchema: z.object({ return_id: z.string().uuid(), restock: z.boolean() }),
@@ -960,7 +1062,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "sales_summary",
     {
       title: "Sales summary",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "Sales summary",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "Sales over the last N days: units and revenue per marketplace, best sellers, and each sale with its marketplace and price.",
       inputSchema: z.object({ days: z.number().int().min(1).max(90).default(7) }),
@@ -1022,7 +1130,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "recent_activity",
     {
       title: "Recent activity",
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: "Recent activity",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "What Mastore has done lately, in plain words: sales, stock updates, publishes, errors.",
       inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(30) }),
     },
@@ -1039,7 +1153,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_sync",
     {
       title: "Turn sync on or off for a marketplace",
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: "Turn sync on or off for a marketplace",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "Pause (off) or resume (on) Mastore's updates to one marketplace. Confirm with the seller before pausing.",
       inputSchema: z.object({ marketplace: z.string().min(1), on: z.boolean() }),
