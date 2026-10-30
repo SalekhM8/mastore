@@ -118,14 +118,19 @@ describe("inbound sale through to push", () => {
 
     const activity =
       await sql`select message, level from public.activity_log where workspace_id = ${wsA} and sku_id = ${f.skuId} order by created_at`;
-    expect(activity.map((a) => a.message)).toEqual([
-      // Lines name the product as it is called in Mastore, and the order.
-      expect.stringMatching(
-        /1 × Test unique \w+ sold \(order o1\), stock now 0\. Updating 1 other marketplace and Storefront\./,
-      ),
-      expect.stringMatching(/Test unique \w+ set to 0\./),
-      expect.stringMatching(/Test unique \w+ ended after stock reached 0/),
-    ]);
+    const messages = activity.map((a) => a.message);
+    // Lines name the product as it is called in Mastore, and the order. The sale comes first; the
+    // stock update and the ending are separate jobs, so either can be logged first.
+    expect(messages[0]).toMatch(
+      /1 × Test unique \w+ sold \(order o1\), stock now 0\. Updating 1 other marketplace and Storefront\./,
+    );
+    expect(messages.slice(1)).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/Test unique \w+ set to 0\./),
+        expect.stringMatching(/Test unique \w+ ended after stock reached 0/),
+      ]),
+    );
+    expect(messages).toHaveLength(3);
   });
 
   it("the same sale processed twice is a duplicate and creates no second push", async () => {
