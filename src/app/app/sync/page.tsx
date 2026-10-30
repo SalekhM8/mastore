@@ -15,7 +15,7 @@ import {
 import { listOpenProblems } from "@/db/ops";
 import { stoppedUpdates } from "@/db/push-jobs";
 import { describeProblem, reconnectHref } from "@/domain/ops/problems";
-import { describeChange, describeError, JOB_STATUS } from "@/domain/ops/updates";
+import { describeChange, describeError, JOB_STATUS, putRightLater } from "@/domain/ops/updates";
 import { supabaseServer } from "@/lib/supabase/server";
 import { ukDateTime, ukTime } from "@/lib/time";
 import { requireWorkspace } from "@/lib/workspace";
@@ -37,7 +37,7 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
     supabase
       .from("push_jobs")
       .select(
-        "id, kind, status, attempts, desired, next_attempt_at, last_error, created_at, channel_accounts(channel, display_name), channel_listings(external_listing_id, title_snapshot)",
+        "id, kind, status, attempts, desired, next_attempt_at, last_error, created_at, channel_listing_id, channel_accounts(channel, display_name), channel_listings(external_listing_id, title_snapshot, status)",
       )
       .eq("workspace_id", ws)
       .neq("status", "superseded")
@@ -190,8 +190,13 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
               const listing = j.channel_listings as {
                 external_listing_id: string;
                 title_snapshot: string | null;
+                status: string;
               } | null;
-              const st = JOB[j.status] ?? { label: j.status, tone: "neutral" as const };
+              // A stopped attempt that a later one put right is history, not a problem.
+              const settled = putRightLater(j, jobs.data ?? [], listing?.status ?? null);
+              const st = settled
+                ? { label: "Sent again: done", tone: "neutral" as const }
+                : (JOB[j.status] ?? { label: j.status, tone: "neutral" as const });
               return (
                 <tr key={j.id}>
                   <Td className="tnum whitespace-nowrap text-ink-2">{ukDateTime(j.created_at)}</Td>
@@ -207,7 +212,10 @@ export default async function UpdatesPage(props: PageProps<"/app/sync">) {
                       </span>
                     ) : null}
                     {j.status === "dead" && j.last_error ? (
-                      <div className="mt-1 t-small text-bad-ink">{describeError(j.last_error)}</div>
+                      <div className={`mt-1 t-small ${settled ? "text-ink-3" : "text-bad-ink"}`}>
+                        {settled ? "This attempt didn't go through; a later one did. " : ""}
+                        {describeError(j.last_error)}
+                      </div>
                     ) : null}
                   </Td>
                 </tr>

@@ -9,7 +9,7 @@ const MAX_SIDE = 2000;
 const MAX_PHOTOS = 24;
 
 /** Downscale to at most 2000px on the long side and re-encode as JPEG. Handles iPhone HEIC in Safari. */
-async function toJpeg(file: File): Promise<Blob> {
+export async function toJpeg(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

@@ -13,6 +13,16 @@ import { INSTRUCTIONS, registerTools } from "@/lib/mcp/tools";
 
 export const maxDuration = 60;
 
+// mcp-handler types serverInfo as name and version only, but passes it to the SDK whole. Assistants
+// show the icon beside the connector; without it some guess from the site's favicon.
+const SERVER_INFO = {
+  name: "Mastore",
+  title: "Mastore",
+  version: "1.0.0",
+  websiteUrl: "https://mastorehq.com",
+  icons: [{ src: "https://mastorehq.com/brand/mark-512.png", mimeType: "image/png", sizes: ["512x512"] }],
+};
+
 function serve(request: Request): Promise<Response> {
   const extra = request.auth?.extra as { userId?: string; workspaceId?: string } | undefined;
   if (!extra?.userId || !extra.workspaceId || !request.auth) {
@@ -24,7 +34,7 @@ function serve(request: Request): Promise<Response> {
     clientId: request.auth.clientId,
   };
   const handler = createMcpHandler((server) => registerTools(server, () => principal), {
-    serverInfo: { name: "Mastore", version: "1.0.0" },
+    serverInfo: SERVER_INFO,
     instructions: INSTRUCTIONS,
   });
   return handler(request);

@@ -1,3 +1,4 @@
+import { plainMarketplaceMessage } from "../channels/messages";
 /**
  * How a product and its listings are described to the seller: the Products list's stock pill, the
  * "Listed on" badge, why a listing failed, what may be done to it, and what a marketplace that is
@@ -82,7 +83,7 @@ export function failureReason(e: unknown): string | null {
   const r = e as { messageForSeller?: unknown; message?: unknown };
   const m =
     typeof r.messageForSeller === "string" ? r.messageForSeller : typeof r.message === "string" ? r.message : null;
-  return m?.trim() || null;
+  return m?.trim() ? plainMarketplaceMessage(m.trim()) : null;
 }
 
 interface ListingState {

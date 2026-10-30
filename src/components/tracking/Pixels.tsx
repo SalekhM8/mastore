@@ -107,6 +107,8 @@ export function track(e: TrackedEvent): void {
 
 export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: string | null }) {
   const pathname = usePathname();
+  // An add-photos link carries a write token in its path: no tracker may see that URL.
+  const private_ = pathname?.startsWith("/add-photos/") ?? false;
   const [consent, setConsent] = useState<ReturnType<typeof readConsent> | "unknown">("unknown");
 
   useEffect(() => {
@@ -117,21 +119,21 @@ export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: 
   }, []);
 
   useEffect(() => {
-    if (consent !== "granted" || loaded) return;
+    if (consent !== "granted" || loaded || private_) return;
     if (metaId) loadMeta(metaId);
     if (tiktokId) loadTikTok(tiktokId);
     loaded = true;
     for (const e of pending.splice(0)) send(e);
-  }, [consent, metaId, tiktokId]);
+  }, [consent, metaId, tiktokId, private_]);
 
   // One page view per route, after consent.
   useEffect(() => {
-    if (consent !== "granted" || !pathname) return;
+    if (consent !== "granted" || !pathname || private_) return;
     window.fbq?.("track", "PageView");
     window.ttq?.page();
-  }, [consent, pathname]);
+  }, [consent, pathname, private_]);
 
-  if (consent !== null || (!metaId && !tiktokId)) return null;
+  if (private_ || consent !== null || (!metaId && !tiktokId)) return null;
   return (
     <div
       role="dialog"

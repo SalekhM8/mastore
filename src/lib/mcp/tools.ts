@@ -2,14 +2,19 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { accessFor, type BillingColumns, billingState } from "@/domain/billing";
+import { plainMarketplaceMessage } from "@/domain/channels/messages";
 import { OWN_FIELDS } from "@/domain/listings/own-fields";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { planProduct, searchCategoriesFor } from "@/jobs/listing-plan";
 import * as ops from "@/lib/operations/catalogue";
 import { applyReview, loadReview } from "@/lib/operations/review";
 import { billingConfigured } from "@/lib/stripe";
+import { confirmationCode, confirmed } from "./confirm";
 import { issuer } from "./metadata";
+import { PANEL_MIME, PANEL_URI, panelHtml } from "./photo-panel";
+import { addPhotos, fetchPhoto, grantFrom, productSummary, uploadToken, uploadUrls } from "./photos";
 import type { McpPrincipal } from "./session";
+import { tokenGeneration } from "./session";
 
 /**
  * Everything a seller's Claude or ChatGPT can do in Mastore. Every tool acts as the signed-in seller,
@@ -23,9 +28,16 @@ How to work:
 - To list something new: create_product, then get_product to see what each connected marketplace still needs, then publish_product with any answers (use search_categories when a category is missing). Marketplaces that are not ready are reported with what is missing; nothing is half-published.
 - Marketplaces can be named by their name ("ebay", "amazon", "etsy", "tiktok") or by the marketplace_account_id from list_marketplaces.
 - update_product sends only what changed. Pass only_marketplaces to change some marketplaces and leave the others as they are (those keep their own title, price or description until use_mastore_value).
-- Photos must be public https image links. If the seller's photos are only in this chat, give them the add_photos_url from create_product or get_product so they can add them in Mastore.
+- Photos: in ChatGPT, photos the seller attaches go straight into create_product or add_photos as photos; never ask for a link. Public https links go in photo_urls. Otherwise call add_photos after create_product: where it can, it takes the photo straight from the chat; otherwise it shows Mastore's photo panel in the chat, and its upload_page link works on any phone. Tell the seller to add the photos there, then carry on (get_product shows them).
 - After a marketplace is connected, listings already on it wait for review_imported_listings and confirm_imported_listings before they sync.
-- Always confirm with the seller before remove_product, before turning sync off, and before changing prices on many products at once.
+- Removed products can be restored from Removed products in Mastore; ended listings can be published again.
+- To take a product off one marketplace only, use end_listing; remove_product takes it off everywhere.
+- After publish_product, tell the seller each marketplace's actual result. Never say a listing is live or in review unless the result says so.
+- remove_product and end_listing answer first with a question for the seller and a confirmation code; ask it and wait for their reply before calling again with the code.
+- After create_product without photos, call add_photos so the seller can add them. To give one marketplace a different price or title, use set_marketplace_value; use_mastore_value undoes it; stock changes go through set_stock.
+- After review_imported_listings, go through the groups with the seller, then call confirm_imported_listings with their answers.
+- Before decide_return, ask the seller whether the item is fit to resell.
+- Always confirm with the seller before turning sync off, and before changing prices on many products at once.
 - Amazon titles come from Amazon's catalogue; Amazon matches products by barcode (EAN, UPC or ISBN).`;
 
 const MARKETPLACE_NAMES: Record<string, string> = {
@@ -104,7 +116,7 @@ async function writeBlocked(workspaceId: string): Promise<string | null> {
   if (!w) return "Workspace not found.";
   const a = accessFor(billingState(w), new Date(), w.settings);
   return a.kind === "locked"
-    ? `This Mastore account is paused (${a.reason.replace("_", " ")}). The seller can fix it at ${issuer()}/app/billing; nothing was changed.`
+    ? `This Mastore account is paused, so nothing was changed. The seller can see why by signing in to Mastore at ${issuer()}.`
     : null;
 }
 
@@ -125,7 +137,53 @@ async function guarded(
   }
 }
 
-const productId = z.string().uuid().describe("The product's id, from list_products or create_product.");
+/**
+ * After publishing: wait up to 25 seconds for each marketplace's answer (live, or refused and why).
+ * A marketplace that has not answered by then is reported as still sending.
+ */
+async function publishOutcome(
+  workspaceId: string,
+  productId: string,
+  accountIds: readonly string[],
+): Promise<{ marketplace: string; result: "live" | "refused" | "still sending"; reason?: string }[]> {
+  const read = () =>
+    db()<{ channel: string; status: string; external_listing_id: string; last_error: { message?: string } | null }[]>`
+      select a.channel, l.status, l.external_listing_id, l.last_error
+      from public.channel_listings l
+      join public.skus s on s.id = l.sku_id
+      join public.channel_accounts a on a.id = l.channel_account_id
+      where s.product_id = ${productId} and l.workspace_id = ${workspaceId} and l.channel_account_id = any(${accountIds as string[]})`;
+  const deadline = Date.now() + 25_000;
+  let rows = await read();
+  while (
+    Date.now() < deadline &&
+    rows.some((r) => r.status !== "error" && r.external_listing_id.startsWith("pending:"))
+  ) {
+    await new Promise((r) => setTimeout(r, 2000));
+    rows = await read();
+  }
+  return rows.map((r) => {
+    const marketplace = CHANNEL_LABEL[r.channel as keyof typeof CHANNEL_LABEL] ?? r.channel;
+    if (r.status === "error")
+      return {
+        marketplace,
+        result: "refused" as const,
+        reason: plainMarketplaceMessage(r.last_error?.message ?? "refused"),
+      };
+    if (r.external_listing_id.startsWith("pending:")) return { marketplace, result: "still sending" as const };
+    return { marketplace, result: "live" as const };
+  });
+}
+
+/** A file from the chat as ChatGPT passes it (its "file params"): every field declared, these two required. */
+const chatFile = z.object({
+  download_url: z.string().url(),
+  file_id: z.string(),
+  mime_type: z.string().optional(),
+  file_name: z.string().optional(),
+});
+
+const productId = z.string().uuid().describe("The product's id.");
 const marketplaceList = z
   .array(z.string().min(1))
   .min(1)
@@ -136,9 +194,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_marketplaces",
     {
       title: "List connected marketplaces",
+      annotations: {
+        title: "List connected marketplaces",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "The seller's connected marketplace accounts, whether each is healthy, and whether sync is on.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true },
     },
     async () =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -165,6 +229,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_products",
     {
       title: "List products",
+      annotations: {
+        title: "List products",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "Products in the catalogue with stock, price and where each is live. Search matches title, SKU or barcode.",
       inputSchema: z.object({
@@ -172,7 +243,6 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         limit: z.number().int().min(1).max(100).default(25),
         only_out_of_stock: z.boolean().default(false),
       }),
-      annotations: { readOnlyHint: true },
     },
     async ({ search, limit, only_out_of_stock }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -222,10 +292,16 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "get_product",
     {
       title: "Get a product",
+      annotations: {
+        title: "Get a product",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "One product in full: details, photos, each marketplace listing (status, price, anything it keeps as its own, last error) and, for marketplaces it is not on yet, whether it is ready to publish and exactly what is missing.",
       inputSchema: z.object({ product_id: productId }),
-      annotations: { readOnlyHint: true },
     },
     async ({ product_id }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -258,7 +334,6 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           price_gbp: pounds(product.base_price_minor),
           stock: product.on_hand,
           photos: product.photo_urls,
-          add_photos_url: `${issuer()}/app/catalogue/${product.id}/edit`,
           product_page: `${issuer()}/app/catalogue/${product.id}`,
           listings: listings.map((l) => ({
             marketplace_account_id: l.channel_account_id,
@@ -267,7 +342,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
             price_gbp: pounds(l.price_minor),
             title_on_marketplace: l.title_snapshot,
             keeps_its_own: l.own_fields,
-            error: l.status === "error" ? (l.last_error?.message ?? "failed") : undefined,
+            error: l.status === "error" ? plainMarketplaceMessage(l.last_error?.message ?? "failed") : undefined,
           })),
           publishing: plans.map((p) => ({
             marketplace_account_id: p.accountId,
@@ -302,8 +377,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "search_categories",
     {
       title: "Search a marketplace's categories",
+      annotations: {
+        title: "Search a marketplace's categories",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
-        "Find a category (or, for Amazon, a catalogue product by keywords, barcode or ASIN) on one connected marketplace. Use the id in publish_product's answers.",
+        "Finds a category (or, for Amazon, a catalogue product by keywords, barcode or ASIN) on one connected marketplace, with ids usable when publishing.",
       inputSchema: z.object({
         marketplace: z
           .string()
@@ -311,7 +393,6 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           .describe('A marketplace name ("ebay", "etsy", "tiktok", "amazon") or account id.'),
         query: z.string().min(2).max(120),
       }),
-      annotations: { readOnlyHint: true },
     },
     async ({ marketplace, query }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -327,8 +408,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "create_product",
     {
       title: "Create a product",
+      annotations: {
+        title: "Create a product",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       description:
-        "Add a product to the catalogue with its stock. Does not publish it; call publish_product next. Photos must be public https image links.",
+        "Adds a product to the catalogue with its price, stock and details. It is not published anywhere. Accepts photos attached in the chat (photos) and public https image links (photo_urls).",
       inputSchema: z.object({
         title: z.string().min(1).max(80).describe("Up to 80 characters (eBay's limit)."),
         description: z.string().min(1).max(20000),
@@ -343,7 +431,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
         sku: z.string().max(80).optional().describe("Left out, Mastore makes one."),
         cost_gbp: z.number().min(0).optional().describe("What the seller paid, for margin."),
         photo_urls: z.array(z.string().url()).max(12).optional(),
+        photos: z
+          .array(chatFile)
+          .max(12)
+          .optional()
+          .describe("Photos the seller attached in the chat (ChatGPT passes these)."),
       }),
+      _meta: { "openai/fileParams": ["photos"] },
     },
     async (a) =>
       guarded(principal(), true, async (actor) => {
@@ -363,12 +457,29 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           costMinor: a.cost_gbp === undefined ? null : pence(a.cost_gbp),
           photoUrls: photos,
         });
+        let attached = 0;
+        if (a.photos?.length) {
+          const p = principal();
+          const grant = await grantFrom(
+            uploadToken({
+              userId: actor.userId,
+              workspaceId: actor.workspaceId,
+              clientId: p.clientId,
+              productId: r.productId,
+              generation: await tokenGeneration(actor.workspaceId),
+            }),
+          );
+          if (grant) {
+            const files: Uint8Array[] = [];
+            for (const f of a.photos) files.push(await fetchPhoto(f.download_url));
+            attached = (await addPhotos(grant, files)).added;
+          }
+        }
         return ok({
           product_id: r.productId,
           sku: r.sku,
-          photos_added: photos.length,
-          add_photos_url: `${issuer()}/app/catalogue/${r.productId}/edit`,
-          next: "Call get_product to see what each marketplace needs, then publish_product.",
+          photos_added: photos.length + attached,
+          next: "If the seller has photos to add, call add_photos. Then call get_product to see what each marketplace needs, and publish_product.",
         });
       }),
   );
@@ -377,8 +488,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "update_product",
     {
       title: "Edit a product",
+      annotations: {
+        title: "Edit a product",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
-        "Change a product's details for every marketplace. Only what changes is sent. To give one marketplace a different price or title while the product stays the same, use set_marketplace_value instead. Stock is changed with set_stock.",
+        "Changes a product's details everywhere it is listed, sending only what changed. Optionally limited to some marketplaces. Stock and one-marketplace prices are changed separately.",
       inputSchema: z.object({
         product_id: productId,
         title: z.string().min(1).max(80).optional(),
@@ -434,12 +552,115 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
   );
 
   server.registerTool(
+    "add_photos",
+    {
+      title: "Add photos",
+      annotations: {
+        title: "Add photos",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+      description:
+        "Adds photos to a product after its existing ones; every live listing gets them. Accepts photos attached in the chat (photos) or public https links (photo_urls). With neither, shows Mastore's photo panel, where the seller picks photos from their device, and returns a private upload page that works on any phone for 30 minutes.",
+      inputSchema: z.object({
+        product_id: productId,
+        photos: z
+          .array(chatFile)
+          .max(12)
+          .optional()
+          .describe("Photos the seller attached in the chat (ChatGPT passes these)."),
+        photo_urls: z.array(z.string().url()).max(12).optional().describe("Public https image links."),
+      }),
+      _meta: {
+        ui: { resourceUri: PANEL_URI },
+        "openai/outputTemplate": PANEL_URI,
+        "openai/fileParams": ["photos"],
+        "openai/toolInvocation/invoking": "Opening Mastore's photo panel",
+        "openai/toolInvocation/invoked": "Photo panel ready",
+      },
+    },
+    async (a) =>
+      guarded(principal(), true, async (actor) => {
+        const p = principal();
+        const token = uploadToken({
+          userId: actor.userId,
+          workspaceId: actor.workspaceId,
+          clientId: p.clientId,
+          productId: a.product_id,
+          generation: await tokenGeneration(actor.workspaceId),
+        });
+        const grant = await grantFrom(token);
+        if (!grant) return problem("Adding photos isn't available for this workspace right now.");
+        const links = (a.photo_urls ?? []).filter((u) => /^https:\/\//.test(u));
+        if (!(await productSummary(grant))) return problem("That product was not found.");
+        // One at a time: each photo can be up to 15 MB.
+        const files: Uint8Array[] = [];
+        for (const u of [...(a.photos ?? []).map((f) => f.download_url), ...links]) files.push(await fetchPhoto(u));
+        let r: { added: number; photos: string[]; title: string };
+        if (files.length) r = await addPhotos(grant, files);
+        else {
+          const current = await productSummary(grant);
+          if (!current) return problem("That product was not found.");
+          r = { added: 0, photos: current.photos, title: current.title };
+        }
+        const urls = uploadUrls(token);
+        return ok({
+          product_id: a.product_id,
+          title: r.title,
+          photos_added: r.added,
+          photos: r.photos,
+          upload_api: urls.api,
+          upload_page: urls.page,
+          upload_link_expires_in_minutes: 30,
+          note: r.added
+            ? `Added ${r.added} photo(s).`
+            : "Mastore's photo panel is shown in the chat: tell the seller to add photos there. Do not paste upload_page unless the seller says the panel isn't showing; it is a private link for this product.",
+        });
+      }),
+  );
+
+  server.registerResource(
+    "photo-panel",
+    PANEL_URI,
+    { title: "Add photos", description: "Mastore's photo panel", mimeType: PANEL_MIME },
+    async (uri) => {
+      const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL as string).origin;
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: PANEL_MIME,
+            text: panelHtml(),
+            _meta: {
+              ui: { csp: { connectDomains: [issuer()], resourceDomains: [storage] }, prefersBorder: false },
+              "openai/widgetCSP": {
+                connect_domains: [issuer()],
+                resource_domains: [storage],
+                redirect_domains: [issuer()],
+              },
+              "openai/widgetDescription": "Mastore's photo panel: the seller adds photos to the product here.",
+            },
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
     "set_stock",
     {
       title: "Set stock",
+      annotations: {
+        title: "Set stock",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description: "Set a product's stock to an exact number. Every live listing on every marketplace follows.",
       inputSchema: z.object({ product_id: productId, quantity: z.number().int().min(0).max(100000) }),
-      annotations: { idempotentHint: true },
     },
     async ({ product_id, quantity }) =>
       guarded(principal(), true, async (actor) => {
@@ -452,8 +673,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "publish_product",
     {
       title: "Publish to marketplaces",
+      annotations: {
+        title: "Publish to marketplaces",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
-        "List a product on one or more connected marketplaces. answers fills what get_product reported missing (a category id and field values). Marketplaces that are still not ready are reported with what is missing.",
+        "Lists a product on one or more connected marketplaces and reports each marketplace's answer (live, refused with its reason, or still sending). Takes category and field answers for what a marketplace still needs; a marketplace that is not ready is reported with what is missing.",
       inputSchema: z.object({
         product_id: productId,
         marketplaces: marketplaceList,
@@ -466,7 +694,7 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
               values: z
                 .record(z.string(), z.string())
                 .optional()
-                .describe("Field name to value, as get_product names them."),
+                .describe("Field name to value, as Mastore names the fields."),
             }),
           )
           .optional(),
@@ -489,13 +717,18 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
           }
         }
         const r = await ops.publish(actor, a.product_id, new Set(ids), answers);
+        // Wait for what each marketplace said, so the seller hears it now rather than a guess.
+        const results = r.sent.length ? await publishOutcome(actor.workspaceId, a.product_id, ids) : [];
+        const waiting = results.filter((x) => x.result === "still sending");
         return ok({
-          publishing_to: r.sent,
+          results,
           already_listed: r.alreadyLive,
           not_ready: r.blocked,
-          note: r.sent.length
-            ? "Listings go live within a minute; TikTok Shop reviews new products first and Amazon can take up to 15 minutes to show them. Check with get_product."
-            : undefined,
+          note: results.some((x) => x.result === "refused")
+            ? "Tell the seller what the marketplace refused, in its words, and what to change. Fix it with update_product or publish_product answers, then publish again."
+            : waiting.length
+              ? "Some marketplaces have not answered yet. Check again with get_product in a minute before telling the seller it is live."
+              : "Live. TikTok Shop may still review a new product before buyers see it; Amazon can take up to 15 minutes to show it.",
         });
       }),
   );
@@ -504,8 +737,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_marketplace_value",
     {
       title: "Set one marketplace's own price or title",
+      annotations: {
+        title: "Set one marketplace's own price or title",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
-        "Gives a product a different price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change. use_mastore_value undoes it.",
+        "Gives a product its own price and/or title on one marketplace only, for example £45 on TikTok Shop while eBay and Etsy stay at £52. The product and other marketplaces do not change.",
       inputSchema: z.object({
         product_id: productId,
         marketplace: z.string().min(1).describe("e.g. TikTok Shop, eBay, Etsy, Amazon, or the shop's name"),
@@ -538,6 +778,13 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "use_mastore_value",
     {
       title: "Make a marketplace follow Mastore again",
+      annotations: {
+        title: "Make a marketplace follow Mastore again",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
       description:
         "A listing that keeps its own title, price or description (set on the marketplace, or left out of an edit) goes back to the product's value now and follows future edits.",
       inputSchema: z.object({
@@ -564,18 +811,95 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "remove_product",
     {
       title: "Remove a product and end its listings",
+      annotations: {
+        title: "Remove a product and end its listings",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
-        "Ends the product on every marketplace it is live on and removes it from the catalogue. Cannot be undone from the chat. Ask the seller to confirm first, then pass confirm: true.",
+        "Removes a product from the catalogue to Removed products (restorable in Mastore) and ends it on every marketplace it is live on. Two-step: without a confirmation code nothing changes and the answer describes what would happen with a code; with that code the removal happens.",
       inputSchema: z.object({
         product_id: productId,
-        confirm: z.literal(true).describe("Only after the seller said yes in this chat."),
+        confirmation: z.string().optional().describe("The confirmation code from the first answer."),
       }),
-      annotations: { destructiveHint: true },
     },
-    async ({ product_id }) =>
+    async ({ product_id, confirmation }) =>
       guarded(principal(), true, async (actor) => {
+        if (!confirmed("remove_product", actor.workspaceId, product_id, confirmation)) {
+          const [p] = await db()<{ title: string; live: string[] | null }[]>`
+            select p.title, array_agg(distinct a.channel) filter (where l.status = 'active' and l.managed) as live
+            from public.products p
+            left join public.skus s on s.product_id = p.id
+            left join public.channel_listings l on l.sku_id = s.id
+            left join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null
+            where p.id = ${product_id} and p.workspace_id = ${actor.workspaceId} and p.deleted_at is null
+            group by p.title`;
+          if (!p) return problem("That product was not found.");
+          const live = (p.live ?? []).map((c) => CHANNEL_LABEL[c as keyof typeof CHANNEL_LABEL] ?? c);
+          return ok({
+            not_done_yet: true,
+            would_remove: p.title,
+            would_end_on: live,
+            confirmation: confirmationCode("remove_product", actor.workspaceId, product_id),
+            ask_the_seller: `Remove ${p.title}${live.length ? ` and end it on ${live.join(", ")}` : ""}? It can be restored later from Removed products.`,
+            note: "Nothing has changed. If the seller has already answered yes to a question naming this product and what happens to it, call remove_product again now with this confirmation. Otherwise ask them this question and stop; their request on its own is not the yes.",
+          });
+        }
         const r = await ops.removeProduct(actor, product_id);
         return ok({ removed: r.title, listings_being_ended: r.ending });
+      }),
+  );
+
+  server.registerTool(
+    "end_listing",
+    {
+      title: "End a listing on one marketplace",
+      annotations: {
+        title: "End a listing on one marketplace",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+      description:
+        "Ends a product's listing on one marketplace only; the product, its stock and its other marketplaces stay as they are, and it can be published there again later. Two-step: without a confirmation code nothing changes and the answer describes what would happen with a code; with that code the listing ends.",
+      inputSchema: z.object({
+        product_id: productId,
+        marketplace: z.string().min(1).describe('"ebay", "amazon", "etsy", "tiktok" or a marketplace_account_id.'),
+        confirmation: z.string().optional().describe("The confirmation code from the first answer."),
+      }),
+    },
+    async (a) =>
+      guarded(principal(), true, async (actor) => {
+        const { ids, unknown } = await resolveMarketplaces(actor.workspaceId, [a.marketplace]);
+        if (unknown.length || !ids.length) return problem(`No connected marketplace called "${a.marketplace}".`);
+        const listings = await db()<{ id: string }[]>`
+          select l.id from public.channel_listings l join public.skus s on s.id = l.sku_id
+          where s.product_id = ${a.product_id} and l.workspace_id = ${actor.workspaceId}
+            and l.channel_account_id = any(${ids}) and l.status in ('active', 'error')`;
+        if (!listings.length)
+          return problem(`This product isn't listed on ${a.marketplace}, so there is nothing to end.`);
+        const target = `${a.product_id}:${[...ids].sort().join(",")}`;
+        if (!confirmed("end_listing", actor.workspaceId, target, a.confirmation)) {
+          const [p] = await db()<{ title: string }[]>`
+            select title from public.products where id = ${a.product_id} and workspace_id = ${actor.workspaceId}`;
+          return ok({
+            not_done_yet: true,
+            would_end: p?.title ?? "this product",
+            on: a.marketplace,
+            confirmation: confirmationCode("end_listing", actor.workspaceId, target),
+            ask_the_seller: `End ${p?.title ?? "this product"} on ${a.marketplace}? It stays in Mastore and on your other marketplaces.`,
+            note: "Nothing has changed. If the seller has already answered yes to a question naming this product and what happens to it, call end_listing again now with this confirmation. Otherwise ask them this question and stop; their request on its own is not the yes.",
+          });
+        }
+        const ended: string[] = [];
+        for (const l of listings) ended.push((await ops.endListing(actor, a.product_id, l.id)).label);
+        return ok({
+          ending_on: ended,
+          note: "Ending usually takes under a minute. The product and its other listings are unchanged.",
+        });
       }),
   );
 
@@ -583,10 +907,16 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "review_imported_listings",
     {
       title: "Check imported listings",
+      annotations: {
+        title: "Check imported listings",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
-        "Listings that were already on a marketplace wait for one check before Mastore syncs them. Shows the ones that look like the same item on more than one marketplace (with why: same SKU, same barcode or similar titles) and a safe stock number for each. Go through them with the seller, then call confirm_imported_listings.",
+        "Shows listings already on a marketplace that are waiting for one check before Mastore syncs them: the ones that look like the same item on more than one marketplace (and why: same SKU, same barcode or similar titles), with a safe stock number for each.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true },
     },
     async () =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -619,8 +949,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "confirm_imported_listings",
     {
       title: "Confirm imported listings and start syncing",
+      annotations: {
+        title: "Confirm imported listings and start syncing",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
-        "Apply the seller's answers from review_imported_listings: for each group, whether it is the same item (merge into one product with one stock count) and the stock. Groups left out are kept as separate items. Then every waiting listing starts syncing. Ask the seller before calling.",
+        "Applies the seller's decisions on imported listings: for each group, whether it is the same item (merged into one product with one stock count) and its stock. Groups left out stay separate items. Every waiting listing then starts syncing.",
       inputSchema: z.object({
         decisions: z
           .array(
@@ -647,9 +984,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "list_returns",
     {
       title: "List returns",
+      annotations: {
+        title: "List returns",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "Buyer returns waiting for the seller's decision (or all recent ones).",
       inputSchema: z.object({ only_waiting: z.boolean().default(true) }),
-      annotations: { readOnlyHint: true },
     },
     async ({ only_waiting }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -690,8 +1033,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "decide_return",
     {
       title: "Restock or keep off sale",
+      annotations: {
+        title: "Restock or keep off sale",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
       description:
-        "Decide a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale. Ask the seller whether the item is fit to resell.",
+        "Records the seller's decision on a buyer return: restock puts the item back on sale on every marketplace; otherwise it stays off sale.",
       inputSchema: z.object({ return_id: z.string().uuid(), restock: z.boolean() }),
     },
     async ({ return_id, restock }) =>
@@ -705,10 +1055,16 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "sales_summary",
     {
       title: "Sales summary",
+      annotations: {
+        title: "Sales summary",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description:
         "Sales over the last N days: units and revenue per marketplace, best sellers, and each sale with its marketplace and price.",
       inputSchema: z.object({ days: z.number().int().min(1).max(90).default(7) }),
-      annotations: { readOnlyHint: true },
     },
     async ({ days }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -767,9 +1123,15 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "recent_activity",
     {
       title: "Recent activity",
+      annotations: {
+        title: "Recent activity",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       description: "What Mastore has done lately, in plain words: sales, stock updates, publishes, errors.",
       inputSchema: z.object({ limit: z.number().int().min(1).max(100).default(30) }),
-      annotations: { readOnlyHint: true },
     },
     async ({ limit }) =>
       guarded(principal(), false, async ({ workspaceId }) => {
@@ -784,8 +1146,14 @@ export function registerTools(server: McpServer, principal: () => McpPrincipal):
     "set_sync",
     {
       title: "Turn sync on or off for a marketplace",
-      description:
-        "Pause (off) or resume (on) Mastore's updates to one marketplace. Confirm with the seller before pausing.",
+      annotations: {
+        title: "Turn sync on or off for a marketplace",
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+      description: "Pauses (off) or resumes (on) Mastore's updates to one marketplace.",
       inputSchema: z.object({ marketplace: z.string().min(1), on: z.boolean() }),
     },
     async ({ marketplace, on }) =>

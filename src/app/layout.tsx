@@ -3,9 +3,18 @@ import "./globals.css";
 import { Pixels } from "@/components/tracking/Pixels";
 import { jakarta } from "@/lib/fonts";
 
+const DESCRIPTION =
+  "List once. Sell everywhere. One catalogue and one stock count for eBay, Amazon, Etsy and TikTok Shop.";
+
+// The tab icon (favicon.ico, icon.png, apple-icon.png) and the link-preview card (opengraph-image.png,
+// twitter-image.png) sit beside this file, so every page carries the Mastore mark.
 export const metadata: Metadata = {
+  // Always the live site: link previews are fetched by other services, which can never reach a local URL.
+  metadataBase: new URL("https://mastorehq.com"),
   title: { default: "Mastore", template: "%s · Mastore" },
-  description: "List once. Sell everywhere. One catalogue and one stock count for eBay, Amazon, Etsy and TikTok Shop.",
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Mastore", title: "Mastore", description: DESCRIPTION, locale: "en_GB" },
+  twitter: { card: "summary_large_image", title: "Mastore", description: DESCRIPTION },
 };
 
 export const viewport: Viewport = { themeColor: "#FCF1DE" };

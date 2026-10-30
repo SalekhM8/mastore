@@ -352,6 +352,15 @@ describe("push retry policy against the database", () => {
     expect(a?.status).toBe("auth_revoked");
   });
 
+  it("an update the shop takes closes an old reconnect notice for that shop", async () => {
+    const { jobId, target } = await queuedJobFor("store-r3b");
+    await sql`insert into public.incidents (workspace_id, kind, channel_account_id) values (${wsA}, 'auth_revoked', ${target})`;
+    expect((await runPushJob("storefront", jobId)).outcome).toBe("succeeded");
+    const open = await sql`
+      select 1 from public.incidents where channel_account_id = ${target} and kind = 'auth_revoked' and status <> 'resolved'`;
+    expect(open).toHaveLength(0);
+  });
+
   it("a job whose SKU has moved on is superseded without calling the channel", async () => {
     const { jobId, skuId } = await queuedJobFor("store-r4");
     // Park the job as a failed attempt awaiting retry, then move the SKU on so a newer job exists.

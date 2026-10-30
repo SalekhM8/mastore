@@ -6,7 +6,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
   // ?app=1: opened from the phone app, without the site's header and footer.
   const bare = (await props.searchParams).app === "1";
   return (
-    <Prose eyebrow="Legal" title="Privacy policy" updated="18 October 2026" bare={bare}>
+    <Prose eyebrow="Legal" title="Privacy policy" updated="29 October 2026" bare={bare}>
       <p>
         This policy explains what Mastore HQ ("Mastore", "we") collects, why, and what we do with it. Mastore is
         operated by Salekh Ventures Ltd, registered in England and Wales, company number 16500570, registered office 66
@@ -95,9 +95,49 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           them that a visit, a sign-up or a plan choice came from one of our ads. We never pass them your name, email or
           any marketplace data.
         </li>
+        <li>
+          Only if you connect one: the AI assistant you choose (Claude, from Anthropic, or ChatGPT, from OpenAI). See
+          "Claude, ChatGPT and other AI assistants" below.
+        </li>
         <li>Authorities, where the law requires.</li>
       </ul>
       <p>We do not sell personal data.</p>
+
+      <h2 id="ai-assistants">Claude, ChatGPT and other AI assistants</h2>
+      <p>
+        A workspace owner can connect an AI assistant to Mastore, so they can manage their shop by chatting. It is
+        optional, and off until the owner connects it.
+      </p>
+      <ul>
+        <li>
+          <strong>How it connects.</strong> The owner signs in to Mastore and approves the connection on a Mastore page.
+          The assistant never sees your Mastore password or your marketplace logins. It gets its own Mastore sign-in,
+          which lasts an hour at a time and renews while the assistant is in use (it lapses if unused for 30 days). It
+          can act only in that one workspace, and only while the owner is still its owner.
+        </li>
+        <li>
+          <strong>What it receives.</strong> Only what your requests in the chat ask for: your products, stock, prices,
+          photos, listings, sales totals, returns (with the marketplace's order number and the reason given) and recent
+          activity. Mastore does not send it buyers' names, addresses or contact details.
+        </li>
+        <li>
+          <strong>What it can do.</strong> The same things you can do in Mastore: add and edit products, add photos,
+          change stock and prices, publish and end listings, and decide returns. It asks you before removing a product
+          or ending a listing. Every change is recorded in your activity, as if you had made it.
+        </li>
+        <li>
+          <strong>Photos you send it.</strong> Photos you add through the assistant are stored with your products, as if
+          you had uploaded them in Mastore.
+        </li>
+        <li>
+          <strong>Your chats.</strong> Your conversation is held by the assistant's provider under its own privacy
+          policy (Anthropic or OpenAI), not by Mastore. Mastore keeps only the changes made in your workspace.
+        </li>
+        <li>
+          <strong>Turning it off.</strong> On the AI assistants page in Mastore, "Disconnect AI assistants" signs every
+          connected assistant out at once. You can also remove Mastore from the assistant's own settings.
+        </li>
+      </ul>
 
       <h2>International transfers</h2>
       <p>

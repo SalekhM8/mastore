@@ -1,7 +1,7 @@
 import { type ChannelAccountRow, mergeAccountSettings, setAccountStatus } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { listManagedListings, toListingRef } from "@/db/listings";
-import { logActivity } from "@/db/ops";
+import { logActivity, resolveIncidents } from "@/db/ops";
 import type { PushResult } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
 import { inngest } from "./client";
@@ -74,6 +74,10 @@ export async function checkAccountHealth(row: ChannelAccountRow): Promise<Health
     ...(readiness?.kind === "ok" ? { readiness: { checked_at: state.checked_at, items: readiness.value } } : {}),
   });
 
+  // Every check signed in and passed: a "reconnect" notice from before is out of date.
+  if (state.ok && row.status !== "auth_revoked") {
+    await resolveIncidents({ workspaceId: row.workspace_id, kind: "auth_revoked", channelAccountId: row.id });
+  }
   if (!state.ok && row.status === "healthy") {
     const what = failed.map((f) => f.label).join(", ");
     await setAccountStatus(row.id, "degraded", `Mastore cannot ${what}.`);
