@@ -96,6 +96,12 @@
         "projectId": "afdb679b-c3e9-4404-8c81-f94f798bda6d"
       }
     },
-    "owner": "salekhm8"
+    "owner": "salekhm8",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/afdb679b-c3e9-4404-8c81-f94f798bda6d"
+    }
   }
 }
