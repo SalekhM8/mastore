@@ -1,4 +1,4 @@
-import { plainMarketplaceMessage } from "@/domain/channels/messages";
+import { plainMarketplaceMessage } from "../channels/messages";
 /**
  * How the Updates page words a push job: its status and the change it carries. The web's Updates
  * page and the phone app both use these.

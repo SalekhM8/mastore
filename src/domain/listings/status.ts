@@ -1,4 +1,4 @@
-import { plainMarketplaceMessage } from "@/domain/channels/messages";
+import { plainMarketplaceMessage } from "../channels/messages";
 /**
  * How a product and its listings are described to the seller: the Products list's stock pill, the
  * "Listed on" badge, why a listing failed, what may be done to it, and what a marketplace that is
