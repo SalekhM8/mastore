@@ -44,6 +44,7 @@ export default async function InvitePage(props: PageProps<"/invite/[token]">) {
               You're signed in as {user.email}. Sign out, then sign in or create an account with {invite.email}.
             </p>
             <form action="/auth/signout" method="post">
+              <input type="hidden" name="next" value={here} />
               <Button type="submit" tone="secondary" className="w-full">
                 Sign out
               </Button>

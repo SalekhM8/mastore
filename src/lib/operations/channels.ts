@@ -7,7 +7,7 @@ import {
   mergeAccountSettings,
 } from "@/db/channel-accounts";
 import { db } from "@/db/client";
-import { logActivity } from "@/db/ops";
+import { logActivity, resolveIncidents } from "@/db/ops";
 import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { checkAccountHealth } from "@/jobs/health";
@@ -32,10 +32,19 @@ export async function accountOf(actor: Pick<Actor, "workspaceId">, accountId: st
 }
 
 /** Pause or resume one shop. Off stops Mastore sending changes there. */
+/** What turning one shop's sync on or off means, said the same on the web and in the app. */
+export function syncSwitchMessage(enabled: boolean): string {
+  return enabled
+    ? "Sync on. Stock changes go to this shop again."
+    : "Sync off. Stock changes from sales and edits no longer go to this shop until you turn it on. What you do there yourself from Mastore, like publishing or ending a listing, still goes.";
+}
+
 export async function setSyncEnabled(actor: Actor, accountId: string, enabled: boolean): Promise<void> {
   await accountOf(actor, accountId);
   await db()`update public.channel_accounts set sync_enabled = ${enabled}
              where id = ${accountId} and workspace_id = ${actor.workspaceId}`;
+  // With sync off Mastore stops comparing counts there, so a "counts differ" problem can't clear itself.
+  if (!enabled) await resolveIncidents({ workspaceId: actor.workspaceId, kind: "drift", channelAccountId: accountId });
 }
 
 /** Why an import did not run, in the seller's words, with what to do next. */

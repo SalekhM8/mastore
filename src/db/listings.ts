@@ -174,6 +174,9 @@ export async function manageImportedListings(workspaceId: string, channelAccount
       and not cl.managed
       and cl.sku_id is not null
       and cl.status = 'active'
+      -- A product removed in Mastore is not brought back into sync by confirming its shop.
+      and exists (select 1 from public.skus s join public.products p on p.id = s.product_id
+                  where s.id = cl.sku_id and s.deleted_at is null and p.deleted_at is null)
     returning cl.id`;
   return rows.length;
 }
@@ -193,6 +196,9 @@ export async function manageImportedListing(workspaceId: string, listingId: stri
       and not cl.managed
       and cl.sku_id is not null
       and cl.status = 'active'
+      -- A product removed in Mastore is not brought back into sync by confirming its shop.
+      and exists (select 1 from public.skus s join public.products p on p.id = s.product_id
+                  where s.id = cl.sku_id and s.deleted_at is null and p.deleted_at is null)
     returning cl.id`;
   return rows.length > 0;
 }
@@ -292,9 +298,23 @@ export async function recordListingReview(
 export async function listingsInReview(): Promise<{ id: string; channel_account_id: string; channel: string }[]> {
   return db()<{ id: string; channel_account_id: string; channel: string }[]>`
     select l.id, l.channel_account_id, a.channel from public.channel_listings l
-    join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null and a.status = 'healthy'
+    join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null and a.status in ('healthy', 'degraded')
     where l.status = 'active' and l.channel_payload->'review'->>'state' in ('processing', 'problem')
       -- Brand approval can take Amazon days; a flagged listing is watched for a month.
       and l.created_at > now() - interval '30 days'
     order by l.created_at limit 100`;
+}
+
+/**
+ * "Listings synced" on Dashboard and Home: live listings Mastore keeps in step, on connected shops,
+ * of products that still exist. Ended, draft and failed listings, and a removed product's, don't count.
+ */
+export async function countSyncedListings(workspaceId: string): Promise<number> {
+  const rows = await db()<{ n: number }[]>`
+    select count(*)::int as n from public.channel_listings l
+    join public.channel_accounts a on a.id = l.channel_account_id and a.deleted_at is null
+    join public.skus s on s.id = l.sku_id and s.deleted_at is null
+    join public.products p on p.id = s.product_id and p.deleted_at is null
+    where l.workspace_id = ${workspaceId} and l.managed and l.status = 'active'`;
+  return rows[0]?.n ?? 0;
 }

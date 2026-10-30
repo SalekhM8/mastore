@@ -46,11 +46,11 @@ export function ownNotice(label: string, values: { priceMinor?: number; title?: 
 }
 
 export function removedNotice(r: { title: string; ending: number }): string {
-  return `${r.title} removed. ${plural(r.ending, "listing")} being ended. You can restore it from Removed for 30 days.`;
+  return `${r.title} removed.${r.ending ? ` Ending ${plural(r.ending, "listing")}.` : " It wasn't live anywhere Mastore syncs."} You can restore it from Removed for 30 days.`;
 }
 
 export function restoredNotice(title: string): string {
-  return `${title} restored. It is not listed anywhere yet: set the stock, then publish it where you want to sell it.`;
+  return `${title} restored. Listings ended when you removed it stay ended: set the stock, then publish it where you want to sell it.`;
 }
 
 export function savedNotice(r: { changed: boolean; updated: number; kept: number }): string {

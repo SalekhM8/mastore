@@ -6,6 +6,7 @@ import type {
   SellOnRequirement,
   SellOnResponse,
 } from "@contract/app-v1";
+import { theOwner } from "@contract/app-v1";
 import { SOURCE_LABEL } from "@domain/listings/sell-on";
 import * as Haptics from "expo-haptics";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -16,6 +17,7 @@ import { ApiError, api } from "../../../lib/api";
 import { setFlash } from "../../../lib/flash";
 import { pounds } from "../../../lib/format";
 import { handoff } from "../../../lib/handoff";
+import { useMe } from "../../../lib/session";
 import { useScreen } from "../../../lib/useScreen";
 import { colour, radius, space, TOUCH, type } from "../../../theme/tokens";
 import { Badge } from "../../../ui/Badge";
@@ -32,6 +34,7 @@ type Answers = Record<string, SellOnAnswers>;
  * what is flagged, unticks where they don't want to sell, and publishes once.
  */
 export default function SellOn() {
+  const me = useMe();
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const screen = useScreen<SellOnResponse>(`products/${id}/sell-on`);
@@ -141,7 +144,9 @@ export default function SellOn() {
           <Card>
             <Text>No marketplaces connected yet.</Text>
             <Text tone="ink2">
-              {screen.data.isOwner ? "Connect one under Marketplaces." : "Ask the workspace owner to connect one."}
+              {screen.data.isOwner
+                ? "Connect one under Marketplaces."
+                : `Ask ${theOwner(me.ownerEmail)} to connect one.`}
             </Text>
             {screen.data.isOwner ? (
               <Button tone="secondary" label="Go to Marketplaces" onPress={() => router.navigate("/marketplaces")} />

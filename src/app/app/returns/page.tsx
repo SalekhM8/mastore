@@ -13,14 +13,24 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
   const supabase = await supabaseServer();
-  const { data } = await supabase
-    .from("return_requests")
-    .select(
-      "id, quantity, reason, status, occurred_at, decided_at, external_order_id, channel_accounts(channel, display_name), skus(sku, products(title))",
-    )
-    .eq("workspace_id", workspace.id)
-    .order("created_at", { ascending: false })
-    .limit(200);
+  const select =
+    "id, quantity, reason, status, occurred_at, decided_at, external_order_id, channel_accounts(channel, display_name), skus(sku, deleted_at, products(title, deleted_at))";
+  // Every return still waiting, however old; the last 100 decided.
+  const [waiting, decided] = await Promise.all([
+    supabase
+      .from("return_requests")
+      .select(select)
+      .eq("workspace_id", workspace.id)
+      .eq("status", "pending")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("return_requests")
+      .select(select)
+      .eq("workspace_id", workspace.id)
+      .neq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
   type Row = {
     id: string;
     quantity: number;
@@ -30,11 +40,15 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
     decided_at: string | null;
     external_order_id: string;
     channel_accounts: { channel: keyof typeof CHANNEL_LABEL; display_name: string } | null;
-    skus: { sku: string; products: { title: string } | null } | null;
+    skus: {
+      sku: string;
+      deleted_at: string | null;
+      products: { title: string; deleted_at: string | null } | null;
+    } | null;
   };
-  const rows = (data ?? []) as unknown as Row[];
-  const pending = rows.filter((r) => r.status === "pending");
-  const done = rows.filter((r) => r.status !== "pending");
+  const pending = (waiting.data ?? []) as unknown as Row[];
+  const done = (decided.data ?? []) as unknown as Row[];
+  const removed = (r: Row) => Boolean(r.skus?.deleted_at || r.skus?.products?.deleted_at);
   const line = (r: Row) => (
     <div className="flex flex-col">
       <span className="font-medium text-ink">{r.skus?.products?.title ?? r.skus?.sku ?? "Unknown item"}</span>
@@ -62,12 +76,28 @@ export default async function ReturnsPage(props: PageProps<"/app/returns">) {
           <ul className="divide-y divide-line">
             {pending.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                {line(r)}
+                <div className="flex flex-col gap-1">
+                  {line(r)}
+                  {removed(r) ? (
+                    <span className="t-small text-ink-2">
+                      You removed this product, so it can't go back on sale.{" "}
+                      <a
+                        href="/app/catalogue?view=removed"
+                        className="font-semibold text-ink underline underline-offset-4"
+                      >
+                        Restore it
+                      </a>{" "}
+                      first, or choose Don't restock.
+                    </span>
+                  ) : null}
+                </div>
                 <form action={decideReturn} className="flex gap-2">
                   <input type="hidden" name="id" value={r.id} />
-                  <Button type="submit" name="decision" value="restock" size="sm">
-                    Put back on sale
-                  </Button>
+                  {removed(r) ? null : (
+                    <Button type="submit" name="decision" value="restock" size="sm">
+                      Put back on sale
+                    </Button>
+                  )}
                   <Button type="submit" name="decision" value="keep" tone="tertiary" size="sm">
                     Don't restock
                   </Button>

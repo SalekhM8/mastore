@@ -1,4 +1,5 @@
 import type { SessionResponse } from "@/contract/app-v1";
+import { ownerEmail } from "@/db/ops";
 import { appJson, appPreflight, appRoute } from "@/lib/app-api/context";
 
 /**
@@ -15,6 +16,8 @@ export const GET = appRoute(
       locked: ctx.locked,
       features: ctx.features,
       workspaces: ctx.workspaces,
+      // A member is shown who to ask for owner-only things; the owner's own login is no secret to the team.
+      ownerEmail: ctx.role === "owner" ? null : ((await ownerEmail(ctx.workspace.id))?.email ?? null),
     }),
   { allowLocked: true },
 );

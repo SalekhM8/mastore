@@ -71,7 +71,9 @@ export async function waitingCount(workspaceId: string): Promise<number> {
   const rows = await db()<{ n: number }[]>`
     select count(*)::int as n from public.channel_listings l
     join public.channel_accounts a on a.id = l.channel_account_id
-    where l.workspace_id = ${workspaceId} and not l.managed and l.sku_id is not null
+    join public.skus s on s.id = l.sku_id and s.deleted_at is null
+    join public.products p on p.id = s.product_id and p.deleted_at is null
+    where l.workspace_id = ${workspaceId} and not l.managed
       and l.status = 'active' and a.deleted_at is null`;
   return rows[0]?.n ?? 0;
 }

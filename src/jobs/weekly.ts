@@ -66,7 +66,12 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
     if (!w.owner_email) continue;
     const s = await salesSummary(w.id, from, to);
     const problems = await problemSummary(w.id, from, to);
-    const waiting = problems.disconnected.length + problems.openProblems + problems.returnsWaiting + problems.oversells;
+    const waiting =
+      problems.disconnected.length +
+      problems.openProblems +
+      problems.stoppedUpdates +
+      problems.returnsWaiting +
+      problems.oversells;
     if (s.orders === 0 && waiting === 0) {
       skipped++;
       continue;
@@ -92,6 +97,7 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
       previousRevenueMinor: prev.revenueMinor,
       disconnected: problems.disconnected.map((c) => CHANNEL_LABEL[c] ?? c),
       openProblems: problems.openProblems,
+      stoppedUpdates: problems.stoppedUpdates,
       returnsWaiting: problems.returnsWaiting,
       oversells: problems.oversells,
       salesPage: hasFeature(currentPlan(billingState(w), now), "dashboard"),

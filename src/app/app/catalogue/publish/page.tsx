@@ -4,7 +4,7 @@ import { PublishSelectedButton } from "@/components/app/PublishSelectedButton";
 import { ButtonLink, Card, Notice, PageHeader, Table, Td, Th } from "@/components/ui";
 import type { ChannelPlan } from "@/jobs/listing-plan";
 import { planAll, publishCell } from "@/lib/operations/publish-many";
-import { requireWorkspace } from "@/lib/workspace";
+import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { publishMany } from "../publish-actions";
 
 const TONE = {
@@ -50,7 +50,9 @@ export default async function BulkPublishPage(props: PageProps<"/app/catalogue/p
               Connect a marketplace
             </ButtonLink>
           ) : (
-            <p className="mt-2 t-small text-ink-2">Ask the workspace owner to connect one on Marketplaces.</p>
+            <p className="mt-2 t-small text-ink-2">
+              Ask {await ownerToAsk(workspace.id)} to connect one on Marketplaces.
+            </p>
           )}
         </Card>
       </div>

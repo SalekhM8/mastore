@@ -122,7 +122,7 @@ describe("Updates", () => {
       dismissible: true,
       open: { kind: "product", productId: f.productId },
     });
-    const revoked = u.problems.find((p) => p.title === "Etsy has disconnected");
+    const revoked = u.problems.find((p) => p.title === "Etsy needs reconnecting");
     expect(revoked).toMatchObject({ dismissible: false, open: { kind: "marketplaces", label: "Reconnect Etsy" } });
     expect(u.stopped).toEqual([
       expect.objectContaining({

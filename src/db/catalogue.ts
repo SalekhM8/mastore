@@ -145,16 +145,28 @@ export async function createPendingListing(input: {
   return row.id;
 }
 
-/** After the channel accepts the listing: record its id and mark it live. */
+/**
+ * After the channel accepts the listing: record its id and mark it live. False when the listing was
+ * ended in Mastore while the publish ran (its product was removed): the id is still recorded, so the
+ * caller can end it on the marketplace too.
+ */
 export async function finalizeCreatedListing(input: {
   listingId: string;
   externalListingId: string;
   externalIds: Readonly<Record<string, string>>;
   ledgerSeq: number;
   quantity: number;
-}): Promise<void> {
+}): Promise<boolean> {
   const sql = db();
   const model = input.externalIds.listingModel;
+  const ended = await sql`
+    update public.channel_listings
+    set external_listing_id = ${input.externalListingId}, external_ids = ${json(sql, input.externalIds)},
+        listing_model = ${model === "inventory" || model === "trading" ? model : null},
+        status = 'active', pushed_quantity = ${input.quantity}, pushed_at = now()
+    where id = ${input.listingId} and status = 'ended'
+    returning id`;
+  if (ended.length) return false;
   await sql`
     update public.channel_listings
     set external_listing_id = ${input.externalListingId}, external_ids = ${json(sql, input.externalIds)},
@@ -162,6 +174,7 @@ export async function finalizeCreatedListing(input: {
         status = 'active', managed = true, pushed_quantity = ${input.quantity}, pushed_at = now(),
         applied_ledger_seq = greatest(applied_ledger_seq, ${input.ledgerSeq}), last_error = null
     where id = ${input.listingId}`;
+  return true;
 }
 
 export interface ProductForListing {

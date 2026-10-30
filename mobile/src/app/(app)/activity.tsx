@@ -81,7 +81,9 @@ export default function Activity() {
             <Skeleton height={56} />
           </View>
         ) : items?.length === 0 ? (
-          <Text tone="ink2">No activity yet.</Text>
+          <Text tone="ink2">
+            No activity yet. Sales, stock changes and every update Mastore sends show here as they happen.
+          </Text>
         ) : undefined
       }
       ListFooterComponent={

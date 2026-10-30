@@ -32,7 +32,11 @@ export default async function ActivityPage(props: PageProps<"/app/sync/activity"
         description="Sales, stock changes and every update Mastore sent, newest first."
       />
       {rows.length === 0 ? (
-        <Empty>{page === 1 ? "No activity yet." : "Nothing older."}</Empty>
+        <Empty>
+          {page === 1
+            ? "No activity yet. Sales, stock changes and every update Mastore sends show here as they happen."
+            : "Nothing older."}
+        </Empty>
       ) : (
         <ActivityList rows={rows} />
       )}

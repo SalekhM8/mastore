@@ -31,7 +31,7 @@ describe("Home", () => {
       importedToCheck: 0,
       updatesWaiting: 0,
       needsAttention: 0,
-      // The resolved drift and the stopped update (shown under Needs attention) are not problems.
+      // The resolved drift and the stopped update (shown under Stopped updates) are not problems.
       problems: 1,
       returnsToDecide: 1,
     });
@@ -70,7 +70,7 @@ describe("Home", () => {
     // The web counts the imported listing in "Listings synced" only once managed.
     expect(home.stats.listingsSynced).toBe(2);
     expect(home.cancelRequests).toEqual([
-      { channel: "ebay", channelName: "eBay", orderId: "206-1", title: expect.any(String) },
+      { channel: "ebay", channelName: "eBay", orderId: "206-1", line: "line-1", title: expect.any(String) },
     ]);
     expect(home.activity[0]).toMatchObject({ message: "Stock set to 3", by: `${member}@test.local` });
     expect(home.activity[1].by).toBeNull();

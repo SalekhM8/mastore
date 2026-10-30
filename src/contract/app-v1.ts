@@ -32,6 +32,16 @@ export interface SessionResponse {
   /** What to show. Never a plan name or price (store rules). */
   features: readonly Feature[];
   workspaces: readonly { id: string; name: string }[];
+  /** For a member: the owner's email, so "ask the owner" can say who. Null for the owner. Missing in an older cached session. */
+  ownerEmail?: string | null;
+}
+
+/**
+ * Who a member should ask, named when known: "the workspace owner, sam@shop.co.uk,". Shared by the
+ * web and the app so the wording never drifts. Reads on inside a sentence ("Ask … to reconnect it").
+ */
+export function theOwner(email: string | null | undefined): string {
+  return email ? `the workspace owner, ${email},` : "the workspace owner";
 }
 
 /** The app sends the workspace it last chose here. It only picks among the user's own. */
@@ -62,8 +72,17 @@ export interface HomeResponse {
     returnsToDecide: number;
   };
   /** Orders the buyer asked to cancel that the marketplace has not confirmed yet. */
-  cancelRequests: { channel: string; channelName: string; orderId: string; title: string | null }[];
+  cancelRequests: CancelRequest[];
+  /** Connected marketplaces failing a check, as Marketplaces words them. Missing from an older server. */
+  trouble?: MarketplaceTrouble[];
   activity: ActivityItem[];
+}
+
+/** A connected marketplace failing a health check: "Can't read your orders: …" lines. */
+export interface MarketplaceTrouble {
+  accountId: string;
+  channelName: string;
+  lines: string[];
 }
 
 /** A listing as the Products list shows it: a chip with a dot, and whether a swipe can end it. */
@@ -335,6 +354,8 @@ export interface CancelRequest {
   channel: string;
   channelName: string;
   orderId: string;
+  /** The order line, for "I've dealt with it" (POST cancel-requests/settle). */
+  line: string;
   title: string | null;
 }
 
@@ -379,11 +400,15 @@ export interface ProblemItem {
     | { kind: "marketplaces"; label: string }
     | { kind: "importCheck"; label: string }
     | null;
+  /** A second way to close it: disconnecting a marketplace the seller no longer sells on. Owner only. */
+  alternative: { kind: "disconnect"; accountId: string; label: string } | null;
   note: string | null;
   dismissible: boolean;
 }
 
 export interface UpdatesResponse {
+  /** As Home's: connected marketplaces failing a check. Missing from an older server. */
+  trouble?: MarketplaceTrouble[];
   problems: ProblemItem[];
   stopped: {
     id: string;
@@ -422,6 +447,8 @@ export interface ReturnItem {
   title: string;
   /** "eBay · order 12-3456 · ×1 · 12 Oct, 15:35 · Not as described" */
   line: string;
+  /** The product was removed in Mastore: it can't go back on sale until restored. */
+  removed: boolean;
 }
 
 /** One connected marketplace, as the web's Marketplaces row shows it. */
