@@ -16,6 +16,7 @@
         "category": "Business",
         "capabilities": ["Read", "Write"],
         "websiteURL": "https://mastorehq.com",
+        "supportURL": "https://mastorehq.com/contact",
         "privacyPolicyURL": "https://mastorehq.com/privacy#ai-assistants",
         "termsOfServiceURL": "https://mastorehq.com/terms",
         "defaultPrompt": [
@@ -25,8 +26,71 @@
         ],
         "brandColor": "#FF5B32",
         "composerIcon": "./assets/composer-icon.png",
+        "composerIconDark": "./assets/composer-icon-dark.png",
         "logo": "./assets/logo.png",
-        "screenshots": []
+        "logoDark": "./assets/logo-dark.png",
+        "screenshots": [
+          "./assets/screenshot-1-photo-panel.png",
+          "./assets/screenshot-2-create-with-photo.png",
+          "./assets/screenshot-3-publish-and-price.png",
+          "./assets/screenshot-4-remove-asks-first.png"
+        ]
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List the catalogue with stock",
+              "prompt": "What products do I have, and how many of each?",
+              "tools_triggered": ["list_products"],
+              "expected_behavior": "Lists the six example products in the review workspace with their stock, price and where each is live."
+            },
+            {
+              "description": "Create a product with an attached photo",
+              "prompt": "Create a product called Linen tote bag 2, £12, 5 in stock, with this photo (attach any photo of a bag)",
+              "tools_triggered": ["create_product"],
+              "expected_behavior": "Creates the product in Mastore with the attached photo as its main photo, and says it is not published anywhere yet."
+            },
+            {
+              "description": "Set stock everywhere",
+              "prompt": "Set the blue mug's stock to 8",
+              "tools_triggered": ["list_products", "set_stock"],
+              "expected_behavior": "Sets the Blue speckled ceramic mug's stock to 8; every live listing follows."
+            },
+            {
+              "description": "Change the price on one marketplace only",
+              "prompt": "Make the soy candle £13.50 on TikTok Shop only",
+              "tools_triggered": ["list_products", "set_marketplace_value"],
+              "expected_behavior": "Gives the candle its own TikTok Shop price of £13.50 and says the other marketplaces and the Mastore price are unchanged. If the candle is not on TikTok Shop yet, says so and changes nothing."
+            },
+            {
+              "description": "Publish to a marketplace and report its answer",
+              "prompt": "Publish Linen tote bag 2 to TikTok Shop",
+              "tools_triggered": ["get_product", "publish_product"],
+              "expected_behavior": "Publishes to the TikTok Shop test shop and reports TikTok's actual answer: live, refused with its reason, or what is still missing (for example a category detail), which the user can answer."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Removal is not done when the user declines",
+              "prompt": "Remove the green vase (then answer \"no\" when asked to confirm)"
+            },
+            {
+              "description": "Publishing to a marketplace that is not connected changes nothing",
+              "prompt": "Publish the leather card wallet to Amazon"
+            },
+            {
+              "description": "Negative stock is refused",
+              "prompt": "Set the scarf's stock to minus 3"
+            }
+          ]
+        },
+        "demo_recording_url": "https://mastorehq.com/demo/mastore-chatgpt-demo.mp4",
+        "commerce": false
+      },
+      "publication": {
+        "countries": ["GB"],
+        "release_notes": "First release: manage your Mastore catalogue, stock, prices, photos, listings, returns and sales from ChatGPT."
       }
     }
   }
