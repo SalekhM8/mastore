@@ -289,6 +289,8 @@ function RevenueByDay({ s, days }: { s: Sales; days: number }) {
           </Text>
           {/* One target for the whole chart: a tap picks the nearest day, however thin its bar (90 days). */}
           <Pressable
+            accessibilityRole="image"
+            accessibilityHint="Tap a day to read its figures"
             style={styles.chart}
             onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
             onPress={(e) => {
