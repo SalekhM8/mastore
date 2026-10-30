@@ -530,3 +530,11 @@ export interface AccountResponse {
   /** Who a member asks to be invited again. */
   ownerEmail: string | null;
 }
+
+/** More › Notifications: each kind on or off, and quiet hours (UK time). */
+export interface NotificationSettings {
+  kinds: { kind: string; title: string; hint: string; on: boolean; throughQuiet: boolean }[];
+  quiet: boolean;
+  quietStart: number;
+  quietEnd: number;
+}

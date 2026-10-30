@@ -1,4 +1,9 @@
 import type { SessionResponse } from "@contract/app-v1";
+import { forgetCache, readCache, saveCache } from "./cache";
+
+/** The cache key for who is signed in (not a workspace: it says which workspace). */
+const ME = "me";
+
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { isAuthApiError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import * as SecureStore from "expo-secure-store";
@@ -6,6 +11,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { AppState, Platform } from "react-native";
 import { ApiError, api, chooseWorkspace } from "./api";
 import { forgetUnlock } from "./biometric";
+import { forgetThisPhone, registerThisPhone } from "./notifications";
 import { AUTH_KEY, forgetPreviousInstall, secureStorage, supabase } from "./supabase";
 
 const WORKSPACE_KEY = "mastore.workspace";
@@ -101,11 +107,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const me = await api<SessionResponse>("session");
       chooseWorkspace(me.workspace.id);
       apply({ status: "ready", me });
+      saveCache(ME, "session", me);
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError("server", "Mastore couldn't load just now.");
       if (err.code === "unauthenticated") return; // api() signed out; the auth event moves us on
-      if (err.code === "no_session") {
-        apply((await hasStoredSession()) ? OFFLINE : { status: "signedOut" });
+      const stored = err.code === "no_session" ? await hasStoredSession() : true;
+      if (err.code === "no_session" && !stored) {
+        apply({ status: "signedOut" });
+        return;
+      }
+      // Offline (or a token that can't be refreshed offline): open on what the phone last saw,
+      // read-only; each screen says it is offline and from when. Nothing saved: the offline screen.
+      if (err.code === "offline" || err.code === "no_session") {
+        const cached = readCache<SessionResponse>(ME, "session");
+        if (cached) {
+          chooseWorkspace(cached.data.workspace.id);
+          apply({ status: "ready", me: cached.data });
+        } else apply(OFFLINE);
         return;
       }
       apply({ status: "problem", code: err.code, message: err.message });
@@ -123,13 +141,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     generation.current++;
     if (auth.event === "SIGNED_OUT") {
       chooseWorkspace(null);
+      // However it ended (signed out here, elsewhere, or the session was revoked): nothing stays.
+      void forgetCache();
       setState({ status: "signedOut" });
       return;
     }
-    // No usable session at launch: signed out, or signed in but offline with an expired token.
+    // No usable session at launch: signed out, or signed in but offline with an expired token. Then
+    // open on what the phone last saw, read-only, if anything.
     const gen = generation.current;
     hasStoredSession().then((stored) => {
-      if (gen === generation.current) setState(stored ? OFFLINE : { status: "signedOut" });
+      if (gen !== generation.current) return;
+      if (!stored) {
+        setState({ status: "signedOut" });
+        return;
+      }
+      const cached = readCache<SessionResponse>(ME, "session");
+      if (cached) {
+        chooseWorkspace(cached.data.workspace.id);
+        setState({ status: "ready", me: cached.data });
+      } else setState(OFFLINE);
     });
   }, [auth, load]);
 
@@ -199,15 +229,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return "Couldn't send the email just now. Please try again.";
       },
       async signOut() {
+        // While the session still works: this phone stops getting notifications (never waits long).
+        await Promise.race([forgetThisPhone(), new Promise((r) => setTimeout(r, 4000))]);
         generation.current++;
         await writeChosen(null);
         await forgetUnlock();
+        await forgetCache();
         await supabase.auth.signOut({ scope: "local" });
       },
       async switchWorkspace(id) {
         await writeChosen(id);
         chooseWorkspace(id);
         await load();
+        // Notifications follow the workspace shown.
+        void registerThisPhone();
       },
       reload: load,
     }),

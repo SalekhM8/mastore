@@ -67,6 +67,8 @@ const serverSchema = z.object({
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Resend API key for Mastore's own emails (trial, plan, weekly). Unset means emails are skipped and logged. */
   RESEND_API_KEY: z.string().optional(),
+  /** Expo's push service: optional, for "enhanced push security" once switched on in the Expo project. */
+  EXPO_ACCESS_TOKEN: z.string().optional(),
   /** Sender for those emails. The domain must be verified in Resend. */
   EMAIL_FROM: z.string().default("Mastore <hello@mastorehq.com>"),
   /** Where replies go: the founder's inbox, so "reply to this email" reaches a person. */

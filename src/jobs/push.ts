@@ -18,9 +18,11 @@ import { syncStopped } from "@/db/sync-stop";
 import type { Channel, PushResult } from "@/domain/channels/types";
 import { bufferFor, shownQuantity } from "@/domain/ledger/buffer";
 import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "@/domain/listings/own-fields";
+import { notification } from "@/domain/notifications";
 import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
 import { reportSignInLost } from "./alerts";
+import { pushNotify } from "./app-notify";
 import { EVENTS, inngest, PushRequestedData } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
@@ -303,7 +305,7 @@ export async function runPushJob(
           channelListingId: listing.id,
           details: { job_id: jobId, error: transition.error, kind: job.kind },
         });
-        if (incident.fresh)
+        if (incident.fresh) {
           await logActivity({
             workspaceId: job.workspace_id,
             channelAccountId: job.channel_account_id,
@@ -312,6 +314,8 @@ export async function runPushJob(
             message: `${label} turned down the update for ${title}: ${sentence(transition.error.message)} Fix it on the product, then press Retry on Updates.`,
             context: { job_id: jobId },
           });
+          await pushNotify(job.workspace_id, notification.updateStopped({ marketplace: label, title }));
+        }
       } else {
         const incident = await raiseIncident({
           workspaceId: job.workspace_id,
@@ -322,7 +326,7 @@ export async function runPushJob(
           channelListingId: listing.id,
           details: { job_id: jobId, error: transition.error, kind: job.kind },
         });
-        if (incident.fresh)
+        if (incident.fresh) {
           await logActivity({
             workspaceId: job.workspace_id,
             channelAccountId: job.channel_account_id,
@@ -331,6 +335,8 @@ export async function runPushJob(
             message: `${label} did not answer after ${transition.error.attempt} tries, so the update for ${title} has stopped. Press Retry on Updates when ${label} is working again.`,
             context: { job_id: jobId },
           });
+          await pushNotify(job.workspace_id, notification.updateStopped({ marketplace: label, title }));
+        }
       }
       // A publish that can never finish must not leave the listing on "Publishing…": mark it failed with the
       // reason, so the seller sees why and can publish again once it is fixed.

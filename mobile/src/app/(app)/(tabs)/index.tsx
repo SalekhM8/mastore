@@ -9,6 +9,7 @@ import { colour, radius, space } from "../../../theme/tokens";
 import { Button } from "../../../ui/Button";
 import { CancelRequests } from "../../../ui/CancelRequests";
 import { IconAlert, IconArrowRight, IconBell, IconChevron, IconLink, IconSync, IconTag } from "../../../ui/icons";
+import { NotifyOffer } from "../../../ui/NotifyOffer";
 import { Card, Notice, Screen, Skeleton } from "../../../ui/primitives";
 import { Stat, useStatWidth } from "../../../ui/Stat";
 import { Text } from "../../../ui/Text";
@@ -45,6 +46,7 @@ export default function Home() {
       </Text>
       {flash ? <Notice kind={flash.kind}>{flash.text}</Notice> : null}
       <UnlockOffer />
+      <NotifyOffer />
       {screen.status === "loading" ? <HomeLoading /> : null}
       {screen.status === "error" ? (
         <>
@@ -54,7 +56,9 @@ export default function Home() {
       ) : null}
       {screen.status === "ready" ? (
         <>
-          {screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}
+          {screen.error ? (
+            <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
+          ) : null}
           <HomeBody home={screen.data} />
         </>
       ) : null}

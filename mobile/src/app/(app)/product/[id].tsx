@@ -67,7 +67,9 @@ export default function Product() {
       ) : null}
       {screen.status === "ready" ? (
         <>
-          {screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}
+          {screen.error ? (
+            <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
+          ) : null}
           <ProductBody p={screen.data} onChanged={() => void reloadRef.current()} />
         </>
       ) : null}

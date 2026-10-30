@@ -44,7 +44,9 @@ export default function Removed() {
       ) : null}
       {screen.status === "ready" ? (
         <>
-          {screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}
+          {screen.error ? (
+            <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
+          ) : null}
           {screen.data.items.length === 0 ? (
             <Card style={styles.empty}>
               <IconTrash size={40} color={colour.orange600} />

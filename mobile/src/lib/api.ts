@@ -1,4 +1,5 @@
 import { type AppErrorBody, type AppErrorCode, WORKSPACE_HEADER } from "@contract/app-v1";
+import NetInfo from "@react-native-community/netinfo";
 import { config } from "./config";
 import { supabase } from "./supabase";
 
@@ -16,6 +17,7 @@ export class ApiError extends Error {
 const TIMEOUT_MS = 15_000;
 
 const OFFLINE = "You're offline, or the connection is too slow. Check it and try again.";
+const NOT_SENT = "You're offline, so nothing was sent. Try again once you're connected.";
 const MAYBE_DONE =
   "The connection dropped, so Mastore may or may not have made that change. Pull down to check before trying again.";
 
@@ -52,8 +54,10 @@ export async function api<T>(path: string, init: { method?: "GET" | "POST"; body
       signal: abort.signal,
     });
   } catch {
-    // A change may have reached Mastore before the connection dropped: never invite a blind retry.
-    throw new ApiError("offline", init.method === "POST" ? MAYBE_DONE : OFFLINE);
+    if (init.method !== "POST") throw new ApiError("offline", OFFLINE);
+    // No connection at all: nothing went. A connection that dropped mid-way: it may have.
+    const net = await NetInfo.fetch().catch(() => null);
+    throw new ApiError("offline", net?.isConnected === false ? NOT_SENT : MAYBE_DONE);
   } finally {
     clearTimeout(timer);
   }

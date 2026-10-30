@@ -2,10 +2,12 @@ import { setAccountStatus } from "@/db/channel-accounts";
 import { claimEmail, releaseEmail } from "@/db/lifecycle";
 import { logActivity, ownerEmail, raiseIncident } from "@/db/ops";
 import type { Channel } from "@/domain/channels/types";
+import { notification } from "@/domain/notifications";
 import { renderAlert } from "@/emails/lifecycle";
 import { sendEmail } from "@/lib/email";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
+import { pushNotify } from "./app-notify";
 import { CHANNEL_LABEL } from "./connectors";
 
 /**
@@ -27,6 +29,14 @@ export async function alertOwner(
       },
 ): Promise<void> {
   const log = withContext({ workspaceId: input.workspaceId, channel: "email" });
+  // The phones too: once per problem, as the email (this runs only for a new incident).
+  const marketplace = CHANNEL_LABEL[input.channel];
+  await pushNotify(
+    input.workspaceId,
+    input.kind === "disconnected"
+      ? notification.disconnected({ marketplace })
+      : notification.oversell({ marketplace, title: input.productTitle ?? "An item" }),
+  );
   try {
     const owner = await ownerEmail(input.workspaceId);
     if (!owner) return;

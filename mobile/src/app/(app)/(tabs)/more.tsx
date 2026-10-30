@@ -38,6 +38,7 @@ export default function More() {
           [
             ["Team", "/team"],
             ["Account", "/account"],
+            ["Notifications", "/notifications"],
             ["Help", "/help"],
           ] as const
         ).map(([label, href], i) => (

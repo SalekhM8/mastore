@@ -17,8 +17,10 @@ import { createReturnRequest } from "@/db/returns";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
 import { planInbound } from "@/domain/ledger/inbound";
+import { notification } from "@/domain/notifications";
 import { withContext } from "@/lib/log";
 import { alertOwner, reportSignInLost } from "./alerts";
+import { productOfSku, pushNotify } from "./app-notify";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { followListingDetails } from "./follow-details";
@@ -131,6 +133,10 @@ export async function processInbound(
             cancel_requested_line: plan.externalLineId,
           },
         });
+        await pushNotify(
+          account.workspace_id,
+          notification.cancelRequest({ marketplace: label, orderId: plan.externalOrderId, title: item ?? null }),
+        );
         summary.applied++;
         continue;
       }
@@ -286,6 +292,10 @@ export async function processInbound(
               level: "warn",
               message: `${label}: ${plan.quantityDelta} × ${(await productTitleForSku(skuId)) ?? "item"} returned on order ${plan.externalOrderId}. Check it, then choose on Returns whether to put it back on sale.`,
             });
+            await pushNotify(
+              account.workspace_id,
+              notification.returned({ marketplace: label, title: (await productTitleForSku(skuId)) ?? "An item" }),
+            );
           } else summary.duplicates++;
           continue;
         }
@@ -360,6 +370,19 @@ export async function processInbound(
           }.`,
           context: { event_seq: result.event_seq, external_order_id: plan.externalOrderId, source },
         });
+        // A sale that sold after it had sold out is told once, as "sold twice" (alertOwner below).
+        if (plan.kind === "sale" && !result.incident_id) {
+          await pushNotify(
+            account.workspace_id,
+            notification.sale({
+              marketplace: label,
+              quantity: Math.abs(quantityDelta),
+              title: item === "item" ? "An item" : item,
+              left: Math.max(Number(result.on_hand), 0),
+              productId: await productOfSku(skuId),
+            }),
+          );
+        }
         if (result.incident_id) {
           summary.oversells++;
           await logActivity({

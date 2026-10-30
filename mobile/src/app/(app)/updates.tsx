@@ -52,7 +52,9 @@ export default function Updates() {
       ) : null}
       {screen.status === "ready" ? (
         <>
-          {screen.error ? <Notice kind="error">{screen.error.message}</Notice> : null}
+          {screen.error ? (
+            <Notice kind={screen.error.code === "offline" ? "info" : "error"}>{screen.error.message}</Notice>
+          ) : null}
           <Section title="Problems">
             {screen.data.problems.length === 0 ? (
               <Empty text="No problems. Mastore tells you here if something needs you." />

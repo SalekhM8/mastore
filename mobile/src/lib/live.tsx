@@ -1,3 +1,4 @@
+import NetInfo from "@react-native-community/netinfo";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
@@ -55,10 +56,20 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     const app = AppState.addEventListener("change", (s) => {
       if (s === "active") bump();
     });
+    // Back online after being offline: every screen showing the phone's copy loads the real data.
+    let wasOffline = false;
+    const net = NetInfo.addEventListener((n) => {
+      if (n.isConnected === false) wasOffline = true;
+      else if (n.isConnected && wasOffline) {
+        wasOffline = false;
+        bump();
+      }
+    });
     return () => {
       stopped = true;
       auth.subscription.unsubscribe();
       app.remove();
+      net();
       if (pending.current) clearTimeout(pending.current);
       if (channel) void supabase.removeChannel(channel);
     };
