@@ -244,3 +244,21 @@ describe("imports", () => {
     expect(row?.s).toBe("done");
   });
 });
+
+describe("a whole tick", () => {
+  it("sends due pushes, sweeps webhooks and runs what is due, and a second tick at once repeats nothing", async () => {
+    const { tick } = await import("@/jobs/tick");
+    const j = await queuedStockJob(`tick-${randomUUID()}`);
+    const now = new Date();
+    const first = await tick(now);
+    expect(first).toHaveProperty("push");
+    expect(first).toHaveProperty("webhooks");
+    const [row] = await sql`select status from public.push_jobs where id = ${j.jobId}`;
+    expect(row?.status).toBe("succeeded");
+    const again = await tick(now);
+    const scheduledAgain = Object.keys(again).filter(
+      (k) => !["push", "webhooks", "imports", "stuck-pushes"].includes(k),
+    );
+    expect(scheduledAgain).toEqual([]);
+  });
+});
