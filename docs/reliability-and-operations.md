@@ -4,7 +4,7 @@ Status: v1 draft, 9 September 2026. Owner: Salekh. Review cadence: monthly until
 
 This document is the bar. The core promise is "a sale anywhere updates everywhere in seconds and you never oversell". Every number below is either a **target we chose** (marked *target*) or a **limit a vendor imposes** (marked *vendor*). When they conflict, the vendor limit wins and the target moves.
 
-Stack assumed: Next.js App Router on Vercel, Supabase Postgres with PITR, Inngest for jobs, webhooks, retries, throttling and cron, Stripe, Resend, PostHog.
+Stack assumed: Next.js App Router on Vercel, Supabase Postgres with PITR, background jobs run by the app itself and woken by Supabase pg_cron (section 3), Stripe, Resend, PostHog.
 
 ---
 
@@ -81,7 +81,7 @@ The table is **append only**: no UPDATE or DELETE grants on `ledger_events` for 
 
 ### Exactly-once effect under at-least-once delivery
 
-Every marketplace retries webhooks; Inngest retries steps. The rule that makes this safe: **inserting a ledger event is the only side effect that matters, and it is guarded by a unique index.** The insert, the per-SKU `seq` assignment, the `sku_stock` update and the `push_jobs` outbox rows happen in **one Postgres transaction**:
+Every marketplace retries webhooks; the job runner retries work that stopped. The rule that makes this safe: **inserting a ledger event is the only side effect that matters, and it is guarded by a unique index.** The insert, the per-SKU `seq` assignment, the `sku_stock` update and the `push_jobs` outbox rows happen in **one Postgres transaction**:
 
 1. `SELECT ... FROM sku_stock WHERE sku_id = $1 FOR UPDATE` (serialises per SKU)
 2. `INSERT INTO ledger_events ... ON CONFLICT (workspace_id, idempotency_key) DO NOTHING RETURNING id, seq`
@@ -89,9 +89,9 @@ Every marketplace retries webhooks; Inngest retries steps. The rule that makes t
 4. `UPDATE sku_stock SET quantity = quantity + delta, last_seq = seq`
 5. If `on_hand` would go below 0: still insert the sale (it happened), let the projection go negative so the seller sees exactly how many buyers are owed, clamp `desired_quantity` on every channel to 0, and insert an `incidents` row of kind `oversell` in the same transaction.
 6. `INSERT INTO push_jobs` one row per **other** connected channel account for that SKU with `target_quantity = new quantity` and `sku_seq = seq`. For a unique item (quantity 1 → 0) the job kind is `delist`.
-7. Commit. Then, and only then, `inngest.send("push.requested", { job_ids })`.
+7. Commit. Then, and only then, hand the shops' lanes to the job runner (`requestPushes`, run after the response).
 
-If the process dies between commit and the send, an Inngest cron every 60 s picks up `push_jobs` with `state = pending` and `created_at < now() - 60s` and sends them. This is the outbox pattern: the job row is the durable intent, the event is a hint.
+If the process dies between commit and the send, the job runner's minute tick finds the due `push_jobs` and sends them. This is the outbox pattern: the job row is the durable intent, the hand-off is a hint.
 
 ### Projection and cache
 
@@ -99,13 +99,25 @@ If the process dies between commit and the send, an Inngest cron every 60 s pick
 
 ---
 
-## 3. Outbound push queue on Inngest
+## 3. Job runner and the outbound push queue
 
-**One Inngest function per channel**: `push.ebay`, `push.amazon`, `push.tiktok`, `push.depop`, `push.etsy`, `push.onbuy`, `push.vinted`. A router function fans `push.requested` out by channel. Connectors are isolated: a TikTok outage cannot block eBay pushes because they are different functions with different concurrency pools.
+**Changed 3 Nov 2026: Inngest removed.** Its free plan allows 50,000 runs a month and Mastore's schedule used about 40,000 a day, so every job stopped on 3 Nov at 14:01. Mastore now runs its own jobs; nothing here depends on a third-party queue.
+
+How work runs (`src/jobs/runner.ts`, `src/jobs/tick.ts`):
+
+- **Every piece of work is a row first**: `push_jobs`, `webhook_events`, an import marked `queued` in `channel_accounts.account_settings`. Nothing is only in memory.
+- **Right away, after the response.** The request that creates the work (a sale's webhook, the seller's stock change, Import) hands it to Next's `after()`, so the marketplace or seller gets their answer first and the work runs straight after in the same function (`maxDuration` 300 s).
+- **Once a minute, Supabase pg_cron** (`mastore-jobs-tick`) calls `private.request_jobs_tick()`, which posts to `/api/jobs/tick` with pg_net and the shared secret from Vault (`jobs_tick_url`, `jobs_tick_secret`; `JOBS_CRON_SECRET` on Vercel). The tick answers 202 and runs: due push lanes, webhook receipts not processed after a minute, imports queued or stopped, stuck stock updates, and every scheduled job whose time has come.
+- **Leases** in `private.job_runs` stop two runs of the same job, lane or import at once across functions. A lease outlasts the longest honest run, so a function that dies frees it on its own.
+- **Schedules** live in code (`SCHEDULE` in `src/jobs/tick.ts`), cron syntax, same times as before. `last_slot` records the scheduled time each job last finished: a run missed while the runner was away happens once when it is back, never once per missed minute. A failed or stopped run is tried twice, then skipped to the next time.
+- **Stuck work**: a stock, price or detail push left `running` for 10 minutes goes back in the queue (sending it again is safe; it sets a value). Publishes and ends are not resent, because the marketplace may have acted. A webhook receipt is tried up to 5 times, then marked `failed`; one waiting on a kill switch or stopped sync is set aside (5 min, 1 h) without counting as a try.
+- **Local development** has no pg_cron calling localhost: `pnpm jobs:dev` posts to the local tick once a minute.
+
+**One lane per shop** (per app for Etsy). Lanes run side by side; within a lane jobs go one at a time, most urgent first, spaced so the lane stays inside the channel's throttle below. A lane is leased, so a sale's own run and the minute tick never send to one shop at once. Connectors are isolated: a TikTok outage cannot block eBay pushes because they are different lanes.
 
 ### Concurrency and throttle keys
 
-| Channel | Concurrency key | Concurrency limit | Throttle (Inngest `throttle`) | Basis |
+| Channel | Lane | Concurrency limit (documented; lanes run one at a time) | Throttle (spacing between jobs in a lane) | Basis |
 |---|---|---|---|---|
 | eBay | `channel_account_id` | 2 | 20 per 10 s per account | *target*; Inventory API allows 2M/day per app *vendor* |
 | Amazon | `channel_account_id` | 1 | 4 per second per account, burst 5 | Listings 5/s burst 5 *vendor* |
@@ -119,7 +131,7 @@ Etsy is the only channel where the limit is per **app** not per seller. At 50 Et
 
 ### Retry policy
 
-Inngest step retries: **6 attempts**, backoff `min(2^attempt × 2 s, 300 s)` plus jitter of ±30%. So roughly 2 s, 4 s, 8 s, 16 s, 32 s, 64 s → 5 min cap. Total worst case ≈ 7 minutes before terminal failure.
+Retries are counted in `push_jobs` (attempts, next_attempt_at): **6 attempts**, backoff `min(2^attempt × 2 s, 300 s)` plus jitter of ±30%. So roughly 2 s, 4 s, 8 s, 16 s, 32 s, 64 s → 5 min cap. Total worst case ≈ 7 minutes before terminal failure.
 
 | Response | Classification | Action |
 |---|---|---|
@@ -165,16 +177,16 @@ One route per channel: `/api/webhooks/ebay`, `/api/webhooks/tiktok`, etc. Every 
 
 1. **Read raw body** (needed for signature verification; Next.js must not parse it first).
 2. **Insert into `webhook_receipts`** `(channel, external_id, signature, headers, body, received_at)` with `UNIQUE (channel, external_id)`. On conflict, return 200 immediately: this is a vendor retry we already have.
-3. **Send one Inngest event** `webhook.received` with the receipt id.
+3. **Hand the receipt id to the job runner** (`after()`); the minute tick processes any receipt still `received` after a minute.
 4. **Return 200** (eBay account deletion accepts 200/201/202/204; TikTok and Depop want 200).
 
 Nothing else. No signature verification, no business logic, no channel API calls in the request path. If Postgres is down the route returns 503 and the vendor retries, which is what we want.
 
-**Verification happens in the Inngest function**, not the route, so a bad signature never delays the ack and a spike of forged requests only burns cheap inserts. Verification uses the channel's method: eBay `X-EBAY-SIGNATURE` with cached public key (1 hour TTL), TikTok HMAC of app secret, Depop `X-Depop-Signature`, Etsy signing secret, Vinted `X-Vpi-Webhook-Hmac-Sha256` over `timestamp.body` with 5-minute replay window. Failed verification: mark receipt `rejected`, count it, never process.
+**Verification happens in the ingest job after the response**, not in the route, so a bad signature never delays the ack and a spike of forged requests only burns cheap inserts. Verification uses the channel's method: eBay `X-EBAY-SIGNATURE` with cached public key (1 hour TTL), TikTok HMAC of app secret, Depop `X-Depop-Signature`, Etsy signing secret, Vinted `X-Vpi-Webhook-Hmac-Sha256` over `timestamp.body` with 5-minute replay window. Failed verification: mark receipt `rejected`, count it, never process.
 
 **Bursts.**
 
-- eBay account deletion can send up to ~1,500 notifications a day *vendor*. Each is one insert and one Inngest event. Processing (delete user data) is a separate function with concurrency 5. Deletion must complete within the retention promise, not within seconds.
+- eBay account deletion can send up to ~1,500 notifications a day *vendor*. Each is one insert and one hand-off to the job runner. Processing (delete user data) is a separate job. Deletion must complete within the retention promise, not within seconds.
 - A viral TikTok item: 500 orders in 5 minutes = ~2 webhooks/s. Vercel handles this trivially. The ledger transaction per event is ~5 ms with the per-SKU row lock, so 500 events serialise in ~3 s. The outbox coalescing means other channels receive a handful of pushes, not 500.
 - `webhook_receipts` is partitioned by month and rows older than 90 days are dropped (body retained in the ledger's `external_ref` where it matters).
 
@@ -184,7 +196,7 @@ The eBay marketplace account deletion challenge (`GET ?challenge_code=`) lives o
 
 ## 5. Reconciliation
 
-Webhooks are best effort on every channel (eBay, TikTok and Depop say so in their docs). Reconciliation is the safety net and runs as Inngest cron per channel account.
+Webhooks are best effort on every channel (eBay, TikTok and Depop say so in their docs). Reconciliation is the safety net and runs on the job runner's schedule per channel (section 3).
 
 | Channel | Orders poll | Listings/stock poll | Basis |
 |---|---|---|---|
@@ -212,19 +224,19 @@ Webhooks are best effort on every channel (eBay, TikTok and Depop say so in thei
 
 Two layers.
 
-**Layer 1: Inngest throttle and concurrency** (section 3) enforce per-account and per-app ceilings mechanically.
+**Layer 1: push lanes** (section 3) enforce per-account and per-app ceilings mechanically.
 
-**Layer 2: a `rate_budgets` table** for daily quotas that Inngest throttle windows cannot express (eBay Trading 5,000/day per app *vendor*, Etsy 10,000/day per app *vendor*, OnBuy 12,000 GET/day per seller *vendor*). Row per `(scope, window_start)` with `used` incremented in the same transaction as the job marking `running`. A job that would exceed 90% of a daily budget is deferred to `window_start + 1 day` unless it is priority `critical`.
+**Layer 2: a `rate_budgets` table** for daily quotas that lane spacing cannot express (eBay Trading 5,000/day per app *vendor*, Etsy 10,000/day per app *vendor*, OnBuy 12,000 GET/day per seller *vendor*). Row per `(scope, window_start)` with `used` incremented in the same transaction as the job marking `running`. A job that would exceed 90% of a daily budget is deferred to `window_start + 1 day` unless it is priority `critical`.
 
 **Priority classes.**
 
 | Priority | Examples | Behaviour |
 |---|---|---|
-| critical | delist after sale of a unique item, quantity set to 0, drift correction in the oversell direction | separate Inngest function with its own concurrency pool so it is never queued behind bulk work; may spend the last 10% of a daily budget |
+| critical | delist after sale of a unique item, quantity set to 0, drift correction in the oversell direction | sent first in its lane (priority order) so it is never queued behind bulk work; may spend the last 10% of a daily budget |
 | normal | quantity decrement N→N−1, price change, order poll | standard queue |
-| bulk | initial import, listing publish, photo upload, taxonomy refresh | separate function, concurrency 1 per account, throttled to 25% of the account's rate, pauses entirely if any critical job for that account has waited more than 10 s |
+| bulk | initial import, listing publish, photo upload, taxonomy refresh | separate job, concurrency 1 per account, throttled to 25% of the account's rate, pauses entirely if any critical job for that account has waited more than 10 s |
 
-**Bulk import of 2,000 listings.** Chunked into pages of 100 (eBay) or 20 (Amazon catalog lookups are 2/s *vendor*). Each chunk is one Inngest step so progress survives a restart. The import function checks `push_jobs` for the same account before every chunk and yields if critical work is waiting. At eBay's rate that is ~2,000 listings in 4 to 6 minutes; at Amazon ~17 minutes. The seller sees a progress bar with the count and can navigate away. Photos are fetched lazily after listings, at bulk priority, so the margin table can appear before photos finish.
+**Bulk import of 2,000 listings.** Chunked into pages of 100 (eBay) or 20 (Amazon catalog lookups are 2/s *vendor*). Progress is recorded after each chunk; an import that stops is started again by the tick and skips what it already linked. The import function checks `push_jobs` for the same account before every chunk and yields if critical work is waiting. At eBay's rate that is ~2,000 listings in 4 to 6 minutes; at Amazon ~17 minutes. The seller sees a progress bar with the count and can navigate away. Photos are fetched lazily after listings, at bulk priority, so the margin table can appear before photos finish.
 
 ---
 
@@ -288,13 +300,13 @@ products (workspace_id, updated_at desc, id desc)
 
 **N+1 prohibition.** Every list endpoint is covered by a test that asserts query count ≤ 3 using a pg query counter. Relations are loaded with joins or `IN` batches, never per row. Server components fetch once at the top of the tree.
 
-**Photo pipeline.** Upload goes straight to Supabase Storage via signed URL (never through a Vercel function; 4.5 MB body limit *vendor* and it wastes compute). An Inngest function generates variants on upload: original (kept), 1600 px (eBay and Amazon max 1600 long side is comfortable), 1200 px (TikTok), 800 px (Vinted, Depop), 400 px thumbnail for our UI. WebP for our UI, JPEG for channels that require it. Served through Supabase's CDN with `Cache-Control: public, max-age=31536000, immutable` and content-hashed paths. Channel pushes reference the variant URL; some channels (TikTok, Amazon) require us to upload the bytes to them, which happens in the bulk-priority function.
+**Photo pipeline.** Upload goes straight to Supabase Storage via signed URL (never through a Vercel function; 4.5 MB body limit *vendor* and it wastes compute). A background job generates variants on upload: original (kept), 1600 px (eBay and Amazon max 1600 long side is comfortable), 1200 px (TikTok), 800 px (Vinted, Depop), 400 px thumbnail for our UI. WebP for our UI, JPEG for channels that require it. Served through Supabase's CDN with `Cache-Control: public, max-age=31536000, immutable` and content-hashed paths. Channel pushes reference the variant URL; some channels (TikTok, Amazon) require us to upload the bytes to them, which happens in the bulk-priority function.
 
 ---
 
 ## 9. Observability
 
-**Logs.** JSON, one line per event, via a thin logger. Mandatory fields on every line: `ts, level, msg, workspace_id, channel_account_id (nullable), channel, request_id, inngest_run_id (nullable), sku_id (nullable)`. Secrets and tokens are redacted by a serialiser allowlist, not a denylist. Vercel logs drained to Axiom (free tier to 500 GB/month is enough past 100 sellers).
+**Logs.** JSON, one line per event, via a thin logger. Mandatory fields on every line: `ts, level, msg, workspace_id, channel_account_id (nullable), channel, request_id, job (nullable), sku_id (nullable)`. Secrets and tokens are redacted by a serialiser allowlist, not a denylist. Vercel logs drained to Axiom (free tier to 500 GB/month is enough past 100 sellers).
 
 **Metrics** (PostHog for product, Axiom queries for ops; no Prometheus in v1):
 
@@ -312,7 +324,7 @@ products (workspace_id, updated_at desc, id desc)
 | `stripe.webhook_failed` | — | any → Sev 2 |
 | `db.pool_wait_ms` | — | p95 > 100 ms → Sev 2 |
 
-**Tracing one sale end to end.** The `request_id` from the webhook route becomes the Inngest event id, which is stamped onto the ledger event and every push job it spawns. Searching one id in Axiom shows: webhook received → verified → ledger applied (with seq) → N push jobs → each channel call and response → sync page update. This is the trace and it must work before launch.
+**Tracing one sale end to end.** The `request_id` from the webhook route is carried into the ingest job, which stamps it onto the ledger event and every push job it spawns. Searching one id in Axiom shows: webhook received → verified → ledger applied (with seq) → N push jobs → each channel call and response → sync page update. This is the trace and it must work before launch.
 
 **Dashboards.** One ops dashboard: propagation p50/p95 by channel, push success by channel, queue backlog, webhook rejected rate, oversell count (should read 0 in large type), reconciliation freshness per channel. One per-seller view is the sync page itself.
 
@@ -343,13 +355,13 @@ A Sev 1 that fires more than twice in a week with the same cause is downgraded t
 1. **Channel token revoked** (401/403 on push, or `AUTHORIZATION_REVOCATION` / `SELLER_DEAUTHORIZATION` webhook). Automatic: pause the account's jobs, set `needs_reauth`, email the seller a one-click reconnect link, show a red banner on their sync page. Manual: if more than 5 accounts on one channel in an hour, it is our client secret (Amazon rotates every 180 days *vendor*) or a scope change. Check secret expiry first.
 2. **Channel API down** (5xx or timeouts > 50% for 5 min). Automatic: retries absorb up to 7 min. Manual: set `channel_status = degraded` in the admin panel, which raises retry cap to 20 attempts over 2 h and shows "eBay is having problems, we will retry automatically" on every affected sync page. Check the vendor status page and link it. When recovered, run an immediate reconciliation for every account on that channel.
 3. **Webhook signature mismatch spike.** Check whether the vendor rotated keys (eBay public key cache: flush it). Check whether a deploy changed body parsing (raw body must be intact). If neither, it may be a probe; rejected receipts are harmless. Never disable verification.
-4. **Queue backlog.** Look at which channel and which function. Rate limited → nothing to do but wait, communicate. Inngest incident → check their status; jobs are durable in `push_jobs` and the 60 s outbox sweeper will replay when they recover. Our bug throwing on every job → roll back (below), then replay with `state = pending` reset.
+4. **Queue backlog.** Look at which channel and which function. Rate limited → nothing to do but wait, communicate. Tick not running → check `select * from cron.job_run_details order by start_time desc limit 5` and `private.job_runs`; jobs are durable in `push_jobs` and the tick replays them when it runs again. Our bug throwing on every job → roll back (below), then replay with `state = pending` reset.
 5. **Oversell detected.** Sev 1. Within 15 min: identify the second order (the one accepted after quantity hit 0), tell the seller in-app and by email with both order ids and a suggested message to the buyer, and offer a one-click cancel via the channel's API where supported. Then find why: was the delist job late (latency), failed (error), or never created (bug)? Post-mortem always.
 6. **Stripe webhook failure.** Stripe retries for 3 days *vendor*. Check the signing secret and the endpoint. Subscription state is also re-read from Stripe on every sign-in as a fallback, so a seller is never locked out by a missed webhook. Do not manually edit subscription rows; replay the event from the Stripe dashboard.
 7. **Supabase connection exhaustion** (`db.pool_wait_ms` spike, "too many connections"). All access goes through the Supavisor pooler in transaction mode, so this usually means a long transaction holding a per-SKU lock or a runaway import. Find with `pg_stat_activity` ordered by `xact_start`; terminate the offender; the job retries. Prevent: statement timeout 10 s on the app role, 60 s on the job role.
 8. **Vercel deploy regression.** Every deploy is a preview first with smoke tests (sign in, load catalog, load sync page, post a fake webhook to a test workspace, assert a push job appears). Production promotion is manual. On regression: Vercel instant rollback to the previous deployment (under 1 min), then decide whether the database migration needs reverting (it should not, by the expand/contract policy).
 
-**Rollback procedure.** Code: Vercel → Deployments → previous → Promote. Jobs: Inngest functions are versioned with the deploy; in-flight steps complete on the old code. Database: never roll back a migration in production; roll forward with a fix. If the expand step itself broke reads, the previous code still works because it ignores the new column.
+**Rollback procedure.** Code: Vercel → Deployments → previous → Promote. Jobs are versioned with the deploy; work running after a response finishes on the old code, and anything it left is picked up by the tick on the new code. Database: never roll back a migration in production; roll forward with a fix. If the expand step itself broke reads, the previous code still works because it ignores the new column.
 
 **Status communication.** The sync page is the status page. A `system_notices` table drives banners: global (all sellers), per channel, or per account, each with severity, message and a link. The founder posts from the admin panel; no separate status site in v1. Sellers get an email only for Sev 1 and for account-specific problems they need to act on.
 
@@ -361,7 +373,7 @@ Rough monthly, GBP, September 2026 list prices, excluding VAT. Marked *estimate*
 
 | Component | 10 sellers | 100 sellers | 1,000 sellers |
 |---|---|---|---|
-| Inngest runs (each push job ≈ 3 steps, each reconcile ≈ 5 steps) | ~150k steps → free tier | ~1.5M steps → Pro ~£60 | ~15M steps → ~£400 |
+| Background jobs (run by the app, woken by pg_cron) | function time on Vercel only | same | same |
 | Supabase | Pro £20 + compute Small £0 | Pro + Medium compute ~£75, 8 GB DB | Pro + Large/XL ~£250, 50 GB DB, read replica ~£200 |
 | Supabase Storage / CDN | 15 GB ~£0 (100 GB included) | 150 GB ~£3 + egress ~£20 | 1.5 TB ~£30 + egress ~£200; consider R2 as primary at this point |
 | Vercel | Pro £16 | Pro £16 + ~£20 usage | Pro ~£150 usage, or Enterprise conversation |
@@ -392,7 +404,7 @@ Every item is checked before the first founding customer connects a live account
 - [ ] Older job cannot overwrite newer quantity (superseded path tested with forced delay)
 - [ ] 429 with `Retry-After` is honoured, measured
 - [ ] Token revoked → account paused, seller emailed, sync page banner, no further calls to that channel
-- [ ] Outbox sweeper replays a job whose Inngest send was killed
+- [ ] The tick sends a push job whose after-response run was killed
 - [ ] Bulk import of 2,000 sandbox listings completes and a critical delist issued mid-import lands within 10 s
 
 **Ingress**

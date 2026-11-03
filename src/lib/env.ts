@@ -12,8 +12,8 @@ const serverSchema = z.object({
   /** Base64, 32 bytes. Master key for envelope encryption of channel credentials. */
   CREDENTIALS_MASTER_KEY: z.string().min(40),
   CREDENTIALS_MASTER_KEY_ID: z.string().default("k1"),
-  INNGEST_EVENT_KEY: z.string().optional(),
-  INNGEST_SIGNING_KEY: z.string().optional(),
+  /** Shared with Supabase Vault (jobs_tick_secret): pg_cron sends it to /api/jobs/tick. */
+  JOBS_CRON_SECRET: z.string().min(32).optional(),
   EBAY_CLIENT_ID: z.string().optional(),
   EBAY_CLIENT_SECRET: z.string().optional(),
   EBAY_RUNAME: z.string().optional(),

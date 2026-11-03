@@ -86,9 +86,9 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       <ul>
         <li>The marketplaces you connect, to carry out your instructions.</li>
         <li>
-          Service providers who host and run Mastore: Supabase (database, hosted in London), Vercel (application
-          hosting), Inngest (background jobs), Stripe (payments) and Resend (email delivery). Each is bound by contract
-          to process data only on our instructions.
+          Service providers who host and run Mastore: Supabase (database, hosted in London), Vercel (application hosting
+          and background jobs), Stripe (payments) and Resend (email delivery). Each is bound by contract to process data
+          only on our instructions.
         </li>
         <li>
           Only if you accept advertising cookies: Meta Platforms Ireland and TikTok, through their pixels, which tell

@@ -32,6 +32,7 @@ function plural(n: number, one: string): string {
 
 export function describeImport(s: ImportStatus | undefined): string {
   if (!s?.state) return "Not imported yet";
+  if (s.state === "queued") return "Import starting…";
   if (s.state === "running") return `Importing… ${s.seen ?? 0} so far`;
   if (s.state === "failed") return `Import failed: ${s.error ?? "unknown error"}`;
   const parts = [

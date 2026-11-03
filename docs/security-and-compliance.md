@@ -4,7 +4,7 @@ Version 1.0 · 9 September 2026 · Owner: Salekh Mahmood (founder, sole engineer
 
 This is the standard Sync is built to. Every control below is either **in force** (we do it from the first commit), **pre-launch** (must be true before the first real seller connects), or **future** (an obligation that only attaches when we take on a specific role or scale). The status is stated on each control. Nothing here is aspirational; if a control says in force, it is in the code or the vendor console, and the pre-launch checklist in section 10 is how we prove it.
 
-Stack this document assumes: Next.js App Router on Vercel, Supabase (Postgres, Auth, Storage), Inngest (jobs and webhook processing), Stripe Billing, Resend (email), PostHog (analytics). One workspace per seller. Marketplace OAuth tokens stored per channel account.
+Stack this document assumes: Next.js App Router on Vercel, Supabase (Postgres, Auth, Storage, pg_cron for the job runner's clock), Stripe Billing, Resend (email), PostHog (analytics). One workspace per seller. Marketplace OAuth tokens stored per channel account.
 
 Obligations this document maps to:
 
@@ -34,7 +34,7 @@ Obligations this document maps to:
 | 2 | Buyer PII arriving in marketplace orders (name, address, email, phone) | Legal exposure under UK GDPR, Amazon DPP §2, eBay DPA. We are a processor here | Restricted |
 | 3 | Seller catalog, cost prices, margin data | Commercially sensitive. Leaked cost prices across sellers would end the business | Confidential |
 | 4 | Seller account data (login, email, Stripe customer id, workspace settings) | Account takeover leads to asset 1 | Confidential |
-| 5 | Our own platform credentials (Supabase service role key, Stripe secret key, Inngest signing key, encryption master key, marketplace app client secrets) | Compromise of any one is total compromise | Secret |
+| 5 | Our own platform credentials (Supabase service role key, Stripe secret key, job runner secret (JOBS_CRON_SECRET, also in Supabase Vault), encryption master key, marketplace app client secrets) | Compromise of any one is total compromise | Secret |
 | 6 | Stock ledger and sync logs | Integrity failure causes oversells and double sales, the exact thing we sell against | Confidential |
 
 ### Actors
@@ -50,7 +50,7 @@ Obligations this document maps to:
 1. Browser to Vercel edge: untrusted input, authenticated by Supabase session cookie.
 2. Vercel to Supabase: authenticated as the user (anon key + JWT) for request-path reads and writes, or as service role only inside server code that has already established workspace scope.
 3. Marketplace to webhook ingress: untrusted until signature verified.
-4. Inngest to our functions: authenticated by Inngest signing key; every function receives workspace_id in its event payload and scopes every query by it.
+4. Supabase pg_cron to /api/jobs/tick: authenticated by a shared secret (Vault `jobs_tick_secret`, Vercel `JOBS_CRON_SECRET`), compared in constant time; without it the route does nothing. Every job scopes every query by workspace.
 5. Our workers to marketplace APIs: outbound, holds the seller's token, subject to their rate limits.
 
 ### Top 10 risks, ranked
@@ -114,7 +114,7 @@ Rules:
 |---|---|---|---|
 | Browser | supabase-js | anon key + user JWT | RLS |
 | Server Components, Route Handlers, Server Actions | `@supabase/ssr` server client | anon key + user JWT from cookie | RLS |
-| Inngest functions and webhook processors | service-role client, created only in `lib/db/service.ts` | service role key (server env only) | **Application-level**: every function receives `workspace_id` in the event, calls `scopedDb(workspaceId)` which returns a query builder that injects `.eq('workspace_id', id)` on every table access. Raw service client is not exported |
+| Background jobs and webhook processors | service-role client, created only in `lib/db/service.ts` | service role key (server env only) | **Application-level**: every function receives `workspace_id` in the event, calls `scopedDb(workspaceId)` which returns a query builder that injects `.eq('workspace_id', id)` on every table access. Raw service client is not exported |
 | Migrations | Supabase CLI | database password | n/a |
 
 The service role client is never used in a request handler. If a request needs to bypass RLS, that is a design error.
@@ -156,7 +156,7 @@ Application-level envelope encryption, so a database dump or a Supabase incident
 | Our master key `SYNC_KEK` | Every 12 months or on any suspected exposure | Same baseline | Re-wrap job above |
 | Supabase service role key | Every 12 months or on exposure | Same baseline | Supabase dashboard, update Vercel env, redeploy |
 | Stripe secret key, webhook secret | Every 12 months | Same baseline | Stripe dashboard, rolling key feature |
-| Inngest signing key | Every 12 months | Same baseline | Inngest dashboard |
+| Job runner secret (JOBS_CRON_SECRET and Vault jobs_tick_secret, same value) | Every 12 months | Same baseline | Vercel env and `vault.update_secret` |
 | Seller OAuth refresh tokens | Per platform (Depop refresh rotates on use and expires at 1 year; Amazon may require reauth at 365 days; TikTok refresh expires with the authorisation) | Platform rules | Reauth prompt in the sync page 30 days before expiry, driven by `channel_accounts.reauth_due_at` |
 
 ### Where secrets live
@@ -186,7 +186,7 @@ Status: **in force** for every connector from the day it ships.
 2. Verify the signature for that channel (table below). Failure returns 401 and is logged with source IP and channel, without the body.
 3. Check the timestamp where the platform supplies one. Reject anything older than 5 minutes.
 4. Compute the idempotency key (table below). Insert into `webhook_events (channel, external_event_id, received_at, payload_hash)` with a unique constraint on `(channel, external_event_id)`. On conflict, return 200 and stop.
-5. Enqueue an Inngest event carrying `webhook_event_id` and the resolved `workspace_id`. Return 200 within the platform's ack window. All processing happens in the Inngest function.
+5. Hand the receipt id to the job runner and return 200 within the platform's ack window. All processing happens in the ingest job after the response; the minute tick picks up any receipt left unprocessed.
 6. Ingress is rate limited per channel and per source at the Vercel edge (Vercel WAF rate limit rule or `@upstash/ratelimit`), set well above expected peak so a burst from eBay's account deletion feed (up to ~1,500/day) is never dropped.
 
 ### Per-channel verification
@@ -198,9 +198,9 @@ Status: **in force** for every connector from the day it ships.
 | Depop | `X-Depop-Signature` | HMAC-SHA256 over raw body with the webhook secret shown once at creation, constant-time compare | event id from payload, fallback `sha256(body)` |
 | Vinted Pro | `X-Vpi-Webhook-Hmac-Sha256` as `t=<ts>,v1=<sig>` | HMAC-SHA256 over `timestamp + "." + body` with the signing key, constant-time compare, reject if `ts` older than 5 minutes | event id from payload |
 | TikTok Shop | `Authorization` header | HMAC-SHA256 over `app_key + body` with the app secret per TikTok's webhook doc, constant-time compare, verify `timestamp` in payload within 5 minutes | `shop_id + type + timestamp + sha256(body)` |
-| Amazon SP-API | none (SQS) | Messages arrive via SQS, not HTTP. The SQS queue policy allows only Amazon's principal `437568002678`. Our poller (Inngest cron) reads with our own AWS credentials. Dedupe on `NotificationMetadata.NotificationId` | `NotificationId` |
+| Amazon SP-API | none (SQS) | Messages arrive via SQS, not HTTP. The SQS queue policy allows only Amazon's principal `437568002678`. Our poller (a scheduled job) reads with our own AWS credentials. Dedupe on `NotificationMetadata.NotificationId` | `NotificationId` |
 | Etsy | signing secret per Etsy webhook docs | HMAC verification per their spec, constant-time compare | `resource_url + event_type` |
-| Inngest to our functions | `X-Inngest-Signature` | Handled by the Inngest SDK with `INNGEST_SIGNING_KEY` | n/a |
+| pg_cron to /api/jobs/tick | `Authorization: Bearer` | Constant-time compare with `JOBS_CRON_SECRET` | n/a |
 
 Replay protection: the unique constraint on `channel_events` plus the timestamp window. A replay of an old event within the window is a duplicate, caught by the constraint. Outside the window it is rejected by the timestamp.
 
@@ -230,7 +230,7 @@ What the ledger needs from an order is the order id, line items, SKUs, quantitie
 
 - `orders` holds no PII columns. `order_buyer_details` is a separate table with `workspace_id`, `order_id`, name, address, email, phone, and `purge_after timestamptz`.
 - `purge_after` is set to delivery date plus 30 days, or order date plus 60 days if no delivery event arrives. This matches the strictest rule we will ever face (Amazon DPP §2's 30 days after delivery) so we never have to change it.
-- An Inngest cron runs daily and deletes every row past `purge_after`. Deletion is a real delete, not a soft delete.
+- A scheduled job runs daily and deletes every row past `purge_after`. Deletion is a real delete, not a soft delete.
 - The sync page and analyst never display buyer PII. Sellers see it on the marketplace where it lives.
 - PII is never sent to PostHog, Resend, or the LLM adapter. The analyst summariser receives aggregates only.
 
@@ -246,7 +246,7 @@ Supabase daily backups, retained per plan (target: 7 days point-in-time recovery
 
 **eBay marketplace account deletion notification** (status: in force before production keys):
 1. Ingress verifies and acks within seconds (§4).
-2. Inngest function looks up every `channel_accounts` row where `channel = 'ebay'` and `external_user_id = notification.data.userId`. We key on `userId`, not `username`, because eBay replaces usernames for some jurisdictions.
+2. The ingest job looks up every `channel_accounts` row where `channel = 'ebay'` and `external_user_id = notification.data.userId`. We key on `userId`, not `username`, because eBay replaces usernames for some jurisdictions.
 3. For each match: delete `order_buyer_details` for orders from that account, delete the channel account row (which cascades listings and credentials), and write a `deletion_requests` row with the notification id and a count of rows removed, no user data.
 4. If no match, log the notification id only. We must still ack.
 5. Deletion is irreversible and completes within 24 hours of receipt. eBay marks the endpoint down after 24 hours of failed acks and gives 30 days to fix.
@@ -267,7 +267,7 @@ Supabase daily backups, retained per plan (target: 7 days point-in-time recovery
 
 Status: **in force** today, even with one person, because Amazon and TikTok reviewers will ask and because the controls are what make one person's accounts safe.
 
-- [ ] **MFA on every vendor account**: Vercel, Supabase, GitHub, Stripe, Inngest, Resend, PostHog, AWS (for SQS), domain registrar, Google Workspace, and every marketplace developer portal. Hardware security key (two keys, one offsite) as the primary factor where supported, TOTP where not. SMS is never a factor.
+- [ ] **MFA on every vendor account**: Vercel, Supabase, GitHub, Stripe, Resend, PostHog, AWS (for SQS), domain registrar, Google Workspace, and every marketplace developer portal. Hardware security key (two keys, one offsite) as the primary factor where supported, TOTP where not. SMS is never a factor.
 - [ ] **Unique accounts**: no shared logins. Marketplace developer accounts are on named addresses at our domain, not personal Gmail. The TikTok Partner Center account uses an address never used for a seller account.
 - [ ] **Password policy**: password manager, 20+ character generated passwords. Amazon's 12-character floor is exceeded by default.
 - [ ] **Least privilege**: GitHub repo private, branch protection on `main`, no force push. Supabase project has one owner. Vercel team has one owner. When a second person joins, they get the minimum role and are added to the access review.
@@ -338,7 +338,7 @@ Sync fetches images from marketplace CDNs on import and from seller-supplied URL
 
 ### File uploads
 
-Photos upload directly to Supabase Storage using a short-lived signed upload URL scoped to `workspaces/{workspace_id}/`. Storage RLS mirrors table RLS. On upload completion an Inngest job re-encodes the image with `sharp` (which strips EXIF, including GPS, and neutralises malformed files), rejects anything that is not a real image, and stores derived sizes per channel. The original is deleted after re-encoding. Bucket is private; images are served through signed URLs with 1 hour expiry, or through a public bucket only for storefront images the seller has explicitly published.
+Photos upload directly to Supabase Storage using a short-lived signed upload URL scoped to `workspaces/{workspace_id}/`. Storage RLS mirrors table RLS. On upload completion a background job re-encodes the image with `sharp` (which strips EXIF, including GPS, and neutralises malformed files), rejects anything that is not a real image, and stores derived sizes per channel. The original is deleted after re-encoding. Bucket is private; images are served through signed URLs with 1 hour expiry, or through a public bucket only for storefront images the seller has explicitly published.
 
 ### Dependencies
 
@@ -388,7 +388,7 @@ Structured JSON via a single logger, shipped to Vercel logs (drained to Axiom or
 | Field | Always | Notes |
 |---|---|---|
 | `ts`, `level`, `msg` | yes | |
-| `request_id` | yes | Vercel request id, propagated into Inngest events |
+| `request_id` | yes | Vercel request id, carried into background jobs |
 | `workspace_id` | when known | Never the seller's email in the log line |
 | `channel`, `channel_account_id` | for connector and webhook events | |
 | `external_ref` | for orders and listings | Marketplace order and listing ids are fine; they are not PII |
@@ -405,7 +405,7 @@ Status: **pre-launch**.
 
 - Error tracking: Sentry with `beforeSend` redaction, PII scrubbing on, no session replay.
 - Uptime: external check every minute on the marketing site, the app sign-in page, and each webhook route's health response (a signed GET that returns 200 without touching data).
-- Alerts to the founder's phone (PagerDuty free tier or Better Stack) on: webhook signature failure rate above 1 percent over 5 minutes, any 5xx rate above 1 percent, any outbound push failure rate above 2 percent per channel over 15 minutes, Inngest function failure after final retry, a job touching more than 100 rows without a workspace filter (guarded by the scoped client, this alert catches a bug in the guard), any login to a vendor console from a new device (vendor-native alerts on).
+- Alerts to the founder's phone (PagerDuty free tier or Better Stack) on: webhook signature failure rate above 1 percent over 5 minutes, any 5xx rate above 1 percent, any outbound push failure rate above 2 percent per channel over 15 minutes, a background job failing after its final retry, the job runner's tick not having run for 5 minutes, a job touching more than 100 rows without a workspace filter (guarded by the scoped client, this alert catches a bug in the guard), any login to a vendor console from a new device (vendor-native alerts on).
 - Supabase: log drain on, `pg_stat_statements` on, alert on connection pool above 80 percent.
 
 ### Incident response
@@ -501,7 +501,7 @@ Operations
 
 Legal
 - [ ] ICO registration complete and fee paid.
-- [ ] Privacy policy live covering: what we collect from sellers, what we receive from marketplaces including buyer data and our processor role, retention periods including the 30-day PII purge and backup window, sub-processors (Vercel, Supabase, Inngest, Stripe, Resend, PostHog, Sentry, log store, AWS for SQS), international transfers, DSAR contact, and the Etsy attribution line when Etsy ships.
+- [ ] Privacy policy live covering: what we collect from sellers, what we receive from marketplaces including buyer data and our processor role, retention periods including the 30-day PII purge and backup window, sub-processors (Vercel, Supabase, Stripe, Resend, PostHog, Sentry, log store, AWS for SQS), international transfers, DSAR contact, and the Etsy attribution line when Etsy ships.
 - [ ] Terms of service live, including the seller's responsibility as controller for buyer data and our right to suspend on marketplace policy breach.
 - [ ] Data processing terms with sellers (processor clauses under UK GDPR Art. 28) included in the terms.
 - [ ] Records of processing written.

@@ -23,6 +23,7 @@ import {
   PUBLISH_WAIT_MS,
   publishInFlight,
   revivePublish,
+  shopsWithDuePushJobs,
 } from "@/db/push-jobs";
 import { syncStopped } from "@/db/sync-stop";
 import type { Channel, PushResult } from "@/domain/channels/types";
@@ -33,13 +34,13 @@ import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
 import { reportSignInLost } from "./alerts";
 import { pushNotify } from "./app-notify";
-import { EVENTS, inngest, PushRequestedData } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
+import { runSoon, sleep, withLease } from "./runner";
 
 /**
- * Outbound push queue. One Inngest function per channel with its own concurrency and throttle,
- * all sharing runPushJob(). See docs/reliability-and-operations.md section 3.
+ * Outbound push queue: push_jobs rows, sent by drainPushes() in one lane per shop at its
+ * marketplace's pace, all through runPushJob(). See docs/reliability-and-operations.md section 3.
  */
 
 export type PushOutcome =
@@ -413,42 +414,23 @@ function sentence(m: string): string {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
-/** Emit push.requested for a set of job ids (after apply_ledger_event or a reconcile enqueue). */
+/**
+ * Sends queued jobs now: after the response when there is one (the seller's stock change, a sale),
+ * inline otherwise. Each shop's lane works through its due jobs in order, at its marketplace's pace.
+ * Jobs are rows already, so if this never runs the job runner's tick sends them within a minute.
+ */
 export async function requestPushes(jobIds: readonly string[]): Promise<number> {
-  if (jobIds.length === 0) return 0;
-  const rows = await db()<{ id: string; channel: Channel; channel_account_id: string }[]>`
-    select j.id, a.channel, j.channel_account_id
-    from public.push_jobs j join public.channel_accounts a on a.id = j.channel_account_id
-    where j.id = any(${jobIds as string[]}::uuid[])`;
-  if (rows.length === 0) return 0;
-  try {
-    await inngest.send(
-      rows.map((r) => ({
-        name: EVENTS.pushRequested,
-        data: { jobId: r.id, channel: r.channel, channelAccountId: r.channel_account_id } satisfies PushRequestedData,
-      })),
-    );
-  } catch (e) {
-    // The jobs are already in the outbox; the per-channel sweeper re-emits them within a minute.
-    withContext({}).warn({ err: e, count: rows.length }, "inngest send failed; sweeper will pick the jobs up");
-    return 0;
-  }
-  return rows.length;
+  return (await requestPushesOrRun(jobIds)).sent;
 }
 
-/**
- * Emit push events, and when the job runner is unreachable (local development without it),
- * run the jobs inline so the seller still sees the result.
- */
+/** requestPushes, reporting whether the jobs went after the response or ran here. */
 export async function requestPushesOrRun(jobIds: readonly string[]): Promise<{ sent: number; ran: number }> {
   if (jobIds.length === 0) return { sent: 0, ran: 0 };
-  const sent = await requestPushes(jobIds);
-  if (sent > 0) return { sent, ran: 0 };
-  const rows = await db()<{ id: string; channel: Channel }[]>`
-    select j.id, a.channel from public.push_jobs j join public.channel_accounts a on a.id = j.channel_account_id
-    where j.id = any(${jobIds as string[]}::uuid[]) and j.status in ('queued','failed')`;
-  for (const r of rows) await runPushJob(r.channel, r.id);
-  return { sent: 0, ran: rows.length };
+  const rows = await db()<{ channel_account_id: string }[]>`
+    select distinct channel_account_id from public.push_jobs where id = any(${jobIds as string[]}::uuid[])`;
+  if (rows.length === 0) return { sent: 0, ran: 0 };
+  const how = await runSoon("push", () => drainPushes({ accountIds: rows.map((r) => r.channel_account_id) }));
+  return how === "queued" ? { sent: jobIds.length, ran: 0 } : { sent: 0, ran: jobIds.length };
 }
 
 interface ChannelLimits {
@@ -470,47 +452,73 @@ export const CHANNEL_LIMITS: Record<Channel, ChannelLimits> = {
   storefront: { concurrency: 4, throttle: { limit: 50, period: "1s" }, scope: "account" },
 };
 
-export function makePushFunction(channel: Channel) {
-  const limits = CHANNEL_LIMITS[channel];
-  const key = limits.scope === "account" ? "event.data.channelAccountId" : `"${channel}"`;
-  return inngest.createFunction(
-    {
-      id: `push-${channel}`,
-      triggers: [{ event: EVENTS.pushRequested, if: `event.data.channel == "${channel}"` }],
-      concurrency: { key, limit: limits.concurrency },
-      throttle: {
-        key,
-        limit: limits.throttle.limit,
-        period: limits.throttle.period,
-        ...(limits.throttle.burst ? { burst: limits.throttle.burst } : {}),
-      },
-      // Retries live in the database (attempts, next_attempt_at) so the seller can see them.
-      retries: 0,
-    },
-    async ({ event, step }) => {
-      const data = PushRequestedData.parse(event.data);
-      return step.run("push", () => runPushJob(channel, data.jobId));
-    },
-  );
+const PERIOD_MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;
+
+/** The gap between two jobs in one lane that keeps it inside the marketplace's throttle. */
+export function laneGapMs(channel: Channel): number {
+  const { limit, period } = CHANNEL_LIMITS[channel].throttle;
+  const n = Number(period.slice(0, -1));
+  return Math.ceil((n * PERIOD_MS[period.slice(-1) as keyof typeof PERIOD_MS]) / limit);
 }
 
-/** Every minute: re-emit any due job (retries, missed events, jobs deferred by a kill switch). */
-export function makePushSweeper(channel: Channel) {
-  return inngest.createFunction(
-    { id: `push-sweep-${channel}`, triggers: [{ cron: "* * * * *" }], retries: 0 },
-    async ({ step }) => {
-      const due = await step.run("find-due", () => duePushJobIds(channel));
-      if (due.length === 0) return { sent: 0 };
-      await step.sendEvent(
-        "emit",
-        due.map((j) => ({
-          name: EVENTS.pushRequested,
-          data: { jobId: j.id, channel, channelAccountId: j.channel_account_id } satisfies PushRequestedData,
-        })),
-      );
-      return { sent: due.length };
-    },
+/** How long one lane keeps sending before it hands over to the next tick. */
+const LANE_BUDGET_MS = 50_000;
+/** Jobs read per round; a lane reads again until nothing is due, so new jobs join the same run. */
+const LANE_BATCH = 25;
+
+/**
+ * Sends due push jobs. One lane per shop (per app for Etsy, which limits the app), run side by side;
+ * within a lane jobs go one at a time, no faster than the marketplace allows, most urgent first. A
+ * lane is leased, so a sale's own run and the minute tick never send to the same shop at once.
+ * Only the given shops when `accountIds` is set.
+ */
+export async function drainPushes(
+  opts: { accountIds?: readonly string[]; budgetMs?: number } = {},
+): Promise<{ lanes: number; sent: number; busy: number }> {
+  const shops = await shopsWithDuePushJobs(opts.accountIds ?? null);
+  const lanes = new Map<string, { channel: Channel; accountId: string | null }>();
+  for (const s of shops) {
+    const app = CHANNEL_LIMITS[s.channel].scope === "app";
+    const key = app ? `push:${s.channel}` : `push:${s.channel_account_id}`;
+    lanes.set(key, { channel: s.channel, accountId: app ? null : s.channel_account_id });
+  }
+  const budget = opts.budgetMs ?? LANE_BUDGET_MS;
+  const results = await Promise.all(
+    [...lanes].map(([key, lane]) =>
+      withLease(key, budget + 60_000, () => runLane(lane.channel, lane.accountId, budget)).catch((e) => {
+        withContext({ channel: lane.channel }).error({ err: e, lane: key }, "push lane stopped");
+        return { ran: true as const, value: 0 };
+      }),
+    ),
   );
+  return {
+    lanes: lanes.size,
+    sent: results.reduce((n, r) => n + (r.ran ? r.value : 0), 0),
+    busy: results.filter((r) => !r.ran).length,
+  };
+}
+
+async function runLane(channel: Channel, accountId: string | null, budgetMs: number): Promise<number> {
+  const gap = laneGapMs(channel);
+  const deadline = Date.now() + budgetMs;
+  // A job skipped this run (kill switch, sync stopped) is not tried again until the next tick.
+  const tried = new Set<string>();
+  let last = 0;
+  let sent = 0;
+  while (Date.now() < deadline) {
+    const due = (await duePushJobIds(channel, LANE_BATCH, accountId)).filter((j) => !tried.has(j.id));
+    if (due.length === 0) break;
+    for (const j of due) {
+      if (Date.now() >= deadline) break;
+      const wait = last + gap - Date.now();
+      if (wait > 0) await sleep(wait);
+      last = Date.now();
+      tried.add(j.id);
+      await runPushJob(channel, j.id);
+      sent++;
+    }
+  }
+  return sent;
 }
 
 /** Mastore's count for a SKU as it is now, for a publish that may have waited behind a stock change. */

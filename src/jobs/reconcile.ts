@@ -21,7 +21,6 @@ import { enqueueStockJob } from "@/db/push-jobs";
 import type { Channel, NormalisedInbound } from "@/domain/channels/types";
 import { bufferFor, onHandFromShown, shownQuantity } from "@/domain/ledger/buffer";
 import { withContext } from "@/lib/log";
-import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { followListingDetails } from "./follow-details";
@@ -288,7 +287,7 @@ export async function reconcileListingsForAccount(
   return { checked: listings.length, drift: drifted.length, corrected: jobIds.length, followed };
 }
 
-const ORDER_POLL_CRON: Record<Channel, string> = {
+export const ORDER_POLL_CRON: Record<Channel, string> = {
   ebay: "*/5 * * * *",
   // Amazon's getOrders allows one call a minute per seller; two minutes keeps a margin for Check now.
   amazon: "*/2 * * * *",
@@ -306,7 +305,7 @@ const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront"
 /** Listings read per account per run; the rest are read on the next run. */
 const DETAILS_PER_RUN = 60;
 
-const LISTING_POLL_CRON: Record<Channel, string> = {
+export const LISTING_POLL_CRON: Record<Channel, string> = {
   // eBay's ItemRevised notifications are not reliable enough to carry seller edits alone.
   ebay: "*/10 * * * *",
   // Every 5 minutes: Amazon sends Mastore nothing when the seller changes stock in Seller Central (its
@@ -321,51 +320,28 @@ const LISTING_POLL_CRON: Record<Channel, string> = {
   storefront: "0 */6 * * *",
 };
 
-export function makeOrderPoll(channel: Channel) {
-  return inngest.createFunction(
-    {
-      id: `poll-orders-${channel}`,
-      triggers: [{ cron: ORDER_POLL_CRON[channel] }],
-      retries: 0,
-      concurrency: { limit: 1 },
-    },
-    async ({ step }) => {
-      const sw = await step.run("switch", () => getConnectorSwitch(channel));
-      if (!sw.pull_enabled) return { skipped: "kill_switch" };
-      const accounts = await step.run("accounts", () => listAccountsForPull(channel));
-      const results: Record<string, unknown> = {};
-      for (const a of accounts) {
-        results[a.id] = await step.run(`poll-${a.id}`, () => pollOrdersForAccount(a as ChannelAccountRow));
-      }
-      return results;
-    },
-  );
+/** One scheduled order check for a channel: every connected shop, one after another. */
+export async function pollOrdersForChannel(channel: Channel): Promise<Record<string, unknown>> {
+  const sw = await getConnectorSwitch(channel);
+  if (!sw.pull_enabled) return { skipped: "kill_switch" };
+  const results: Record<string, unknown> = {};
+  for (const a of await listAccountsForPull(channel)) {
+    results[a.id] = await pollOrdersForAccount(a as ChannelAccountRow);
+  }
+  return results;
 }
 
-export function makeListingReconcile(channel: Channel) {
-  return inngest.createFunction(
-    {
-      id: `reconcile-listings-${channel}`,
-      triggers: [{ cron: LISTING_POLL_CRON[channel] }],
-      retries: 0,
-      concurrency: { limit: 1 },
-    },
-    async ({ step }) => {
-      const sw = await step.run("switch", () => getConnectorSwitch(channel));
-      if (!sw.pull_enabled) return { skipped: "kill_switch" };
-      const accounts = await step.run("accounts", () => listAccountsForPull(channel));
-      // Price and title are read on the half hour; stock on every run.
-      const details = await step.run(
-        "details-due",
-        () => !DETAILS_HALF_HOURLY.has(channel) || new Date().getUTCMinutes() % 30 < 5,
-      );
-      const results: Record<string, unknown> = {};
-      for (const a of accounts) {
-        results[a.id] = await step.run(`reconcile-${a.id}`, () =>
-          reconcileListingsForAccount(a as ChannelAccountRow, { details }),
-        );
-      }
-      return results;
-    },
-  );
+/** One scheduled listing check for a channel. Price and title are read on the half hour; stock every run. */
+export async function reconcileListingsForChannel(
+  channel: Channel,
+  now = new Date(),
+): Promise<Record<string, unknown>> {
+  const sw = await getConnectorSwitch(channel);
+  if (!sw.pull_enabled) return { skipped: "kill_switch" };
+  const details = !DETAILS_HALF_HOURLY.has(channel) || now.getUTCMinutes() % 30 < 5;
+  const results: Record<string, unknown> = {};
+  for (const a of await listAccountsForPull(channel)) {
+    results[a.id] = await reconcileListingsForAccount(a as ChannelAccountRow, { details });
+  }
+  return results;
 }

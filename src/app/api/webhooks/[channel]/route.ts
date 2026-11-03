@@ -2,13 +2,17 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { CHANNELS } from "@/domain/channels/types";
-import { EVENTS, inngest, type WebhookReceivedData } from "@/jobs/client";
+import { runSoon } from "@/jobs/runner";
+import { processWebhookNow } from "@/jobs/webhook-ingest";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
 
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
+
 /**
- * Webhook ingress. Does exactly four things: read the raw body, store a receipt, emit one
- * Inngest event, return 200. Verification and all logic happen in the ingest job.
+ * Webhook ingress. Does exactly four things: read the raw body, store a receipt, hand it to the
+ * job runner, return 200. Verification and all logic happen in the ingest job, after the response.
  * See docs/reliability-and-operations.md section 4.
  *
  * The one exception is eBay's marketplace account deletion challenge on GET, which must be
@@ -105,12 +109,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ channel: s
     log.info({ externalEventId: id }, "duplicate webhook delivery");
     return new Response(null, { status: 200 });
   }
-  try {
-    await inngest.send({ name: EVENTS.webhookReceived, data: { receiptId, channel } satisfies WebhookReceivedData });
-  } catch (e) {
-    // The receipt is stored; the sweeper-less path here relies on Inngest retry from the vendor.
-    log.error({ err: e, receiptId }, "inngest send failed; receipt kept");
-    return new Response("queued later", { status: 503 });
-  }
+  // Processed after the ack. The receipt is stored, so if this run is lost the job runner's tick
+  // processes it within a minute or two.
+  await runSoon(`webhook:${receiptId}`, () => processWebhookNow(receiptId as string));
   return new Response(null, { status: 200 });
 }

@@ -14,10 +14,10 @@ import { logActivity } from "@/db/ops";
 import { CHANNELS, type RemoteListing } from "@/domain/channels/types";
 import { inboundKey } from "@/domain/ledger/idempotency";
 import { withContext } from "@/lib/log";
-import { EVENTS, inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { enrichProductFromChannels } from "./enrich";
+import { runSoon, withLease } from "./runner";
 
 /**
  * Listing import. Pages through a channel account's live listings and turns each into a product,
@@ -222,21 +222,45 @@ export async function runImport(row: ChannelAccountRow, maxPages = 200): Promise
   return total;
 }
 
-export const importListings = inngest.createFunction(
-  {
-    id: "import-listings",
-    triggers: [{ event: EVENTS.accountConnected }, { event: EVENTS.importRequested }],
-    concurrency: { key: "event.data.channelAccountId", limit: 1 },
-    retries: 2,
-  },
-  async ({ event, step }) => {
-    const data = ImportRequestedData.parse(event.data);
-    const { getChannelAccount } = await import("@/db/channel-accounts");
-    const row = await step.run("load-account", () => getChannelAccount(data.channelAccountId));
+/** An import that has run this long has stopped (functions stop at 300 s); the tick starts it again. */
+const IMPORT_STUCK_MS = 15 * 60_000;
+
+/**
+ * Starts an import of a shop's listings: marked queued first, then run after the response. If that
+ * run is lost, the job runner's tick finds it queued within a minute (resumeImports). One import per
+ * shop at a time. Used when a shop is connected and when the seller presses Import.
+ */
+export async function requestImport(input: z.input<typeof ImportRequestedData>): Promise<"queued" | "ran"> {
+  const data = ImportRequestedData.parse(input);
+  await setImportStatus(data.channelAccountId, { state: "queued", queued_at: new Date().toISOString() });
+  return runSoon(`import:${data.channelAccountId}`, () => runImportOnce(data.channelAccountId));
+}
+
+/** Runs the shop's import unless one is already running. */
+export async function runImportOnce(channelAccountId: string): Promise<ImportSummary | { skipped: string }> {
+  const { getChannelAccount } = await import("@/db/channel-accounts");
+  const r = await withLease(`import:${channelAccountId}`, IMPORT_STUCK_MS, async () => {
+    const row = await getChannelAccount(channelAccountId);
     if (!row) return { skipped: "no_account" };
-    return step.run("import", () => runImport(row as ChannelAccountRow));
-  },
-);
+    return runImport(row as ChannelAccountRow);
+  });
+  return r.ran ? r.value : { skipped: "already_running" };
+}
+
+/** Imports that were asked for but never started, or stopped part-way. For the job runner's tick. */
+export async function resumeImports(): Promise<number> {
+  const rows = await db()<{ id: string }[]>`
+    select id from public.channel_accounts
+    where deleted_at is null and status in ('healthy','degraded','connecting')
+      and ((account_settings->'import'->>'state' = 'queued'
+            and (account_settings->'import'->>'queued_at')::timestamptz < now() - interval '1 minute')
+        or (account_settings->'import'->>'state' = 'running'
+            and (account_settings->'import'->>'started_at')::timestamptz
+                < now() - make_interval(secs => ${IMPORT_STUCK_MS / 1000})))
+    limit 10`;
+  for (const r of rows) await runImportOnce(r.id);
+  return rows.length;
+}
 
 async function announceAdded(row: ChannelAccountRow, added: number): Promise<void> {
   if (added <= 0) return;
@@ -312,7 +336,7 @@ export async function discoverNewListings(
 }
 
 /** Etsy has no listing webhooks: newest page every 2 minutes. Elsewhere: a full hourly sweep as a net. */
-const DISCOVERY: Record<(typeof CHANNELS)[number], { cron: string; pages: number }> = {
+export const DISCOVERY: Record<(typeof CHANNELS)[number], { cron: string; pages: number }> = {
   etsy: { cron: "*/2 * * * *", pages: 1 },
   ebay: { cron: "17 * * * *", pages: 50 },
   amazon: { cron: "19 * * * *", pages: 50 },
@@ -323,24 +347,13 @@ const DISCOVERY: Record<(typeof CHANNELS)[number], { cron: string; pages: number
   storefront: { cron: "29 * * * *", pages: 50 },
 };
 
-export function makeListingDiscovery(channel: (typeof CHANNELS)[number]) {
-  const { cron, pages } = DISCOVERY[channel];
-  return inngest.createFunction(
-    { id: `discover-listings-${channel}`, triggers: [{ cron }], retries: 0, concurrency: { limit: 1 } },
-    async ({ step }) => {
-      const accounts = await step.run(
-        "accounts",
-        () =>
-          db()<ChannelAccountRow[]>`
-          select * from public.channel_accounts
-          where channel = ${channel} and deleted_at is null and status in ('healthy','degraded')
-            and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')`,
-      );
-      const results: Record<string, unknown> = {};
-      for (const a of accounts) {
-        results[a.id] = await step.run(`discover-${a.id}`, () => discoverNewListings(a as ChannelAccountRow, pages));
-      }
-      return results;
-    },
-  );
+/** One scheduled look for new listings on a channel, shop by shop. */
+export async function discoverListingsForChannel(channel: (typeof CHANNELS)[number]): Promise<Record<string, unknown>> {
+  const accounts = await db()<ChannelAccountRow[]>`
+    select * from public.channel_accounts
+    where channel = ${channel} and deleted_at is null and status in ('healthy','degraded')
+      and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')`;
+  const results: Record<string, unknown> = {};
+  for (const a of accounts) results[a.id] = await discoverNewListings(a, DISCOVERY[channel].pages);
+  return results;
 }

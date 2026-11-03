@@ -1,12 +1,15 @@
 import { claimPendingConnection, findAccountByExternalId, findPendingConnection } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
-import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { requestImport } from "@/jobs/import";
 import { body } from "@/lib/app-api/actions";
 import { appError, appJson, appPreflight, appRoute } from "@/lib/app-api/context";
 import { verifyBinding, wellFormed } from "@/lib/app-connect";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
+
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
 
 /**
  * Finishes a connect the app started (src/lib/app-connect.ts): the only place one is ever connected.
@@ -43,15 +46,16 @@ export const POST = appRoute(
       message: `${label} account ${waiting.displayName} connected. Listings already on it are checked before they sync.`,
     });
     try {
-      await inngest.send({
-        name: EVENTS.accountConnected,
-        data: { workspaceId: ctx.workspace.id, channel: waiting.channel, channelAccountId: claimed.accountId },
+      await requestImport({
+        workspaceId: ctx.workspace.id,
+        channel: waiting.channel,
+        channelAccountId: claimed.accountId,
       });
     } catch (e) {
       // The account is saved; import can be started by hand.
       withContext({ workspaceId: ctx.workspace.id, channel: waiting.channel }).warn(
         { err: e },
-        "could not emit account.connected",
+        "could not start the import",
       );
     }
     return appJson({

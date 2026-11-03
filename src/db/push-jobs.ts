@@ -77,16 +77,21 @@ export async function revivePublish(listingId: string): Promise<string | null> {
   return rows[0]?.id ?? null;
 }
 
-/** Ids of jobs for a channel that are due now, oldest priority first. Used by the sweeper. */
+/**
+ * Ids of jobs for a channel that are due now, most urgent first; only one shop's when `accountId` is
+ * given. What the job runner's push lanes work through.
+ */
 export async function duePushJobIds(
   channel: Channel,
   limit = 200,
+  accountId: string | null = null,
 ): Promise<{ id: string; channel_account_id: string }[]> {
   return db()<{ id: string; channel_account_id: string }[]>`
     select j.id, j.channel_account_id
     from public.push_jobs j
     join public.channel_accounts a on a.id = j.channel_account_id
     where a.channel = ${channel}
+      and (${accountId}::uuid is null or j.channel_account_id = ${accountId}::uuid)
       -- Sync off pauses automatic stock changes; the seller's own publish, edit and end still go.
       and (a.sync_enabled or j.kind not in ('stock', 'relist'))
       and a.deleted_at is null and a.status in ('healthy','degraded','connecting')
@@ -95,6 +100,46 @@ export async function duePushJobIds(
       and j.next_attempt_at <= now()
     order by j.priority, j.next_attempt_at
     limit ${limit}`;
+}
+
+/**
+ * Shops with jobs due now, by channel: the job runner opens one lane per shop (per app for Etsy).
+ * Only the given shops when `accountIds` is set. Same conditions as duePushJobIds.
+ */
+export async function shopsWithDuePushJobs(
+  accountIds: readonly string[] | null = null,
+): Promise<{ channel: Channel; channel_account_id: string }[]> {
+  return db()<{ channel: Channel; channel_account_id: string }[]>`
+    select distinct a.channel, j.channel_account_id
+    from public.push_jobs j
+    join public.channel_accounts a on a.id = j.channel_account_id
+    where (${accountIds === null}::boolean or j.channel_account_id = any(${(accountIds ?? []) as string[]}::uuid[]))
+      and (a.sync_enabled or j.kind not in ('stock', 'relist'))
+      and a.deleted_at is null and a.status in ('healthy','degraded','connecting')
+      and not exists (select 1 from public.workspaces sw where sw.id = a.workspace_id and sw.settings ? 'sync_stopped_at')
+      and j.status in ('queued','failed')
+      and j.next_attempt_at <= now()`;
+}
+
+/** A job running this long was left part-way: its function stopped (a deploy, the 300 s limit). */
+export const STUCK_AFTER_MS = 10 * 60_000;
+
+/**
+ * Puts stock, price and detail updates left part-way back in the queue. Sending them again is safe:
+ * each sets a value, so a second send changes nothing. Publishes and ends are not resent, because
+ * the marketplace may have acted on the first; they stay as they are for a person to look at.
+ * Returns how many were put back.
+ */
+export async function reviveStuckPushJobs(): Promise<number> {
+  const sql = db();
+  const rows = await sql`
+    update public.push_jobs
+    set status = 'failed', next_attempt_at = now(),
+        last_error = ${json(sql, { kind: "retryable", message: "Stopped part-way; sending again." })}
+    where status = 'running' and kind in ('stock', 'price', 'listing_update')
+      and started_at < now() - make_interval(secs => ${STUCK_AFTER_MS / 1000})
+    returning id`;
+  return rows.length;
 }
 
 /** Put a job back to queued after a transient failure to even claim it (e.g. kill switch on). */

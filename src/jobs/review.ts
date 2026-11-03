@@ -4,7 +4,6 @@ import type { Channel } from "@/domain/channels/types";
 import { notification } from "@/domain/notifications";
 import { withContext } from "@/lib/log";
 import { productOfSku, pushNotify } from "./app-notify";
-import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 
@@ -67,8 +66,3 @@ export async function checkListingsInReview(): Promise<{ checked: number; live: 
   if (rows.length) withContext({}).info({ checked: rows.length, live, problems }, "listings in review checked");
   return { checked: rows.length, live, problems };
 }
-
-export const listingReviewCheck = inngest.createFunction(
-  { id: "listing-review-check", triggers: [{ cron: "*/2 * * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => step.run("check", () => checkListingsInReview()),
-);

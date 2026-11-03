@@ -10,6 +10,9 @@ import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { requireOwner } from "@/lib/workspace";
 import { cancelConnection, confirmConnection } from "./actions";
 
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
+
 export const metadata = { title: "Connect your shop" };
 
 /**

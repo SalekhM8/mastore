@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "jobs:dev": "node scripts/jobs-dev.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "biome check .",
@@ -23,7 +24,6 @@
     "@modelcontextprotocol/server": "2.3.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.116.0",
-    "inngest": "^4.20.0",
     "mcp-handler": "2.3.0",
     "next": "16.3.4",
     "pino": "^10.3.1",

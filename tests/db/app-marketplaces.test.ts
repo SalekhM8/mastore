@@ -14,7 +14,6 @@ import type { ChannelConnector } from "@/connectors/contract";
 import { FakeConnector } from "@/connectors/fake";
 import type { MarketplacesResponse, ShopSettingsResponse } from "@/contract/app-v1";
 import { claimPendingConnection, findPendingConnection } from "@/db/channel-accounts";
-import { inngest } from "@/jobs/client";
 import { setConnector } from "@/jobs/connectors";
 import { challengeOf, createConnectTicket } from "@/lib/app-connect";
 import { createListedProduct, createUser, createWorkspaceFor, sql } from "./setup";
@@ -57,13 +56,17 @@ function oauthFake(): ChannelConnector {
   }) as unknown as ChannelConnector;
 }
 
+// Nothing runs for real: the import a new connection starts is not under test here.
+vi.mock("@/jobs/import", async (actual) => ({
+  ...(await actual<typeof import("@/jobs/import")>()),
+  requestImport: vi.fn(async () => "queued" as const),
+}));
+
 afterAll(async () => {
   await sql.end();
 });
 beforeEach(() => {
   setConnector("storefront", oauthFake());
-  // Nothing is queued for real: the import a new connection starts is not under test here.
-  vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] } as never);
 });
 afterEach(() => setConnector("storefront", null));
 

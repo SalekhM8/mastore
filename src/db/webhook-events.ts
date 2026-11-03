@@ -61,6 +61,47 @@ export async function updateWebhookReceipt(
     where id = ${id}`;
 }
 
+/** Tries at processing one receipt before the runner gives up on it and marks it failed. */
+export const WEBHOOK_MAX_ATTEMPTS = 5;
+
+/**
+ * Receipts the runner should process: never picked up (the send after the ack was lost, or the
+ * runner was away), or picked up and left part-way. Not ones being processed right now (a minute's
+ * grace) and not ones set aside until later. Oldest first, so order notifications apply in order.
+ */
+export async function dueWebhookReceipts(limit = 100): Promise<{ id: string; channel: string }[]> {
+  return db()<{ id: string; channel: string }[]>`
+    select id, channel from public.webhook_events
+    where (status = 'received' or (status = 'verified' and received_at < now() - interval '15 minutes'))
+      and received_at < now() - interval '1 minute'
+      and received_at > now() - interval '7 days'
+      and (retry_after is null or retry_after <= now())
+    order by received_at
+    limit ${limit}`;
+}
+
+/** Counts a try at processing a receipt. Returns the attempt number. */
+export async function countWebhookAttempt(id: string): Promise<number> {
+  const rows = await db()<{ process_attempts: number }[]>`
+    update public.webhook_events set process_attempts = process_attempts + 1
+    where id = ${id} returning process_attempts`;
+  return rows[0]?.process_attempts ?? 0;
+}
+
+/** Leaves a waiting receipt (kill switch, sync stopped) alone for a while; a wait isn't a failed try. */
+export async function deferWebhookReceipt(id: string, ms: number): Promise<void> {
+  await db()`
+    update public.webhook_events
+    set retry_after = now() + make_interval(secs => ${ms / 1000}),
+        process_attempts = greatest(process_attempts - 1, 0)
+    where id = ${id}`;
+}
+
+/** A receipt left part-way (status verified) goes back to received so it is processed in full again. */
+export async function reopenWebhookReceipt(id: string): Promise<void> {
+  await db()`update public.webhook_events set status = 'received' where id = ${id} and status = 'verified'`;
+}
+
 /**
  * Drops a receipt outright. Used for eBay's account-deletion notices about people who never used
  * Mastore: eBay sends every app one for every deleted eBay account (about 1,800 a day), and keeping

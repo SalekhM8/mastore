@@ -4,8 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { claimPendingConnection } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
-import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
+import { requestImport } from "@/jobs/import";
 import { canConnect } from "@/lib/launch";
 import { withContext } from "@/lib/log";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
@@ -32,14 +32,15 @@ export async function confirmConnection(): Promise<void> {
     message: `${label} account ${claimed.pending.displayName} connected from ${label}'s app store by ${email ?? "the owner"}.`,
   });
   try {
-    await inngest.send({
-      name: EVENTS.accountConnected,
-      data: { workspaceId: workspace.id, channel: claimed.pending.channel, channelAccountId: claimed.accountId },
+    await requestImport({
+      workspaceId: workspace.id,
+      channel: claimed.pending.channel,
+      channelAccountId: claimed.accountId,
     });
   } catch (e) {
     withContext({ workspaceId: workspace.id, channel: claimed.pending.channel }).warn(
       { err: e },
-      "could not emit account.connected",
+      "could not start the import",
     );
   }
   redirect(`/app/channels/${claimed.accountId}/settings?welcome=1`);

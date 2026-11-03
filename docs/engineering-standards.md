@@ -2,7 +2,7 @@
 
 These are the rules the Sync codebase follows from the first commit. They exist so that one founder and an AI pair can ship quickly for years without the repo rotting. Every rule here is a decision, not a suggestion. If a rule turns out to be wrong, change the document in the same PR that breaks it.
 
-Stack, decided: Next.js App Router, TypeScript strict, Supabase (Postgres, Auth, Storage) with the Supabase CLI for local dev and migrations, Inngest for jobs and webhooks, Stripe Billing, Resend, PostHog, Vitest, Playwright, pnpm, GitHub Actions, Vercel.
+Stack, decided: Next.js App Router, TypeScript strict, Supabase (Postgres, Auth, Storage, pg_cron) with the Supabase CLI for local dev and migrations, background jobs run by the app (woken by pg_cron), Stripe Billing, Resend, PostHog, Vitest, Playwright, pnpm, GitHub Actions, Vercel.
 
 Lint and format: **Biome**, one tool, one config, sub-second on the whole repo, and it replaces ESLint plus Prettier plus their plugin graph, which is exactly the maintenance surface a solo repo cannot afford.
 
@@ -27,7 +27,7 @@ One Next.js application. No workspace packages until a second deployable exists.
       tiktok/
       depop/
       _shared/            Normalised types, error taxonomy, test harness
-    jobs/                 Inngest functions: webhook ingest, push queue, reconcilers, digests
+    jobs/                 background jobs: webhook ingest, push lanes, reconcilers, digests; runner.ts and tick.ts run them
     db/                   Typed queries and repositories. The only place SQL lives.
     lib/                  crypto, http client, logger, env, money, ids
   supabase/
@@ -50,7 +50,7 @@ db  ->  domain types, lib
 domain  ->  nothing except lib/money and lib/ids
 ```
 
-`src/domain` imports nothing from `app`, `connectors`, `db`, `jobs`, Next.js, Supabase, or Inngest. This is enforced by a Biome `noRestrictedImports` rule and a unit test that walks the import graph. A PR that breaks the rule fails CI.
+`src/domain` imports nothing from `app`, `connectors`, `db`, `jobs`, Next.js, or Supabase. This is enforced by a Biome `noRestrictedImports` rule and a unit test that walks the import graph. A PR that breaks the rule fails CI.
 
 ---
 
@@ -70,7 +70,7 @@ export function decide(state: SkuState, incoming: InboundEvent): Decision
 // Effect = PushStock | Delist | RaiseOversellAlert
 ```
 
-I/O lives at the edges. An Inngest job loads the SKU's events from `db`, calls `decide`, persists the accepted events in one transaction, then enqueues the effects. The job is ten lines of glue. The intelligence is in `domain`, where it can be tested with plain arrays in under a millisecond per case.
+I/O lives at the edges. A job loads the SKU's events from `db`, calls `decide`, persists the accepted events in one transaction, then enqueues the effects. The job is ten lines of glue. The intelligence is in `domain`, where it can be tested with plain arrays in under a millisecond per case.
 
 Consequences that follow from this:
 
@@ -136,7 +136,7 @@ TypeScript `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPrope
 - Webhook payloads, after signature verification
 - Marketplace API responses, before they are mapped to normalised types
 - Environment variables, at boot
-- Inngest event payloads
+- Job payloads (import requests)
 
 ```ts
 const EbayOrderSchema = z.object({ orderId: z.string(), lineItems: z.array(LineItemSchema) /* ... */ });

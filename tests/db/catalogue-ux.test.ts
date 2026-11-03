@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FakeConnector } from "@/connectors/fake";
 import { searchProductIds } from "@/db/catalogue";
 import { upsertConnectedAccount } from "@/db/channel-accounts";
 import { db } from "@/db/client";
-import { inngest } from "@/jobs/client";
 import { setConnector } from "@/jobs/connectors";
 import { saveChoice } from "@/jobs/listing-plan";
 import {
@@ -54,8 +53,7 @@ async function product(id: string) {
 }
 
 beforeAll(async () => {
-  // No job runner in tests: pushes run inline, as they do when Inngest is away.
-  vi.spyOn(inngest, "send").mockRejectedValue(new Error("no job runner in tests"));
+  // No request in tests, so pushes run inline (src/jobs/runner.ts runSoon).
   userId = await createUser();
   ws = await createWorkspaceFor(userId);
 });

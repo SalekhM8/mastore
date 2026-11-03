@@ -26,6 +26,9 @@ import { ukDateTime } from "@/lib/time";
 import { ownerToAsk, requireWorkspace } from "@/lib/workspace";
 import { checkOrdersNow, importListingsAction, setSyncEnabled } from "./actions";
 
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
+
 const CONNECT = [
   { channel: "ebay", href: "/connect/ebay/start" },
   { channel: "amazon", href: "/connect/amazon/start" },

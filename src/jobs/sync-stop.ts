@@ -7,7 +7,6 @@ import { sendEmail } from "@/lib/email";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
 import { billingConfigured } from "@/lib/stripe";
-import { inngest } from "./client";
 
 /**
  * Hourly: a workspace locked for billing keeps syncing for SYNC_STOP_DAYS, then sync stops until it
@@ -109,8 +108,3 @@ export async function runSyncStop(
   }
   return out;
 }
-
-export const syncStopPass = inngest.createFunction(
-  { id: "sync-stop", triggers: [{ cron: "17 * * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => step.run("pass", () => runSyncStop()),
-);

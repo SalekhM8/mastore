@@ -4,6 +4,9 @@ import { canConnect } from "@/lib/launch";
 import { requireOwner } from "@/lib/workspace";
 import { connectOnBuy } from "./actions";
 
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
+
 /** OnBuy has no OAuth: the seller pastes the keys from Seller Control Panel → Settings → API. */
 export default async function ConnectOnBuyPage(props: PageProps<"/connect/onbuy">) {
   const { billing } = await requireOwner();

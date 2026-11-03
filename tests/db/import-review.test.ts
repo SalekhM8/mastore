@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getChannelAccount } from "@/db/channel-accounts";
 import type { RemoteListing } from "@/domain/channels/types";
-import { inngest } from "@/jobs/client";
 import { importPage } from "@/jobs/import";
 import { applyReview, loadReview, waitingCount } from "@/lib/operations/review";
 import { createUser, createWorkspaceFor, sql } from "./setup";
@@ -42,8 +41,7 @@ async function importInto(accountId: string, items: RemoteListing[]): Promise<vo
 }
 
 beforeAll(async () => {
-  // No job runner in tests: sending fails at once, so pushes run inline as they do when Inngest is away.
-  vi.spyOn(inngest, "send").mockRejectedValue(new Error("no job runner in tests"));
+  // No request in tests, so pushes run inline (src/jobs/runner.ts runSoon).
   userId = await createUser();
   ws = await createWorkspaceFor(userId);
 });

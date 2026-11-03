@@ -8,7 +8,6 @@ import { env } from "@/lib/env";
 import { type AskedAt, type Question, signFeedback } from "@/lib/feedback-token";
 import { withContext } from "@/lib/log";
 import { enforceCurrentPlan } from "@/lib/operations/plan";
-import { inngest } from "./client";
 
 const SURVEY: Partial<Record<string, { q: Question; at: AskedAt }>> = {
   trial_day10_question: { q: "disappointment", at: "trial_day_10" },
@@ -82,10 +81,8 @@ export async function applyPlansAfterTrial(now = new Date()): Promise<{ applied:
   return { applied };
 }
 
-export const lifecycleEmails = inngest.createFunction(
-  { id: "lifecycle-emails", triggers: [{ cron: "7 * * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => {
-    await step.run("plans-after-trial", () => applyPlansAfterTrial());
-    return step.run("send", () => runLifecycleEmails());
-  },
-);
+/** The hourly pass: plans for trials that ended, then the emails due. */
+export async function lifecyclePass(): Promise<unknown> {
+  await applyPlansAfterTrial();
+  return runLifecycleEmails();
+}

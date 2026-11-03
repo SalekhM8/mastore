@@ -20,9 +20,9 @@ Three consequences that shape the schema:
 Seller browser ──► Next.js (Vercel) ──► Supabase Postgres (RLS, as the user)
                                     └──► Supabase Storage (photos)
 
-Marketplace ──webhook──► /api/webhooks/{channel} (Vercel) ──verify, store, ack──► Inngest event
+Marketplace ──webhook──► /api/webhooks/{channel} (Vercel) ──store, ack──► job runner (after the response)
                                                                                    │
-Inngest ──► job functions (Vercel, service role, workspace-scoped) ──► Postgres (ledger, jobs)
+Supabase pg_cron ──every minute──► /api/jobs/tick ──► job functions (Vercel, service role, workspace-scoped) ──► Postgres (ledger, jobs)
         └──► connector calls ──► Marketplace APIs
         └──► cron: reconcile polls, digests, secret rotation reminders
 
@@ -30,9 +30,9 @@ Stripe ──webhook──► /api/webhooks/stripe ──► stripe_events (idem
 ```
 
 - **Web tier** runs as the signed-in user. Supabase Auth session, RLS enforces tenancy. Server Actions and Route Handlers only.
-- **Job tier** is Inngest functions deployed in the same Next.js app. They use the service role key and therefore bypass RLS, so every query in the job tier goes through a repository that requires a `WorkspaceId` argument. No repository function accepts "all workspaces".
-- **Webhook ingress** does exactly four things: verify signature, insert into `channel_events` (dedupe on external event id), emit an Inngest event, return 200. Target under 200 ms. All parsing happens in the job tier.
-- **No long-lived worker in v1.** Inngest gives retries, throttling per key, concurrency limits, cron, and step-level durability, which is the "dedicated worker" from the blueprint without running one. Revisit if a connector needs a persistent connection.
+- **Job tier** is plain functions in the same Next.js app, run after a response or by the minute tick (reliability doc section 3). They use the service role key and therefore bypass RLS, so every query in the job tier goes through a repository that requires a `WorkspaceId` argument. No repository function accepts "all workspaces".
+- **Webhook ingress** does exactly four things: store the receipt (dedupe on external event id), hand it to the job runner, return 200, then verify and process after the response. Target under 200 ms. All parsing happens in the job tier.
+- **No long-lived worker in v1.** Work is rows in Postgres; Supabase pg_cron wakes the app once a minute and leases in `private.job_runs` give per-job and per-shop concurrency. (Inngest did this until 3 Nov 2026; its free plan could not hold the schedule.) Revisit if a connector needs a persistent connection.
 
 ## 3. Identity and tenancy
 
@@ -189,7 +189,7 @@ A single Postgres function is the only write path into both tables. It runs with
 5. If the SKU is `unique` and `on_hand` is now below zero, or if `on_hand` went below zero at all, insert an `incidents` row of kind `oversell` with the competing listings. The event is still recorded. The marketplace already sold it; our job is to tell the seller in seconds, not to pretend it did not happen.
 6. Return the new `on_hand` and the list of created job ids.
 
-The job tier then emits one Inngest event per push job. If the process dies after commit and before emit, a cron every minute picks up `push_jobs` in `queued` older than 60 seconds and emits them. The outbox is never lost.
+The job tier then sends each affected shop's lane after the response. If the process dies after commit and before that, the minute tick finds the due `push_jobs` and sends them. The outbox is never lost.
 
 ## 8. Orders
 
@@ -232,12 +232,12 @@ The outbox and the seller's visible queue.
 
 Coalescing: a partial unique index on `(channel_listing_id, kind) where status = 'queued'`. A newer `stock` job for the same listing updates the queued row's `desired` and `ledger_seq` instead of adding a second row. A listing that sold three times in ten seconds produces one push with the final quantity.
 
-### Inngest functions
-- `push/{channel}`: triggered by `push.requested {job_id}`. Concurrency key `channel_account_id`, limit 1, so pushes to one account are serial and ordered. Throttle key `channel_account_id` set per channel from the rate limit table in the reliability doc. Steps: load job, check `ledger_seq` guard, call connector, record result, update `channel_listings`.
-- `inbound/{channel}`: triggered by `inbound.received {event_id}`. Parses the payload with the connector, calls `apply_ledger_event` or upserts orders, marks the event processed.
-- `reconcile/{channel}`: cron per channel. Pulls orders since last watermark and listing quantities, compares to `channel_listings`, records drift, heals when safe.
-- `outbox/sweep`: every minute, re-emits queued jobs older than 60 seconds.
-- `billing/*`, `analyst/weekly`, `secrets/rotation-reminders`: cron.
+### Jobs (src/jobs, run by src/jobs/runner.ts and tick.ts)
+- Push lanes: one per shop (per app for Etsy), leased `push:{id}`, jobs one at a time in priority order, spaced by the channel's throttle from the reliability doc. Each job: load, check `ledger_seq` guard, call connector, record result, update `channel_listings`.
+- Webhook ingest: after the ack, and the tick's sweep for receipts still `received`. Parses the payload with the connector, calls `apply_ledger_event` or upserts orders, marks the receipt processed.
+- Order polls, listing reconcile and new-listing discovery: scheduled per channel. Pull orders and listing quantities, compare to `channel_listings`, record drift, heal when safe.
+- Imports: queued on connect or Import, run after the response, resumed by the tick.
+- Lifecycle and weekly emails, sync stop, closures, review checks, shop health, photo copies, retention: scheduled.
 
 ## 10. Idempotency keys
 
@@ -312,14 +312,14 @@ interface ChannelConnector {
 }
 ```
 
-`PushResult` is a discriminated union: `ok`, `retryable {after?}`, `terminal {reason}`, `auth_revoked`, `rate_limited {retryAfter}`. The job runner maps these to Inngest retry behaviour. A connector never throws for an expected API failure.
+`PushResult` is a discriminated union: `ok`, `retryable {after?}`, `terminal {reason}`, `auth_revoked`, `rate_limited {retryAfter}`. The push lane maps these to retries counted in `push_jobs`. A connector never throws for an expected API failure.
 
 `capabilities()` is how the rest of the system knows Vinted cannot do quantity greater than one and OnBuy has no webhooks, without `if (channel === 'vinted')` scattered through the code.
 
 ## 14. Four flows, end to end
 
 **A sale on eBay for a unique item also listed on Depop and Vinted.**
-eBay posts `ORDER_CONFIRMATION` to `/api/webhooks/ebay`. Signature verified against the cached eBay public key. Row inserted into `channel_events`, Inngest event emitted, 200 returned in about 80 ms. `inbound/ebay` runs: calls `getOrder`, upserts `orders` and `order_lines`, resolves the line's `external_listing_id` to a `channel_listings` row and its `sku_id`, calls `apply_ledger_event` with a `sale` of minus one. The function locks `sku_stock`, records the event, sets `on_hand` to zero, and inserts two `push_jobs` of kind `delist`, priority 0, one each for the Depop and Vinted listings. Two Inngest events fire. `push/depop` and `push/vinted` run concurrently, each with its own throttle. Both succeed. `channel_listings` for those two go to `ended`, `activity_log` gets three lines, and the sync page shows the sale and both delists with timings. Typical wall clock from eBay's POST to Vinted's delist acknowledged: two to six seconds, dominated by the marketplaces.
+eBay posts `ORDER_CONFIRMATION` to `/api/webhooks/ebay`. Signature verified against the cached eBay public key. Receipt stored, 200 returned in about 80 ms, then processed after the response. `inbound/ebay` runs: calls `getOrder`, upserts `orders` and `order_lines`, resolves the line's `external_listing_id` to a `channel_listings` row and its `sku_id`, calls `apply_ledger_event` with a `sale` of minus one. The function locks `sku_stock`, records the event, sets `on_hand` to zero, and inserts two `push_jobs` of kind `delist`, priority 0, one each for the Depop and Vinted listings. The Depop and Vinted lanes run side by side, each at its own pace. Both succeed. `channel_listings` for those two go to `ended`, `activity_log` gets three lines, and the sync page shows the sale and both delists with timings. Typical wall clock from eBay's POST to Vinted's delist acknowledged: two to six seconds, dominated by the marketplaces.
 
 **The seller types a new quantity of 12 for a stocked SKU.**
 Server Action validates with zod, computes the delta against `sku_stock.on_hand`, calls `apply_ledger_event` with `manual_adjust`, actor `user:{id}`, and an idempotency key containing a client-generated uuid. Push jobs of kind `stock` are created for every active listing of that SKU on every channel. Same path as a sale. There is no special case for manual edits.
@@ -328,7 +328,7 @@ Server Action validates with zod, computes the delta against `sku_stock.on_hand`
 The seller picks the channel. UI resolves category via `channel_category_mappings`, asks for any missing TikTok attributes, and inserts a `channel_listings` row in `draft` plus a `push_jobs` row of kind `listing_create`, priority 5. `push/tiktok` calls `createListing`, stores the returned ids in `external_listing_id` and `external_ids`, sets status `pending` until TikTok's `PRODUCT_STATUS_CHANGE` webhook says it is live, then `active`. From that moment it participates in stock fan-out.
 
 **Importing 800 existing eBay listings at sign-up.**
-`import/ebay` pages through `listRemoteListings` in Inngest steps of 100. For each remote listing it upserts a `products` and `skus` row (matching on the seller's SKU, then on title plus photo hash to catch the same item already imported from another channel), inserts a `channel_listings` row with `managed = false`, and records an `import_baseline` ledger event with the remote quantity. Nothing is pushed anywhere. The seller then reviews: confirm unique versus stocked where ambiguous, attach duplicates, paste cost prices. Flipping `sync_enabled` on the account and `managed` on the listings is what starts the fan-out. Import never causes an outbound call.
+`import/ebay` pages through `listRemoteListings` in pages of 100, recording progress after each. For each remote listing it upserts a `products` and `skus` row (matching on the seller's SKU, then on title plus photo hash to catch the same item already imported from another channel), inserts a `channel_listings` row with `managed = false`, and records an `import_baseline` ledger event with the remote quantity. Nothing is pushed anywhere. The seller then reviews: confirm unique versus stocked where ambiguous, attach duplicates, paste cost prices. Flipping `sync_enabled` on the account and `managed` on the listings is what starts the fan-out. Import never causes an outbound call.
 
 ## 15. Indexes that must exist on day one
 
@@ -354,7 +354,7 @@ The seller picks the channel. UI resolves category via `channel_category_mapping
 
 | Decision | Chosen | Rejected | Why |
 |---|---|---|---|
-| Queue | Inngest with Postgres `push_jobs` as the visible outbox | pg-boss on a worker, BullMQ on Redis | Durability, per-key throttling and cron without a server to run; Postgres row is what the seller sees |
+| Queue | Postgres `push_jobs` (the visible outbox) and `webhook_events`, run by the app after the response and by a Supabase pg_cron tick every minute | Inngest (used until 3 Nov 2026), pg-boss on a worker, BullMQ on Redis | No extra service, no run limits, no bill; the Postgres row is what the seller sees |
 | Ledger write path | One Postgres function, row lock per SKU | Application-level transaction with optimistic concurrency | Ordering and idempotency in one place, testable with plain SQL |
 | Ids | UUID v7 via SQL function | bigint identity, UUID v4 | Exposed in URLs and webhooks, time-ordered for index locality, no extension |
 | Money | integer minor units | numeric(10,2) | No rounding surprises when fees are percentages of percentages |

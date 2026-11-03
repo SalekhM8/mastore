@@ -13,8 +13,8 @@ import {
 } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
 import { CHANNELS, type PushResult } from "@/domain/channels/types";
-import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
+import { requestImport } from "@/jobs/import";
 import { ownerOf } from "@/lib/app-api/context";
 import { appReturn, claimsApp, createBinding } from "@/lib/app-connect";
 import { EBAY_SESSION_COOKIE } from "@/lib/ebay-instant";
@@ -24,6 +24,9 @@ import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser } from "@/lib/supabase/server";
 import { requireOwner } from "@/lib/workspace";
+
+/** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
+export const maxDuration = 300;
 
 /** The channel's own reason, when it gave one the seller can act on, after our sentence. */
 function withReason(message: string, result: Exclude<PushResult<unknown>, { kind: "ok" }>): string {
@@ -183,13 +186,10 @@ async function finish(
     message: `${label} account ${identity.value.displayName} connected. Listings already on it are checked before they sync.`,
   });
   try {
-    await inngest.send({
-      name: EVENTS.accountConnected,
-      data: { workspaceId: workspace.id, channel: channel.data, channelAccountId: accountId },
-    });
+    await requestImport({ workspaceId: workspace.id, channel: channel.data, channelAccountId: accountId });
   } catch (e) {
-    // The account is saved; import can be started by hand. Locally this fails when no Inngest dev server runs.
-    log.warn({ err: e }, "could not emit account.connected");
+    // The account is saved; import can be started by hand.
+    log.warn({ err: e }, "could not start the import");
   }
 
   // A new shop goes straight to its settings: what every listing there needs is answered once, up front.

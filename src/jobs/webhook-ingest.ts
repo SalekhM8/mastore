@@ -2,10 +2,18 @@ import { z } from "zod";
 import { findAccountByExternalId, workspacesEverConnected } from "@/db/channel-accounts";
 import { getConnectorSwitch, recordDeletionRequest } from "@/db/ops";
 import { syncStopped } from "@/db/sync-stop";
-import { deleteWebhookReceipt, getWebhookReceipt, updateWebhookReceipt } from "@/db/webhook-events";
+import {
+  countWebhookAttempt,
+  deferWebhookReceipt,
+  deleteWebhookReceipt,
+  dueWebhookReceipts,
+  getWebhookReceipt,
+  reopenWebhookReceipt,
+  updateWebhookReceipt,
+  WEBHOOK_MAX_ATTEMPTS,
+} from "@/db/webhook-events";
 import type { Channel } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
-import { EVENTS, inngest, WebhookReceivedData } from "./client";
 import { getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 import { processInbound } from "./inbound";
@@ -151,15 +159,41 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
   return { status: "processed", detail: JSON.stringify(summary) };
 }
 
-export const webhookIngest = inngest.createFunction(
-  {
-    id: "webhook-ingest",
-    triggers: [{ event: EVENTS.webhookReceived }],
-    concurrency: { key: "event.data.channel", limit: 5 }, // Inngest free plan caps per-function concurrency at 5
-    retries: 3,
-  },
-  async ({ event, step }) => {
-    const data = WebhookReceivedData.parse(event.data);
-    return step.run("process", () => processWebhookReceipt(data.receiptId));
-  },
-);
+/** How long a receipt that is waiting (kill switch on, sync stopped) is left before it is tried again. */
+const WAIT_MS = { kill_switch: 5 * 60_000, sync_stopped: 60 * 60_000 } as const;
+
+/**
+ * Processes one receipt, counting the try; a receipt that is waiting is set aside for a while, one
+ * that has failed too often is marked failed. Used right after the ack and by the tick's sweep.
+ */
+export async function processWebhookNow(receiptId: string): Promise<{ status: string; detail?: string }> {
+  const attempt = await countWebhookAttempt(receiptId);
+  if (attempt > WEBHOOK_MAX_ATTEMPTS) {
+    await updateWebhookReceipt(receiptId, { status: "failed", error: { reason: "gave_up", attempts: attempt - 1 } });
+    return { status: "failed", detail: "gave_up" };
+  }
+  // Left part-way by a run that stopped: process it in full again (every step is safe to repeat).
+  await reopenWebhookReceipt(receiptId);
+  const r = await processWebhookReceipt(receiptId);
+  if (r.status === "deferred") {
+    await deferWebhookReceipt(receiptId, r.detail === "sync_stopped" ? WAIT_MS.sync_stopped : WAIT_MS.kill_switch);
+  }
+  return r;
+}
+
+/** Sends receipts that were never processed, oldest first, for at most `budgetMs`. For the tick. */
+export async function sweepWebhooks(budgetMs = 50_000): Promise<{ processed: number; left: number }> {
+  const deadline = Date.now() + budgetMs;
+  const due = await dueWebhookReceipts(200);
+  let processed = 0;
+  for (const r of due) {
+    if (Date.now() >= deadline) break;
+    try {
+      await processWebhookNow(r.id);
+    } catch (e) {
+      withContext({ channel: r.channel, requestId: r.id }).error({ err: e }, "webhook processing failed");
+    }
+    processed++;
+  }
+  return { processed, left: due.length - processed };
+}

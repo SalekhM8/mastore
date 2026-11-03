@@ -4,7 +4,6 @@ import { listManagedListings, toListingRef } from "@/db/listings";
 import { logActivity, resolveIncidents } from "@/db/ops";
 import type { PushResult } from "@/domain/channels/types";
 import { withContext } from "@/lib/log";
-import { inngest } from "./client";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
 import { loadFreshAccount } from "./credentials";
 
@@ -113,21 +112,13 @@ export function nextHealthCheckAt(now: Date = new Date()): Date {
   return next;
 }
 
-export const shopHealthCheck = inngest.createFunction(
-  { id: "shop-health-check", triggers: [{ cron: "41 */3 * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => {
-    const accounts = await step.run(
-      "accounts",
-      () =>
-        db()<ChannelAccountRow[]>`
-        select * from public.channel_accounts
-        where deleted_at is null and status in ('healthy','degraded')
-          and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')`,
-    );
-    const results: Record<string, unknown> = {};
-    for (const a of accounts) {
-      results[a.id] = await step.run(`health-${a.id}`, () => checkAccountHealth(a as ChannelAccountRow));
-    }
-    return results;
-  },
-);
+/** The three-hourly check of every connected shop that is syncing. */
+export async function checkAllShops(): Promise<Record<string, unknown>> {
+  const accounts = await db()<ChannelAccountRow[]>`
+    select * from public.channel_accounts
+    where deleted_at is null and status in ('healthy','degraded')
+      and not exists (select 1 from public.workspaces sw where sw.id = channel_accounts.workspace_id and sw.settings ? 'sync_stopped_at')`;
+  const results: Record<string, unknown> = {};
+  for (const a of accounts) results[a.id] = await checkAccountHealth(a);
+  return results;
+}

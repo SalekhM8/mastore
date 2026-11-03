@@ -22,7 +22,7 @@ Multi-channel inventory sync SaaS for UK sellers. One catalog, a stock ledger as
 ## Commands
 - `pnpm dev` app · `pnpm db:start` local Supabase · `pnpm db:reset` apply migrations and seed
 - `pnpm test:unit` pure domain tests · `pnpm test:contract` connectors against fixtures · `pnpm test:db` integration tests against local Postgres
-- `pnpm dev` also needs `npx inngest-cli@latest dev` in a second terminal for jobs to run locally
+- `pnpm dev` also needs `pnpm jobs:dev` in a second terminal for scheduled jobs to run locally (work started by a request runs straight after it without it)
 - `pnpm lint` Biome · `pnpm typecheck`
 
 @AGENTS.md

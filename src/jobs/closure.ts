@@ -9,7 +9,6 @@ import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
 import { revokeAllConnectorTokens } from "@/lib/mcp/session";
 import { stripe } from "@/lib/stripe";
-import { inngest } from "./client";
 
 /**
  * Hourly: closes every workspace whose owner asked CLOSURE_DAYS ago. Each marketplace is
@@ -58,8 +57,3 @@ export async function runClosures(now = new Date()): Promise<{ closed: number }>
   }
   return { closed };
 }
-
-export const closurePass = inngest.createFunction(
-  { id: "workspace-closure", triggers: [{ cron: "37 * * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => step.run("close", () => runClosures()),
-);

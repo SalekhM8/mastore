@@ -5,8 +5,8 @@ import { z } from "zod";
 import { findAccountByExternalId, upsertConnectedAccount } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
 import type { CredentialBundle } from "@/domain/channels/types";
-import { EVENTS, inngest } from "@/jobs/client";
 import { getConnector } from "@/jobs/connectors";
+import { requestImport } from "@/jobs/import";
 import { canConnect } from "@/lib/launch";
 import { withContext } from "@/lib/log";
 import { requireOwner } from "@/lib/workspace";
@@ -71,12 +71,9 @@ export async function connectOnBuy(formData: FormData): Promise<void> {
     message: `OnBuy account ${identity.value.displayName} connected.`,
   });
   try {
-    await inngest.send({
-      name: EVENTS.accountConnected,
-      data: { workspaceId: workspace.id, channel: "onbuy", channelAccountId: accountId },
-    });
+    await requestImport({ workspaceId: workspace.id, channel: "onbuy", channelAccountId: accountId });
   } catch (e) {
-    log.warn({ err: e }, "could not emit account.connected");
+    log.warn({ err: e }, "could not start the import");
   }
   // A new shop goes to its settings first, like every other marketplace; a reconnected one back to the list.
   redirect(

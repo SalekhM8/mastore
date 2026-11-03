@@ -8,10 +8,9 @@ import {
 } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { logActivity, resolveIncidents } from "@/db/ops";
-import { EVENTS, inngest } from "@/jobs/client";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { checkAccountHealth } from "@/jobs/health";
-import { runImport } from "@/jobs/import";
+import { requestImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
 import { type Actor, OperationError } from "./catalogue";
@@ -56,26 +55,23 @@ function importSkippedMessage(label: string, reason: string): string {
 }
 
 /**
- * Import the account's listings. Queued on the job runner; if the runner cannot be reached (local
- * development without it) the import runs inline so the seller still gets a result.
+ * Import the account's listings: after the response (the page shows progress as it runs), or here
+ * when there is no request to answer first.
  */
 export async function importListings(actor: Actor, accountId: string): Promise<string> {
   const row = await accountOf(actor, accountId);
-  const log = withContext({ workspaceId: actor.workspaceId, channel: row.channel, channelAccountId: row.id });
-  try {
-    await inngest.send({
-      name: EVENTS.importRequested,
-      data: { channelAccountId: row.id, workspaceId: actor.workspaceId, channel: row.channel },
-    });
-    log.info("import queued");
-    return "Import started. This page updates as it runs.";
-  } catch (e) {
-    log.warn({ err: e }, "job runner unreachable, importing inline");
-  }
-  const result = await runImport(row);
-  return "pages" in result
-    ? `Imported ${result.seen} listings, ${result.created} new products.`
-    : importSkippedMessage(CHANNEL_LABEL[row.channel], result.skipped);
+  const how = await requestImport({ channelAccountId: row.id, workspaceId: actor.workspaceId, channel: row.channel });
+  withContext({ workspaceId: actor.workspaceId, channel: row.channel, channelAccountId: row.id }).info(
+    { how },
+    "import requested",
+  );
+  if (how === "queued") return "Import started. This page updates as it runs.";
+  const [after] = await db()<{ s: { state?: string; seen?: number; created?: number; error?: string } | null }[]>`
+    select account_settings->'import' as s from public.channel_accounts where id = ${row.id}`;
+  const s = after?.s;
+  if (s?.state === "done") return `Imported ${s.seen ?? 0} listings, ${s.created ?? 0} new products.`;
+  if (s?.state === "failed") return `Import failed: ${s.error ?? "unknown error"}`;
+  return importSkippedMessage(CHANNEL_LABEL[row.channel], "not_run");
 }
 
 /**

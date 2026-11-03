@@ -8,7 +8,6 @@ import { renderWeekly } from "@/emails/lifecycle";
 import { sendEmail } from "@/lib/email";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
-import { inngest } from "./client";
 import { CHANNEL_LABEL } from "./connectors";
 
 /**
@@ -111,13 +110,3 @@ export async function runWeeklyEmails(now = new Date()): Promise<{ sent: number;
   }
   return { sent, skipped };
 }
-
-export const weeklyEmails = inngest.createFunction(
-  {
-    id: "weekly-sales-email",
-    triggers: [{ cron: "TZ=Europe/London 0 8 * * 1" }],
-    retries: 1,
-    concurrency: { limit: 1 },
-  },
-  async ({ step }) => step.run("send", () => runWeeklyEmails()),
-);

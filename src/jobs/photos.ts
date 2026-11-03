@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/db/client";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
-import { inngest } from "./client";
 
 /**
  * Photos that came in from a marketplace (an import, a product made on TikTok) are links to that
@@ -57,8 +56,3 @@ export async function copyOutsidePhotos(limit = PER_RUN): Promise<{ copied: numb
   }
   return { copied, failed };
 }
-
-export const outsidePhotoCopy = inngest.createFunction(
-  { id: "copy-outside-photos", triggers: [{ cron: "*/10 * * * *" }], retries: 0, concurrency: { limit: 1 } },
-  async ({ step }) => step.run("copy", () => copyOutsidePhotos()),
-);
