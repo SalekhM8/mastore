@@ -16,7 +16,7 @@ import { instantUpdatesText, shopSettingsForm } from "@/lib/shop-settings";
 import { ukDateTime } from "@/lib/time";
 
 /** The marketplaces the web offers to connect, in its order. */
-const CONNECTABLE: Channel[] = ["ebay", "amazon", "etsy", "tiktok", "depop", "onbuy"];
+const CONNECTABLE: Channel[] = ["ebay", "amazon", "etsy", "tiktok"];
 
 /** Marketplaces: the web's /app/channels, account by account, worded as there. */
 export async function marketplacesFor(
@@ -70,9 +70,8 @@ export async function marketplacesFor(
     isOwner,
     accounts,
     importedToCheck: toCheck,
-    // OnBuy signs in with keys on its own web page: not offered in the app.
     connect: isOwner
-      ? CONNECTABLE.filter((c) => c !== "onbuy" && (canConnect(c, exempt) || c === "tiktok")).map((c) => ({
+      ? CONNECTABLE.map((c) => ({
           channel: c,
           channelName: channelName(c),
           available: canConnect(c, exempt),

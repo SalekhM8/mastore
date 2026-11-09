@@ -41,9 +41,12 @@ test("a seller with a workspace never sees onboarding", async ({ page }) => {
   await expect(page).toHaveURL(/\/app(\?|$)/);
 });
 
-test("Add a marketplace offers every channel", async ({ page }) => {
+test("Add a marketplace offers the four live channels and nothing unlaunched", async ({ page }) => {
   await page.goto("/app/channels");
-  for (const c of ["eBay", "Amazon", "TikTok Shop", "Etsy", "Depop", "OnBuy"]) {
+  for (const c of ["eBay", "Amazon", "TikTok Shop", "Etsy"]) {
     await expect(page.locator("main")).toContainText(c);
+  }
+  for (const c of ["Depop", "OnBuy"]) {
+    await expect(page.locator("main")).not.toContainText(c);
   }
 });

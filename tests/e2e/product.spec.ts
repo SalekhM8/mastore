@@ -56,7 +56,7 @@ test("seller adds, restocks, edits and removes a product", async ({ page }) => {
     await expect(page.locator("main h1")).toHaveText(edited, { timeout: 15_000 });
   });
 
-  await page.getByLabel(/End this item on every channel/).check();
+  await page.getByLabel(/End this item everywhere/).check();
   await time("remove product", async () => {
     await page.getByRole("button", { name: "Remove product" }).click();
     await expect(page).toHaveURL(/\/app\/catalogue(\?|$)/, { timeout: 15_000 });

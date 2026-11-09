@@ -41,7 +41,7 @@ test("an open product page updates without a reload when stock changes elsewhere
   } finally {
     console.log(`live connection log:\n${realtime.join("\n")}`);
     await other.close();
-    await page.getByLabel(/End this item on every channel/).check();
+    await page.getByLabel(/End this item everywhere/).check();
     await page.getByRole("button", { name: "Remove product" }).click();
   }
 });

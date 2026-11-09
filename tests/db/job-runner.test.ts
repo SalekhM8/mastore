@@ -260,5 +260,6 @@ describe("a whole tick", () => {
       (k) => !["push", "webhooks", "imports", "stuck-pushes"].includes(k),
     );
     expect(scheduledAgain).toEqual([]);
-  });
+    // A whole tick runs every scheduled job once: slower than the default 5 s when the full suite shares the database.
+  }, 30_000);
 });

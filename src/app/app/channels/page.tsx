@@ -34,8 +34,6 @@ const CONNECT = [
   { channel: "amazon", href: "/connect/amazon/start" },
   { channel: "etsy", href: "/connect/etsy/start" },
   { channel: "tiktok", href: "/connect/tiktok/start" },
-  { channel: "depop", href: "/connect/depop/start" },
-  { channel: "onbuy", href: "/connect/onbuy" },
 ] as const;
 
 const when = (iso: string | null | undefined) => ukDateTime(iso);

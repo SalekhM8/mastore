@@ -70,7 +70,7 @@ export function PhotoEditor({
   return (
     <View style={styles.wrap}>
       <Text variant="small" tone="ink2">
-        Up to {MAX_PHOTOS}. The first is the main photo. eBay, Etsy, TikTok Shop and Depop need at least one.
+        Up to {MAX_PHOTOS}. The first is the main photo. eBay, Etsy and TikTok Shop need at least one.
       </Text>
       {error ? <Notice kind="error">{error}</Notice> : null}
       <View style={styles.grid}>
