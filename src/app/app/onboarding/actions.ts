@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
+import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser, supabaseServer } from "@/lib/supabase/server";
 
@@ -34,7 +35,8 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   if (user && typeof id === "string") {
     const rows = await db()<{ src: string | null }[]>`
       select raw_user_meta_data->>'signup_source' as src from auth.users where id = ${user.id}`;
-    const source = cleanSource(rows[0]?.src);
+    // Google sign-ups carry it in a cookie instead (no sign-up metadata on that route).
+    const source = cleanSource(rows[0]?.src) ?? cleanSource((await cookies()).get(SIGNUP_SOURCE_COOKIE)?.value);
     if (source)
       await db()`update public.workspaces set signup_source = ${source} where id = ${id} and signup_source is null`;
   }
