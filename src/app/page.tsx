@@ -1,5 +1,6 @@
 import { Mark } from "@/components/brand/Logo";
 import { ComingSoonChip } from "@/components/marketing/ComingSoon";
+import { OwnWebsiteOffer } from "@/components/marketing/OwnWebsiteOffer";
 import { SiteShell } from "@/components/marketing/Site";
 import { ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
 import { IconArrowRight, IconBox, IconChart, IconSync, IconTag } from "@/components/ui/icons";
@@ -120,6 +121,10 @@ export default function Home() {
             </li>
           ))}
         </ol>
+      </section>
+
+      <section className="mx-auto w-full max-w-6xl px-6 pb-8">
+        <OwnWebsiteOffer />
       </section>
 
       <section className="mx-auto w-full max-w-6xl px-6 pt-8">

@@ -78,6 +78,8 @@ From 10 in December, 225 by July means about 30 new customers a month, rising. T
 
 ---
 
+**Own website set-up (added 11 Nov 2026).** A seller with their own website can have it connected by the founder: £300 one-off set-up, on the Pro plan only. Sold by conversation (hello@mastorehq.com), not self-serve; the site is checked before any money is taken. There is no website connector in the product yet, so each one is built by hand.
+
 ## 4. Gates
 
 ### Gate 0: launch readiness (Mon 20 to Wed 22 Oct)
