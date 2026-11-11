@@ -1,9 +1,13 @@
+import * as AppleAuthentication from "expo-apple-authentication";
 import { Image } from "expo-image";
 import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, StyleSheet, type TextInputInstance, View } from "react-native";
 import { useSession } from "../lib/session";
-import { colour } from "../theme/tokens";
+import { appleSignInAvailable, signInWithApple, signInWithGoogle } from "../lib/social-sign-in";
+import { supabase } from "../lib/supabase";
+import { colour, radius, TOUCH } from "../theme/tokens";
 import { Button } from "../ui/Button";
+import { GoogleG } from "../ui/GoogleG";
 import { Field, Notice, Screen } from "../ui/primitives";
 import { Text } from "../ui/Text";
 
@@ -18,7 +22,11 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"email" | "code">("email");
-  const [busy, setBusy] = useState<"code" | "password" | "verify" | "forgot" | null>(null);
+  const [busy, setBusy] = useState<"code" | "password" | "verify" | "forgot" | "google" | "apple" | null>(null);
+  const [apple, setApple] = useState(false);
+  useEffect(() => {
+    appleSignInAvailable().then(setApple);
+  }, []);
   // One email a minute, for every address alike (Supabase throttles real logins, and the screen must
   // not behave differently for addresses without one).
   const [waitUntil, setWaitUntil] = useState(0);
@@ -78,6 +86,17 @@ export default function SignIn() {
       setError(problem);
       setBusy(null);
     }
+  }
+
+  /** Google or Apple: on success the button stays busy until the app opens. */
+  async function social(which: "google" | "apple") {
+    reset();
+    setBusy(which);
+    const problem = await (which === "google" ? signInWithGoogle() : signInWithApple());
+    if (problem) setError(problem);
+    // Cancelled or failed: free the screen. Signed in: the app opens over it.
+    const { data } = await supabase.auth.getSession();
+    if (problem || !data.session) setBusy(null);
   }
 
   async function forgot() {
@@ -150,10 +169,38 @@ export default function SignIn() {
           <Text variant="largeTitle" accessibilityRole="header">
             Sign in
           </Text>
-          <Text tone="ink2">Sign in with the email you use for Mastore.</Text>
+          <Text tone="ink2">Sign in the way you do on mastorehq.com.</Text>
         </View>
         {error ? <Notice kind="error">{error}</Notice> : null}
         {notice ? <Notice kind="ok">{notice}</Notice> : null}
+        {apple ? (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+            cornerRadius={radius.control}
+            style={styles.apple}
+            onPress={() => {
+              if (busy === null) void social("apple");
+            }}
+          />
+        ) : null}
+        <Button
+          tone="secondary"
+          label="Continue with Google"
+          icon={<GoogleG />}
+          onPress={() => void social("google")}
+          busy={busy === "google"}
+          disabled={busy !== null && busy !== "google"}
+        />
+
+        <View style={styles.or}>
+          <View style={styles.rule} />
+          <Text variant="small" tone="ink2">
+            or use your email
+          </Text>
+          <View style={styles.rule} />
+        </View>
+
         <Field
           label="Email"
           value={email}
@@ -216,5 +263,6 @@ const styles = StyleSheet.create({
   head: { gap: 8, marginTop: 24, marginBottom: 8 },
   mark: { width: 56, height: 34, marginBottom: 16 },
   or: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 8 },
+  apple: { width: "100%", height: TOUCH },
   rule: { flex: 1, height: StyleSheet.hairlineWidth * 2, backgroundColor: colour.line },
 });
