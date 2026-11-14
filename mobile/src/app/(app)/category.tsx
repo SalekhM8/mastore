@@ -60,7 +60,9 @@ export default function Category() {
   const amazon = spec.label === "Amazon product";
   return (
     <View style={styles.fill}>
-      <View style={styles.head}>
+      {/* Kept as one real view: the sheet sizes its list below the single view above it. Flattened, the
+          title and search count as separate views and the list is laid over them. */}
+      <View style={styles.head} collapsable={false}>
         <Text variant="title" accessibilityRole="header">
           {amazon ? "Choose the Amazon product" : "Choose a category"}
         </Text>
