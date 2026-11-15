@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sourceOfVisit } from "@/domain/attribution";
+import { shareableUrl, sourceOfVisit } from "@/domain/attribution";
 
 const at = (url: string, referrer = "") => sourceOfVisit({ url, referrer });
 
@@ -35,5 +35,18 @@ describe("sourceOfVisit", () => {
   it("never returns a tag the database would reject", () => {
     const tag = at("https://mastorehq.com/", `https://${"a".repeat(60)}.example.com/`);
     expect(tag).toMatch(/^[a-z0-9][a-z0-9-]{0,31}$/);
+  });
+});
+
+describe("shareableUrl", () => {
+  it("keeps campaign tags and drops everything else", () => {
+    expect(
+      shareableUrl("https://mastorehq.com/signup?src=meta-time&utm_campaign=launch&sent=a%40b.co&error=x#top"),
+    ).toBe("https://mastorehq.com/signup?src=meta-time&utm_campaign=launch");
+  });
+
+  it("leaves a plain address alone and survives a broken one", () => {
+    expect(shareableUrl("https://mastorehq.com/pricing")).toBe("https://mastorehq.com/pricing");
+    expect(shareableUrl("/app/sales?notice=Sold+to+Jane")).toBe("/app/sales");
   });
 });

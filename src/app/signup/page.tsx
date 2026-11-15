@@ -12,7 +12,7 @@ import { signUp } from "./actions";
 
 export default async function SignUpPage(props: PageProps<"/signup">) {
   const sp = await props.searchParams;
-  const sent = typeof sp.sent === "string" ? sp.sent : null;
+  const sent = sp.sent === "1" ? ((await cookies()).get("mastore_sent_to")?.value ?? "your email address") : null;
   // A shop install from a marketplace's app store waits in a cookie in this browser.
   const waitingShop = Boolean((await cookies()).get(PENDING_CONNECT_COOKIE)?.value);
   const error = typeof sp.error === "string" ? sp.error : null;

@@ -6,7 +6,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
   // ?app=1: opened from the phone app, without the site's header and footer.
   const bare = (await props.searchParams).app === "1";
   return (
-    <Prose eyebrow="Legal" title="Privacy policy" updated="29 October 2026" bare={bare}>
+    <Prose eyebrow="Legal" title="Privacy policy" updated="15 November 2026" bare={bare}>
       <p>
         This policy explains what Mastore HQ ("Mastore", "we") collects, why, and what we do with it. Mastore is
         operated by Salekh Ventures Ltd, registered in England and Wales, company number 16500570, registered office 66
@@ -94,6 +94,12 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           Only if you accept advertising cookies: Meta Platforms Ireland and TikTok, through their pixels, which tell
           them that a visit, a sign-up or a plan choice came from one of our ads. We never pass them your name, email or
           any marketplace data.
+        </li>
+        <li>
+          Only if you accept cookies: PostHog (product analytics, hosted in the United States under standard contractual
+          clauses), which shows us which pages are visited and replays visits so we can find what is confusing. Typed
+          text is never recorded, and inside your account all on-screen text is hidden from the replay. PostHog knows a
+          signed-in seller by an account number only, never by name or email.
         </li>
         <li>
           Only if you connect one: the AI assistant you choose (Claude, from Anthropic, or ChatGPT, from OpenAI). See
@@ -192,6 +198,10 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       <p>
         Advertising cookies, only if you press Accept: the Meta pixel ("_fbp") and the TikTok pixel ("_ttp" and
         related), which measure which ads bring sellers to Mastore. Press Reject and neither pixel loads.
+      </p>
+      <p>
+        Analytics, only if you press Accept: PostHog stores an identifier in your browser ("ph_..." entries) to tell one
+        visit from another. Press Reject and it does not load.
       </p>
 
       <h2>Changes</h2>

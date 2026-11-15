@@ -1,13 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { CONSENT_EVENT, readConsent, writeConsent } from "./consent";
+import { captureEvent, dropQueued, isPublicPage, loadPostHog, PRIVATE_ATTR } from "./posthog";
 
 /**
- * Meta and TikTok pixels, plus the cookie banner that gates them. Nothing loads, and nothing is
- * sent to Meta or TikTok, until the visitor presses Accept. No personal data is ever passed to
- * either pixel: events carry a name only.
+ * Meta and TikTok pixels and PostHog analytics, plus the cookie banner that gates them. Nothing
+ * loads, and nothing is sent to any of them, until the visitor presses Accept. No personal data is
+ * passed to the pixels: events carry a name only. What PostHog may see is set out in ./posthog.
  */
 
 type Fbq = ((...args: unknown[]) => void) & {
@@ -101,11 +102,21 @@ function send(e: TrackedEvent): void {
 
 /** Records a conversion. Before consent it waits; if the visitor rejects, it is dropped. */
 export function track(e: TrackedEvent): void {
+  if (readConsent() === "denied") return;
+  captureEvent(e);
   if (loaded) send(e);
-  else if (readConsent() !== "denied") pending.push(e);
+  else pending.push(e);
 }
 
-export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: string | null }) {
+export function Pixels({
+  metaId,
+  tiktokId,
+  posthog,
+}: {
+  metaId: string | null;
+  tiktokId: string | null;
+  posthog: { key: string; host: string } | null;
+}) {
   const pathname = usePathname();
   // An add-photos link carries a write token in its path: no tracker may see that URL.
   const private_ = pathname?.startsWith("/add-photos/") ?? false;
@@ -119,12 +130,23 @@ export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: 
   }, []);
 
   useEffect(() => {
+    if (consent === "denied") {
+      pending.length = 0;
+      dropQueued();
+    }
     if (consent !== "granted" || loaded || private_) return;
     if (metaId) loadMeta(metaId);
     if (tiktokId) loadTikTok(tiktokId);
+    if (posthog) void loadPostHog(posthog.key, posthog.host);
     loaded = true;
     for (const e of pending.splice(0)) send(e);
-  }, [consent, metaId, tiktokId, private_]);
+  }, [consent, metaId, tiktokId, posthog, private_]);
+
+  // Off the marketing pages, the whole document is marked private before the replay can read the new
+  // screen, so text in pop-ups drawn outside the page body is hidden too.
+  useLayoutEffect(() => {
+    document.documentElement.toggleAttribute(PRIVATE_ATTR, !isPublicPage(pathname ?? "/app"));
+  }, [pathname]);
 
   // One page view per route, after consent.
   useEffect(() => {
@@ -133,7 +155,7 @@ export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: 
     window.ttq?.page();
   }, [consent, pathname, private_]);
 
-  if (private_ || consent !== null || (!metaId && !tiktokId)) return null;
+  if (private_ || consent !== null || (!metaId && !tiktokId && !posthog)) return null;
   return (
     <div
       role="dialog"
@@ -141,8 +163,8 @@ export function Pixels({ metaId, tiktokId }: { metaId: string | null; tiktokId: 
       className="glass fixed right-3 bottom-3 left-3 z-50 rounded-[20px] p-5 sm:right-auto sm:left-6 sm:max-w-md"
     >
       <p className="text-[15px] text-ink">
-        We use cookies to see which of our ads bring sellers to Mastore. The ones that keep you signed in are used
-        either way.{" "}
+        We use cookies to see which of our ads bring sellers to Mastore and how the site is used, so we can improve it.
+        The ones that keep you signed in are used either way.{" "}
         <a href="/privacy#cookies" className="font-semibold text-orange-600 underline-offset-4 hover:underline">
           Details
         </a>

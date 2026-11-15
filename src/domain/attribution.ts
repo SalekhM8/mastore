@@ -75,3 +75,21 @@ export function sourceOfVisit(v: Visit): string | null {
   if (/(^|\.)google\.[a-z.]+$/.test(host)) return "ref-google";
   return cleanSource(`ref-${host.replace(/[^a-z0-9]+/g, "-")}`.slice(0, 32).replace(/-+$/, ""));
 }
+
+/**
+ * A page address safe to hand to an analytics tool: only the campaign tags survive in the query
+ * string, so a message, token or email carried in another parameter never leaves the site. Pure.
+ */
+export function shareableUrl(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return url.split("?")[0] ?? url;
+  }
+  for (const k of [...u.searchParams.keys()]) {
+    if (k !== "src" && !k.startsWith("utm_")) u.searchParams.delete(k);
+  }
+  u.hash = "";
+  return u.toString();
+}

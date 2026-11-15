@@ -1,10 +1,13 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { cleanSource } from "@/domain/attribution";
 import { appUrl, Email, Password } from "@/lib/auth-forms";
 import { supabaseServer } from "@/lib/supabase/server";
+
+const SENT_TO_COOKIE = "mastore_sent_to";
 
 const Form = z.object({ email: Email, password: Password });
 
@@ -42,5 +45,14 @@ export async function signUp(formData: FormData): Promise<void> {
   }
   // A session comes back only when confirmation is off; then go straight in.
   if (data.session) redirect(next);
-  redirect(`/signup?sent=${encodeURIComponent(parsed.data.email)}`);
+  // The address is shown back on the next page. It travels in a short-lived cookie, never in the
+  // page address, where ad pixels and analytics would read it.
+  (await cookies()).set(SENT_TO_COOKIE, parsed.data.email, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: true,
+    maxAge: 60 * 10,
+    path: "/signup",
+  });
+  redirect("/signup?sent=1");
 }

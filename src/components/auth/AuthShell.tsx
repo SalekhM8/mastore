@@ -10,7 +10,7 @@ import { IconCheck } from "@/components/ui/icons";
  */
 export function AuthShell({ title, error, children }: { title: string; error?: string | null; children: ReactNode }) {
   return (
-    <main className="flex min-h-screen bg-page">
+    <main data-ph-private className="flex min-h-screen bg-page">
       <section className="hidden flex-1 p-4 lg:flex">
         <div className="cta-banner cta-curve flex w-full flex-col justify-between p-12">
           <Link href="/" className="relative z-10 w-fit rounded-[14px] bg-cream px-4 py-2.5">

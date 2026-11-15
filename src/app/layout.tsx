@@ -27,6 +27,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Pixels
           metaId={process.env.NEXT_PUBLIC_META_PIXEL_ID || null}
           tiktokId={process.env.NEXT_PUBLIC_TIKTOK_PIXEL_ID || null}
+          posthog={
+            process.env.NEXT_PUBLIC_POSTHOG_KEY
+              ? {
+                  key: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+                  host: process.env.NEXT_PUBLIC_POSTHOG_HOST || "https://us.i.posthog.com",
+                }
+              : null
+          }
         />
       </body>
     </html>
