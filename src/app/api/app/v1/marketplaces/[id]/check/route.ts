@@ -11,7 +11,7 @@ export const maxDuration = 60;
 export const POST = appRoute<{ id: string }>(async (_req, ctx, { id }) => {
   if (!isId(id)) return appError("not_found");
   try {
-    const r = await checkShopNow({ workspaceId: ctx.workspace.id, userId: ctx.userId }, id);
+    const r = await checkShopNow({ workspaceId: ctx.workspace.id, userId: ctx.userId, via: "app" }, id);
     return appJson<Omit<PublishResponse, "sent">>({ notice: r.text, ok: r.ok });
   } catch (e) {
     if (e instanceof OperationError) return appError("invalid", e.message);

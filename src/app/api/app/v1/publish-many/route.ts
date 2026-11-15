@@ -26,7 +26,7 @@ export const POST = appRoute(async (req, ctx) => {
   if (new Set(pairs.map((x) => x.productId)).size > 100)
     return appError("invalid", "Choose up to 100 products at once.");
   if (pairs.length === 0) return appError("invalid", "Choose at least one product and marketplace.");
-  const count = await publishPairs({ workspaceId: ctx.workspace.id, userId: ctx.userId }, pairs);
+  const count = await publishPairs({ workspaceId: ctx.workspace.id, userId: ctx.userId, via: "app" }, pairs);
   return appJson({
     notice: `Publishing ${count} listing${count === 1 ? "" : "s"}. This page updates as they go live.`,
   });

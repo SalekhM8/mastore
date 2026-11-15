@@ -59,7 +59,7 @@ export async function grantFrom(token: string): Promise<UploadGrant | null> {
   if ((await tokenGeneration(c.w)) !== c.g) return null;
   if (!(await isOwner(c.w, c.u))) return null;
   if (!(await assistantsAllowed(c.w))) return null;
-  return { actor: { workspaceId: c.w, userId: c.u }, productId: c.p };
+  return { actor: { workspaceId: c.w, userId: c.u, via: "assistant" as const }, productId: c.p };
 }
 
 export async function productSummary(grant: UploadGrant): Promise<{ title: string; photos: string[] } | null> {

@@ -21,9 +21,12 @@ export async function body(req: Request): Promise<Record<string, unknown> | null
  * answers with what the seller should be told. A problem the seller can fix comes back as "invalid"
  * with the operation's own words, exactly what the web shows for it.
  */
-export async function act(ctx: AppContext, run: (actor: { workspaceId: string; userId: string }) => Promise<string>) {
+export async function act(
+  ctx: AppContext,
+  run: (actor: { workspaceId: string; userId: string; via: "app" }) => Promise<string>,
+) {
   try {
-    const notice = await run({ workspaceId: ctx.workspace.id, userId: ctx.userId });
+    const notice = await run({ workspaceId: ctx.workspace.id, userId: ctx.userId, via: "app" });
     return appJson<ActionResponse>({ notice });
   } catch (e) {
     if (e instanceof OperationError) return appError("invalid", e.message);

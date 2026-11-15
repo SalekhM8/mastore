@@ -15,7 +15,7 @@ export const POST = appRoute(async (req, ctx) => {
   if (!parsed.success) return appError("invalid", checkFields(parsed.error.issues));
   const f = parsed.data;
   const r = await createProduct(
-    { workspaceId: ctx.workspace.id, userId: ctx.userId },
+    { workspaceId: ctx.workspace.id, userId: ctx.userId, via: "app" },
     {
       title: f.title,
       description: f.description,

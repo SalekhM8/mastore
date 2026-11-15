@@ -38,7 +38,7 @@ export const POST = appRoute<{ id: string }>(async (req, ctx, { id }) => {
   }
   try {
     const r = await publish(
-      { workspaceId: ctx.workspace.id, userId: ctx.userId },
+      { workspaceId: ctx.workspace.id, userId: ctx.userId, via: "app" },
       id,
       intent === "publish" ? new Set(ticked) : new Set<string>(),
       answers,

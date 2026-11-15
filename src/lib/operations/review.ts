@@ -8,7 +8,7 @@ import type { ItemType } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { requestPushesOrRun } from "@/jobs/push";
-import { recordUsage } from "@/lib/usage";
+import { counted } from "@/lib/usage";
 import { type Actor, OperationError, switchToStockedIfMore } from "./catalogue";
 
 /**
@@ -272,11 +272,10 @@ async function confirmStock(
   return { jobs, madeStocked };
 }
 
-export async function applyReview(
+async function applyReviewInner(
   actor: Actor,
   decisions: readonly ReviewDecision[],
 ): Promise<{ merged: number; keptApart: number; syncing: number; madeStocked: number }> {
-  recordUsage(actor, "imported_listings_confirmed", { decisions: decisions.length });
   const all = toProducts(await rows(actor.workspaceId));
   let merged = 0;
   let keptApart = 0;
@@ -339,4 +338,14 @@ export async function applyReview(
   });
   await requestPushesOrRun(jobs);
   return { merged, keptApart, syncing, madeStocked };
+}
+
+/** applyReview as the app calls it: run as written above, and counted once with how it ended. */
+export function applyReview(actor: Actor, decisions: readonly ReviewDecision[]) {
+  return counted(
+    actor,
+    "imported_listings_confirmed",
+    () => applyReviewInner(actor, decisions),
+    (r) => ({ decisions: decisions.length, merged: r.merged, kept_apart: r.keptApart, syncing: r.syncing }),
+  );
 }

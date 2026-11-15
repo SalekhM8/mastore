@@ -28,7 +28,7 @@ import { priceFor, ruleFrom } from "@/domain/pricing/rules";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { draftFor, planProduct, saveChoice } from "@/jobs/listing-plan";
 import { requestPushesOrRun } from "@/jobs/push";
-import { recordUsage } from "@/lib/usage";
+import { counted, type Via } from "@/lib/usage";
 
 /**
  * What a seller can do to their catalogue, as plain functions. The app's forms and the Claude and
@@ -39,6 +39,8 @@ import { recordUsage } from "@/lib/usage";
 export interface Actor {
   readonly workspaceId: string;
   readonly userId: string;
+  /** Where the request came from, for usage counts. The website when not said. */
+  readonly via?: Via;
 }
 
 /** A problem the seller can fix, in words they can act on. */
@@ -78,8 +80,7 @@ export interface NewProduct {
   attributes?: Readonly<Record<string, string>>;
 }
 
-export async function createProduct(actor: Actor, p: NewProduct): Promise<{ productId: string; sku: string }> {
-  recordUsage(actor, "product_created");
+async function createProductInner(actor: Actor, p: NewProduct): Promise<{ productId: string; sku: string }> {
   const sku = p.sku?.trim() ? p.sku.trim() : `MAS-${randomBytes(3).toString("hex").toUpperCase()}`;
   const { productId, skuId } = await createProductWithSku({
     workspaceId: actor.workspaceId,
@@ -127,13 +128,12 @@ async function productOrThrow(actor: Actor, productId: string) {
 }
 
 /** Set stock to an exact number. The ledger records the difference and every live listing follows. */
-export async function setStock(
+async function setStockInner(
   actor: Actor,
   productId: string,
   quantity: number,
 ): Promise<{ title: string; onHand: number; updates: number; unchanged: boolean; madeStocked: boolean }> {
   const product = await productOrThrow(actor, productId);
-  recordUsage(actor, "stock_set", { quantity });
   // More than 1 of a one-off item means the seller has several: it becomes stocked, before the stock
   // change, so every shop's hold-back applies to the new count.
   const madeStocked = await switchToStockedIfMore(actor, product.id, product.item_type, quantity);
@@ -207,17 +207,13 @@ export interface ProductPatch {
  * in `sendTo` (listing ids; null means every live listing). A listing left out keeps its own title,
  * price or description from then on.
  */
-export async function updateProduct(
+async function updateProductInner(
   actor: Actor,
   productId: string,
   patch: ProductPatch,
   sendTo: ReadonlySet<string> | null = null,
 ): Promise<{ title: string; updated: number; kept: number; changed: boolean }> {
   const product = await productOrThrow(actor, productId);
-  recordUsage(actor, "product_updated", {
-    fields: Object.keys(patch).sort().join(","),
-    some_marketplaces_only: sendTo !== null,
-  });
   // Most marketplaces refuse a listing with no photo: removing the last one is refused while it is live on one.
   if (patch.photoUrls !== undefined && patch.photoUrls.length === 0 && product.photo_urls.length > 0) {
     const needs = (await liveListingsForSku(product.sku_id)).filter((l) => PHOTO_REQUIRED.has(l.channel));
@@ -330,14 +326,13 @@ export interface ChannelAnswers {
  * Publish to the given connected accounts. Saves any category picks and answers first. Accounts that
  * are not ready are reported with what is missing, never half-published.
  */
-export async function publish(
+async function publishInner(
   actor: Actor,
   productId: string,
   accountIds: ReadonlySet<string>,
   answers: ReadonlyMap<string, ChannelAnswers> = new Map(),
 ): Promise<{ sent: string[]; blocked: string[]; alreadyLive: string[] }> {
   await productOrThrow(actor, productId);
-  recordUsage(actor, "product_published", { marketplaces: accountIds.size });
   for (const [accountId, a] of answers) {
     await saveChoice(actor.workspaceId, productId, accountId, {
       ...(a.category ? { category_id: a.category.id, category_name: a.category.name } : {}),
@@ -422,9 +417,8 @@ export async function publish(
 }
 
 /** End the item on every channel it is live on, then archive it. Stock history is kept. */
-export async function removeProduct(actor: Actor, productId: string): Promise<{ title: string; ending: number }> {
+async function removeProductInner(actor: Actor, productId: string): Promise<{ title: string; ending: number }> {
   const product = await productOrThrow(actor, productId);
-  recordUsage(actor, "product_removed");
   const live = await liveListingsForSku(product.sku_id);
   // Stock to 0 first, then the delists. The other order lets the stock change cancel the queued delist
   // (a newer job of another kind replaces it), and the listing is left live at 0 instead of ended.
@@ -495,10 +489,9 @@ export async function removeProduct(actor: Actor, productId: string): Promise<{ 
 }
 
 /** Bring back a product removed in the last 30 days. Nothing is relisted: its listings stay ended. */
-export async function restoreProduct(actor: Actor, productId: string): Promise<{ title: string }> {
+async function restoreProductInner(actor: Actor, productId: string): Promise<{ title: string }> {
   const r = await restoreRemovedProduct(actor.workspaceId, productId);
   if (!r) throw new OperationError("That removed product was not found.");
-  recordUsage(actor, "product_restored");
   await logActivity({
     workspaceId: actor.workspaceId,
     actorUserId: actor.userId,
@@ -523,9 +516,8 @@ async function listingOfProduct(actor: Actor, productId: string, listingId: stri
  * untouched; the listing becomes ended and stops getting stock updates. Publishing there again later
  * makes a new listing.
  */
-export async function endListing(actor: Actor, productId: string, listingId: string): Promise<{ label: string }> {
+async function endListingInner(actor: Actor, productId: string, listingId: string): Promise<{ label: string }> {
   const { product, listing, label } = await listingOfProduct(actor, productId, listingId);
-  recordUsage(actor, "listing_ended", { marketplace: label });
   if (listing.external_listing_id.startsWith("pending:")) {
     throw new OperationError(`${label} is still publishing this. Wait until it is live, then end it.`);
   }
@@ -569,16 +561,15 @@ export async function endListing(actor: Actor, productId: string, listingId: str
  * "Try again" on a failed listing. A listing the marketplace never accepted is published again; one
  * it has, whose last update failed, gets the current stock again (a success clears the failure).
  */
-export async function retryListing(
+async function retryListingInner(
   actor: Actor,
   productId: string,
   listingId: string,
 ): Promise<{ label: string; republished: boolean; blocked: string | null }> {
   const { product, listing, label } = await listingOfProduct(actor, productId, listingId);
-  recordUsage(actor, "listing_retried", { marketplace: label });
   if (listing.status !== "error") throw new OperationError(`${label}: this listing has not failed.`);
   if (listing.external_listing_id.startsWith("pending:")) {
-    const r = await publish(actor, productId, new Set([listing.channel_account_id]));
+    const r = await publishInner(actor, productId, new Set([listing.channel_account_id]));
     return { label, republished: true, blocked: r.blocked[0] ?? null };
   }
   const jobId = await enqueueStockJob({
@@ -734,14 +725,13 @@ export async function setListingOwn(
 }
 
 /** The seller's decision on a return. Restocking is a ledger event, so every channel gets the new quantity. */
-export async function decideReturn(
+async function decideReturnInner(
   actor: Actor,
   returnId: string,
   restock: boolean,
 ): Promise<{ orderId: string; restocked: boolean; alreadyDecided: boolean }> {
   const r = await getReturnRequest(returnId);
   if (!r || r.workspace_id !== actor.workspaceId) throw new OperationError("That return was not found.");
-  recordUsage(actor, "return_decided", { restock });
   if (r.status !== "pending") return { orderId: r.external_order_id, restocked: false, alreadyDecided: true };
   let seq: number | undefined;
   if (restock && r.sku_id) {
@@ -780,4 +770,98 @@ export async function decideReturn(
       : `Return on order ${r.external_order_id}: not put back on sale.`,
   });
   return { orderId: r.external_order_id, restocked: restock, alreadyDecided: false };
+}
+
+// The operations as the rest of the app calls them: each runs as written above and is counted once,
+// with how it ended (src/lib/usage.ts). Counting never changes a result or an error.
+
+export function createProduct(actor: Actor, p: NewProduct) {
+  return counted(actor, "product_created", () => createProductInner(actor, p));
+}
+
+export function setStock(actor: Actor, productId: string, quantity: number) {
+  return counted(
+    actor,
+    "stock_set",
+    () => setStockInner(actor, productId, quantity),
+    (r) => ({ quantity, unchanged: r.unchanged, marketplaces_updated: r.updates }),
+  );
+}
+
+export function updateProduct(
+  actor: Actor,
+  productId: string,
+  patch: ProductPatch,
+  sendTo: ReadonlySet<string> | null = null,
+) {
+  return counted(
+    actor,
+    "product_updated",
+    () => updateProductInner(actor, productId, patch, sendTo),
+    (r) => ({
+      fields: Object.keys(patch).sort().join(","),
+      some_marketplaces_only: sendTo !== null,
+      changed: r.changed,
+      marketplaces_updated: r.updated,
+    }),
+  );
+}
+
+export function publish(
+  actor: Actor,
+  productId: string,
+  accountIds: ReadonlySet<string>,
+  answers: ReadonlyMap<string, ChannelAnswers> = new Map(),
+) {
+  return counted(
+    actor,
+    "product_published",
+    () => publishInner(actor, productId, accountIds, answers),
+    (r) => ({
+      asked: accountIds.size,
+      sent: r.sent.length,
+      blocked: r.blocked.length,
+      already_live: r.alreadyLive.length,
+    }),
+  );
+}
+
+export function removeProduct(actor: Actor, productId: string) {
+  return counted(
+    actor,
+    "product_removed",
+    () => removeProductInner(actor, productId),
+    (r) => ({ listings_ending: r.ending }),
+  );
+}
+
+export function restoreProduct(actor: Actor, productId: string) {
+  return counted(actor, "product_restored", () => restoreProductInner(actor, productId));
+}
+
+export function endListing(actor: Actor, productId: string, listingId: string) {
+  return counted(
+    actor,
+    "listing_ended",
+    () => endListingInner(actor, productId, listingId),
+    (r) => ({ marketplace: r.label }),
+  );
+}
+
+export function retryListing(actor: Actor, productId: string, listingId: string) {
+  return counted(
+    actor,
+    "listing_retried",
+    () => retryListingInner(actor, productId, listingId),
+    (r) => ({ marketplace: r.label, republished: r.republished, blocked: r.blocked !== null }),
+  );
+}
+
+export function decideReturn(actor: Actor, returnId: string, restock: boolean) {
+  return counted(
+    actor,
+    "return_decided",
+    () => decideReturnInner(actor, returnId, restock),
+    (r) => ({ restock, restocked: r.restocked, already_decided: r.alreadyDecided }),
+  );
 }

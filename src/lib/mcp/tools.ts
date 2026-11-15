@@ -130,7 +130,7 @@ async function guarded(
       const blocked = await writeBlocked(p.workspaceId);
       if (blocked) return problem(blocked);
     }
-    return await run({ workspaceId: p.workspaceId, userId: p.userId });
+    return await run({ workspaceId: p.workspaceId, userId: p.userId, via: "assistant" });
   } catch (e) {
     if (e instanceof ops.OperationError) return problem(e.message);
     throw e;

@@ -11,6 +11,7 @@ import { fromStripeStatus } from "@/domain/billing";
 import { fromLookupKey } from "@/domain/plans";
 import { withContext } from "@/lib/log";
 import { enforceCurrentPlan } from "@/lib/operations/plan";
+import { recordUsage } from "@/lib/usage";
 import { runSyncStop } from "./sync-stop";
 
 /**
@@ -74,6 +75,7 @@ export async function processStripeEvent(
           workspaceId,
           message: "Card added. Your trial continues and billing starts when it ends.",
         });
+        recordUsage({ workspaceId }, "card_added");
         handled = true;
       }
       break;
@@ -87,6 +89,7 @@ export async function processStripeEvent(
       if (ws) {
         handled = true;
         touched = ws;
+        recordUsage({ workspaceId: ws }, "subscription_changed", { change: event.type.split(".").pop() ?? "" });
         if (event.type === "customer.subscription.deleted") {
           await logActivity({
             workspaceId: ws,
@@ -115,6 +118,7 @@ export async function processStripeEvent(
           level: "warn",
           message: "A payment failed. Update your card on the Billing page to keep access.",
         });
+        recordUsage({ workspaceId: ws.id }, "payment_failed");
         handled = true;
       }
       break;
