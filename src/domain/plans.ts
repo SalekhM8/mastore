@@ -29,7 +29,7 @@ export const PLANS: Readonly<Record<PlanId, Plan>> = {
     yearly: 25000,
     orderLimit: 150,
     seats: 1,
-    features: [],
+    features: ["dashboard"],
   },
   growth: {
     id: "growth",
@@ -53,7 +53,7 @@ export const PLANS: Readonly<Record<PlanId, Plan>> = {
 
 export const PLAN_ORDER: readonly PlanId[] = ["starter", "growth", "pro"];
 
-/** A trial without a subscription gets Growth, so sellers see the dashboard and assistants. */
+/** A trial without a subscription gets Growth, so sellers see the assistants as well as the Sales page. */
 export const TRIAL_PLAN: PlanId = "growth";
 
 /** Stripe price lookup keys: one per plan and interval. */

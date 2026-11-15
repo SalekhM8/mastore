@@ -59,8 +59,8 @@ From 10 in December, 225 by July means about 30 new customers a month, rising. T
 
 | Plan | Monthly | Annual (2 months free) | Includes |
 |---|---|---|---|
-| Starter | £25 | £250 | up to 150 orders a month, all marketplaces, sync, returns, weekly email |
-| Growth | £49 | £490 | up to 1,000 orders a month, plus sales dashboard and Claude/ChatGPT |
+| Starter | £25 | £250 | up to 150 orders a month, all marketplaces, sync, returns, sales dashboard, weekly email |
+| Growth | £49 | £490 | up to 1,000 orders a month, plus Claude/ChatGPT |
 | Pro | £99 | £990 | unlimited orders, plus team logins (5), priority support |
 
 - Trials get Growth for 14 days, then the seller picks a plan.
@@ -271,7 +271,7 @@ Professional here means trustworthy, not polished:
    - activity log shows who made each change
    - 5 seats
    - tests
-6. **Sales dashboard (Growth)**
+6. **Sales dashboard (every plan, from 15 Nov 2026)**
    - revenue, orders and units by marketplace
    - 7, 30 or 90 days, compared with the previous period
    - trend chart, best sellers, best marketplace

@@ -8,14 +8,10 @@ const POINTS: Record<PlanId, readonly string[]> = {
     "Every marketplace we support",
     "Publish once, stock synced everywhere",
     "Returns in one inbox",
+    "Sales page (revenue, orders, best sellers)",
     "Weekly sales email",
   ],
-  growth: [
-    "Up to 1,000 orders a month",
-    "Everything in Starter",
-    "Sales page (revenue, orders, best sellers)",
-    "Run Mastore from Claude or ChatGPT",
-  ],
+  growth: ["Up to 1,000 orders a month", "Everything in Starter", "Run Mastore from Claude or ChatGPT"],
   pro: ["Unlimited orders", "Everything in Growth", "5 team logins"],
 };
 

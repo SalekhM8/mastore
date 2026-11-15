@@ -38,10 +38,12 @@ describe("plans", () => {
   });
 
   it("unlocks features by plan, and names the cheapest plan that has one", () => {
-    expect(hasFeature("starter", "dashboard")).toBe(false);
+    expect(hasFeature("starter", "dashboard")).toBe(true);
+    expect(hasFeature("starter", "assistants")).toBe(false);
     expect(hasFeature("growth", "assistants")).toBe(true);
     expect(hasFeature("growth", "team")).toBe(false);
-    expect(planFor("dashboard").id).toBe("growth");
+    expect(planFor("dashboard").id).toBe("starter");
+    expect(planFor("assistants").id).toBe("growth");
     expect(planFor("team").id).toBe("pro");
   });
 
@@ -60,8 +62,8 @@ describe("plans", () => {
 
   it("says what a downgrade takes away, and nothing for an upgrade", () => {
     expect(downgradeLosses("starter", "pro", 1)).toEqual([]);
+    // Starter keeps the Sales page: only the assistants go.
     expect(downgradeLosses("growth", "starter", 1)).toEqual([
-      "The Sales page (revenue, orders, best sellers)",
       "Claude and ChatGPT: connected assistants are signed out",
     ]);
     expect(downgradeLosses("pro", "growth", 4)).toEqual(["Team logins: 3 members lose access"]);

@@ -39,8 +39,8 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
         />
         <p className="mt-4 t-small text-ink-2">
           Order limits count orders on your connected marketplaces in a calendar month. Every plan has the home
-          dashboard. {PLANS.starter.name} suits most sellers starting out. Not sure? Start the trial: Mastore shows your
-          orders each month on the Billing page, so you can pick the plan that fits.
+          dashboard and the Sales page. {PLANS.starter.name} suits most sellers starting out. Not sure? Start the trial:
+          Mastore shows your orders each month on the Billing page, so you can pick the plan that fits.
         </p>
 
         <div className="mt-10">
