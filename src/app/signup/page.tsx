@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { AuthSent, AuthShell, authLabel, authLink, authNote } from "@/components/auth/AuthShell";
 import { GoogleButton } from "@/components/auth/GoogleButton";
+import { SrcCarrier } from "@/components/tracking/SrcCarrier";
 import { Button, inputClass } from "@/components/ui";
 import { cleanSource } from "@/domain/attribution";
 import { PASSWORD_MIN } from "@/lib/auth-forms";
@@ -21,6 +22,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   const google = !sent && (await googleSignInEnabled());
   return (
     <AuthShell title="Create your account" error={error}>
+      <SrcCarrier />
       {sp.connect === "tiktok" && !sent ? (
         <p className="mt-4 rounded-[var(--radius-field)] bg-orange-100 px-4 py-3 text-[15px] text-ink">
           Your TikTok Shop is ready to connect. Create your Mastore account to finish, it takes a minute. Keep this

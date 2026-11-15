@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { AuthSent, AuthShell, authLabel, authLink, authNote } from "@/components/auth/AuthShell";
 import { GoogleButton } from "@/components/auth/GoogleButton";
+import { SrcCarrier } from "@/components/tracking/SrcCarrier";
 import { Button, inputClass } from "@/components/ui";
+import { cleanSource } from "@/domain/attribution";
 import { googleSignInEnabled } from "@/lib/google-sign-in";
 import { sendMagicLink, signInWithPassword } from "./actions";
 
@@ -10,17 +12,20 @@ export default async function LoginPage(props: PageProps<"/login">) {
   const sent = sp.sent === "1";
   const error = typeof sp.error === "string" ? sp.error : null;
   const next = typeof sp.next === "string" ? sp.next : "/app";
+  // A new seller may press Continue with Google here, not on sign-up: keep where they came from.
+  const src = cleanSource(sp.src);
   const google = !sent && (await googleSignInEnabled());
 
   return (
     <AuthShell title="Sign in" error={error}>
+      <SrcCarrier />
       {sent ? (
         <AuthSent>Check your inbox and click the link. It is valid for one hour.</AuthSent>
       ) : (
         <>
           {google ? (
             <>
-              <GoogleButton next={next} from="login" />
+              <GoogleButton next={next} from="login" src={src} />
               <Divider>or use your email</Divider>
             </>
           ) : null}
