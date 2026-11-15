@@ -8,6 +8,7 @@ import type { ItemType } from "@/domain/channels/types";
 import { manualKey } from "@/domain/ledger/idempotency";
 import { CHANNEL_LABEL } from "@/jobs/connectors";
 import { requestPushesOrRun } from "@/jobs/push";
+import { recordUsage } from "@/lib/usage";
 import { type Actor, OperationError, switchToStockedIfMore } from "./catalogue";
 
 /**
@@ -275,6 +276,7 @@ export async function applyReview(
   actor: Actor,
   decisions: readonly ReviewDecision[],
 ): Promise<{ merged: number; keptApart: number; syncing: number; madeStocked: number }> {
+  recordUsage(actor, "imported_listings_confirmed", { decisions: decisions.length });
   const all = toProducts(await rows(actor.workspaceId));
   let merged = 0;
   let keptApart = 0;

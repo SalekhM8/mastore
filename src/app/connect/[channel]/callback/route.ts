@@ -23,6 +23,7 @@ import { withContext } from "@/lib/log";
 import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser } from "@/lib/supabase/server";
+import { recordUsage } from "@/lib/usage";
 import { requireOwner } from "@/lib/workspace";
 
 /** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
@@ -184,6 +185,10 @@ async function finish(
     workspaceId: workspace.id,
     channelAccountId: accountId,
     message: `${label} account ${identity.value.displayName} connected. Listings already on it are checked before they sync.`,
+  });
+  recordUsage({ workspaceId: workspace.id, userId }, "marketplace_connected", {
+    marketplace: channel.data,
+    reconnect: known,
   });
   try {
     await requestImport({ workspaceId: workspace.id, channel: channel.data, channelAccountId: accountId });

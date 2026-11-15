@@ -13,6 +13,7 @@ import { checkAccountHealth } from "@/jobs/health";
 import { requestImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
 import { withContext } from "@/lib/log";
+import { recordUsage } from "@/lib/usage";
 import { type Actor, OperationError } from "./catalogue";
 
 /**
@@ -39,11 +40,12 @@ export function syncSwitchMessage(enabled: boolean): string {
 }
 
 export async function setSyncEnabled(actor: Actor, accountId: string, enabled: boolean): Promise<void> {
-  await accountOf(actor, accountId);
+  const row = await accountOf(actor, accountId);
   await db()`update public.channel_accounts set sync_enabled = ${enabled}
              where id = ${accountId} and workspace_id = ${actor.workspaceId}`;
   // With sync off Mastore stops comparing counts there, so a "counts differ" problem can't clear itself.
   if (!enabled) await resolveIncidents({ workspaceId: actor.workspaceId, kind: "drift", channelAccountId: accountId });
+  recordUsage(actor, "sync_switched", { on: enabled, marketplace: row.channel });
 }
 
 /** Why an import did not run, in the seller's words, with what to do next. */
@@ -60,6 +62,7 @@ function importSkippedMessage(label: string, reason: string): string {
  */
 export async function importListings(actor: Actor, accountId: string): Promise<string> {
   const row = await accountOf(actor, accountId);
+  recordUsage(actor, "import_requested", { marketplace: row.channel });
   const how = await requestImport({ channelAccountId: row.id, workspaceId: actor.workspaceId, channel: row.channel });
   withContext({ workspaceId: actor.workspaceId, channel: row.channel, channelAccountId: row.id }).info(
     { how },
@@ -111,6 +114,7 @@ export async function checkShopNow(actor: Actor, accountId: string): Promise<{ t
 /** Stop syncing an account and forget its sign-in. Its listings stay live on the marketplace. */
 export async function disconnectShop(actor: Actor, accountId: string): Promise<string> {
   const row = await accountOf(actor, accountId);
+  recordUsage(actor, "marketplace_disconnected", { marketplace: row.channel });
   const label = CHANNEL_LABEL[row.channel];
   if (!(await disconnectAccount(actor.workspaceId, row.id)))
     throw new OperationError(`${label} was already disconnected.`);
@@ -163,6 +167,7 @@ export async function saveShopSettings(
   raw: Readonly<Record<string, unknown>>,
 ): Promise<void> {
   const row = await accountOf(actor, accountId);
+  recordUsage(actor, "marketplace_settings_saved", { marketplace: row.channel });
   const price = Price.safeParse(raw);
   if (!price.success) throw new OperationError("Check the price rule.");
   const priceDefaults = {

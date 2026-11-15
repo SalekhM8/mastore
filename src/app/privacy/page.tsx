@@ -102,6 +102,11 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
           signed-in seller by an account number only, never by name or email.
         </li>
         <li>
+          PostHog also receives, from our own servers, a count of which features each account uses (for example that a
+          product was published or sync was switched off), so we can see what is used and improve it. This involves no
+          cookies and carries no names, emails, product details or buyer data.
+        </li>
+        <li>
           Only if you connect one: the AI assistant you choose (Claude, from Anthropic, or ChatGPT, from OpenAI). See
           "Claude, ChatGPT and other AI assistants" below.
         </li>

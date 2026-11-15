@@ -14,6 +14,9 @@ const serverSchema = z.object({
   CREDENTIALS_MASTER_KEY_ID: z.string().default("k1"),
   /** Shared with Supabase Vault (jobs_tick_secret): pg_cron sends it to /api/jobs/tick. */
   JOBS_CRON_SECRET: z.string().min(32).optional(),
+  /** PostHog project token (public by design) and region host. Unset means no usage analytics. */
+  NEXT_PUBLIC_POSTHOG_KEY: z.string().optional(),
+  NEXT_PUBLIC_POSTHOG_HOST: z.string().url().default("https://us.i.posthog.com"),
   EBAY_CLIENT_ID: z.string().optional(),
   EBAY_CLIENT_SECRET: z.string().optional(),
   EBAY_RUNAME: z.string().optional(),
