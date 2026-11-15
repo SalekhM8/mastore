@@ -67,7 +67,7 @@ function render(subject: string, blocks: Block[]): Rendered {
         .join("")}</p>`;
     })
     .join("");
-  const html = `<!doctype html><html><body style="margin:0;background:#fcf1de;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;padding:32px 20px"><div style="background:#fff;border-radius:20px;padding:28px">${body}<p style="margin:24px 0 0;color:${INK2};font-size:15px;line-height:22px">Salekh<br>Founder, Mastore</p></div><p style="color:${INK2};font-size:12px;line-height:18px;margin:16px 4px 0">You get this because you have a Mastore account. Salekh Ventures Ltd, 66 Gladstone Road, Birmingham B11 1LW.</p></div></body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#fcf1de;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"><div style="max-width:520px;margin:0 auto;padding:32px 20px"><a href="https://mastorehq.com" style="display:block;margin:0 4px 20px;text-decoration:none;color:${INK};font-size:24px;font-weight:800;letter-spacing:-0.03em;line-height:36px"><img src="https://mastorehq.com/brand/mark-128.png" width="36" height="36" alt="" style="vertical-align:middle;border:0;margin-right:10px">Mastore</a><div style="background:#fff;border-radius:20px;padding:28px">${body}<p style="margin:24px 0 0;color:${INK2};font-size:15px;line-height:22px">Salekh<br>Founder, Mastore</p></div><p style="color:${INK2};font-size:12px;line-height:18px;margin:16px 4px 0">You get this because you have a Mastore account. <a href="https://mastorehq.com" style="color:${ORANGE};text-decoration:none;font-weight:600">mastorehq.com</a></p></div></body></html>`;
   return { subject, text, html };
 }
 
