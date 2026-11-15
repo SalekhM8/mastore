@@ -137,7 +137,7 @@ export function renderWeekly(input: {
     if (input.topSeller) blocks.push({ p: `Top seller: ${input.topSeller}.` });
     if (input.lastUnitsSold > 0)
       blocks.push({
-        p: `Last units sold safely: ${input.lastUnitsSold}. Each time, your last one sold and Mastore took it off everywhere else straight away.`,
+        p: `Oversells prevented: ${input.lastUnitsSold}. Each time, you sold your last one and Mastore took it off your other marketplaces before it could sell twice.`,
       });
   } else {
     blocks.push({ p: "No sales last week." });

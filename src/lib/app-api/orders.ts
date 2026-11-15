@@ -91,10 +91,10 @@ export async function ordersFor(
                 hint: null,
               },
               {
-                label: "Last units sold safely",
+                label: "Oversells prevented",
                 value: s.overSellsPrevented.toLocaleString("en-GB"),
                 change: null,
-                hint: "Sales of your last one. Mastore took it off your other marketplaces straight away, so it could not sell twice",
+                hint: "Times you sold your last one and Mastore took it off your other marketplaces before it could sell twice",
               },
             ],
             daily: s.daily.map((d) => ({

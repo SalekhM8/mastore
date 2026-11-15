@@ -73,10 +73,10 @@ export default async function SalesPage(props: PageProps<"/app/sales">) {
     { label: "Orders", value: s.orders.toLocaleString("en-GB"), delta: change(s.orders, prev.orders) },
     { label: "Items sold", value: s.units.toLocaleString("en-GB"), delta: change(s.units, prev.units) },
     {
-      label: "Last units sold safely",
+      label: "Oversells prevented",
       value: s.overSellsPrevented.toLocaleString("en-GB"),
       delta: null,
-      hint: "Sales of your last one. Mastore took it off your other marketplaces straight away, so it could not sell twice",
+      hint: "Times you sold your last one and Mastore took it off your other marketplaces before it could sell twice",
     },
   ];
 
