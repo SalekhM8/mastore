@@ -22,6 +22,7 @@ import {
   markSuperseded,
   PUBLISH_WAIT_MS,
   publishInFlight,
+  pushJobFacts,
   revivePublish,
   shopsWithDuePushJobs,
 } from "@/db/push-jobs";
@@ -32,6 +33,7 @@ import { changedOnMarketplace, fieldsTouched, type OwnField, withoutOwn } from "
 import { notification } from "@/domain/notifications";
 import { decideTransition, isSuperseded } from "@/domain/push/retry";
 import { withContext } from "@/lib/log";
+import { recordUsage } from "@/lib/usage";
 import { reportSignInLost } from "./alerts";
 import { pushNotify } from "./app-notify";
 import { CHANNEL_LABEL, getConnector } from "./connectors";
@@ -58,6 +60,28 @@ export async function runPushJob(
   jobId: string,
   now: () => Date = () => new Date(),
 ): Promise<PushOutcome> {
+  const outcome = await runPushJobInner(channel, jobId, now);
+  // Count the marketplace's final answer (accepted, or given up on), never a retry in between.
+  // Counting reads the finished job and cannot change what happened to it.
+  if (outcome.outcome === "succeeded" || outcome.outcome === "dead") {
+    try {
+      const job = await pushJobFacts(jobId);
+      if (job) {
+        recordUsage({ workspaceId: job.workspace_id }, "marketplace_answered", {
+          marketplace: channel,
+          asked: job.kind,
+          accepted: outcome.outcome === "succeeded",
+          gave_up_because: outcome.outcome === "dead" ? outcome.sideEffect : null,
+        });
+      }
+    } catch {
+      // Usage counts are never worth failing a push run over.
+    }
+  }
+  return outcome;
+}
+
+async function runPushJobInner(channel: Channel, jobId: string, now: () => Date): Promise<PushOutcome> {
   const log = withContext({ jobId, channel });
   const sw = await getConnectorSwitch(channel);
   if (!sw.push_enabled) {

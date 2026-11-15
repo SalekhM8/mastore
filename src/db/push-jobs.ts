@@ -327,3 +327,10 @@ export async function countStoppedUpdates(workspaceId: string): Promise<number> 
         and n.status = 'succeeded' and n.created_at > d.created_at)`;
   return rows[0]?.n ?? 0;
 }
+
+/** What a finished job was, for usage counts: whose it was and what it asked the marketplace to do. */
+export async function pushJobFacts(id: string): Promise<{ workspace_id: string; kind: string } | null> {
+  const rows = await db()<{ workspace_id: string; kind: string }[]>`
+    select workspace_id, kind from public.push_jobs where id = ${id}`;
+  return rows[0] ?? null;
+}

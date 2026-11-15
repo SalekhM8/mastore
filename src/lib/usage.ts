@@ -29,7 +29,8 @@ export type UsageEvent =
   | "return_decided"
   | "card_added"
   | "subscription_changed"
-  | "payment_failed";
+  | "payment_failed"
+  | "marketplace_answered";
 
 /** Which door the seller came through: the website, the phone app, or Claude/ChatGPT. */
 export type Via = "web" | "app" | "assistant";
