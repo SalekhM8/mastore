@@ -28,8 +28,15 @@ function scrub(event: CaptureResult | null): CaptureResult | null {
       if (typeof v === "string" && /^https?:\/\//.test(v) && v.includes("?")) bag[k] = shareableUrl(v);
     }
   }
-  if (!isPublicPage(path)) {
-    const els = event.properties?.$elements;
+  if (!isPublicPage(path) && event.properties) {
+    // What a clicked element says can be a buyer's name or a seller's email. PostHog carries that
+    // text in three places; all three are emptied, leaving which kind of element was clicked.
+    delete event.properties.$el_text;
+    const chain = event.properties.$elements_chain;
+    if (typeof chain === "string") {
+      event.properties.$elements_chain = chain.replace(/text="(?:[^"\\]|\\.)*"/g, 'text=""');
+    }
+    const els = event.properties.$elements;
     if (Array.isArray(els)) {
       for (const el of els) {
         delete el.$el_text;
