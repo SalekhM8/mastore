@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
+import { SELLS_ON } from "@/domain/sells-on";
 import { firstWorkspace } from "@/lib/workspace";
 import { createWorkspace } from "./actions";
 
@@ -13,7 +14,7 @@ export default async function OnboardingPage(props: PageProps<"/app/onboarding">
       <PageHeader
         eyebrow="Welcome"
         title="Set up your shop"
-        description="Two details and you're in. Joining someone else's shop instead? Open the invite link from your email."
+        description="Three quick answers and you're in. Joining someone else's shop instead? Open the invite link from your email."
       />
       {error ? <Notice kind="error">{error}</Notice> : null}
       <Card>
@@ -54,6 +55,16 @@ export default async function OnboardingPage(props: PageProps<"/app/onboarding">
             So we can call or WhatsApp you to help get your shops connected, and reach you fast if a marketplace
             connection needs attention. Never shared and never used for adverts.
           </p>
+          <fieldset className="mt-2 flex flex-col gap-2">
+            <legend className={labelClass}>Where do you sell?</legend>
+            <p className="t-small text-ink-2">Tick all that apply, so we can help you connect the right ones first.</p>
+            {SELLS_ON.map((o) => (
+              <label key={o.id} className="t-body flex items-center gap-2">
+                <input type="checkbox" name="sells_on" value={o.id} />
+                {o.label}
+              </label>
+            ))}
+          </fieldset>
           <Button type="submit" className="mt-2 self-start">
             Continue
           </Button>

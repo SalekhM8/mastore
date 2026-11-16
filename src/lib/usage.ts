@@ -12,6 +12,7 @@ import { logger } from "@/lib/log";
  */
 
 export type UsageEvent =
+  | "workspace_created"
   | "marketplace_connected"
   | "marketplace_disconnected"
   | "marketplace_settings_saved"

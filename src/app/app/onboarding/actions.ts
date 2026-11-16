@@ -8,10 +8,12 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
 import { contactPhone } from "@/domain/phone";
+import { sellsOn, sellsOnLabels } from "@/domain/sells-on";
 import { sendEmail } from "@/lib/email";
 import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser, supabaseServer } from "@/lib/supabase/server";
+import { recordUsage } from "@/lib/usage";
 
 const Form = z.object({ name: z.string().trim().min(2).max(60) });
 
@@ -40,6 +42,10 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       `/app/onboarding?error=${encodeURIComponent("Enter a mobile number we can reach you on, for example 07700 900123.")}`,
     );
   }
+  const sells = sellsOn(formData.getAll("sells_on"));
+  if (sells.length === 0) {
+    redirect(`/app/onboarding?error=${encodeURIComponent('Tick where you sell, or "Not selling yet".')}`);
+  }
   const supabase = await supabaseServer();
   const { data: id, error } = await supabase.rpc("create_workspace", {
     p_name: parsed.data.name,
@@ -48,7 +54,7 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
   // The number is the seller's own contact detail: kept on their account, not on the workspace, so
   // team members they invite later never see it. Failing to save it does not stop them getting in.
-  await supabase.auth.updateUser({ data: { contact_phone: phone } });
+  await supabase.auth.updateUser({ data: { contact_phone: phone, sells_on: sells } });
   // Where the seller came from (?src= on the first visit, carried through sign-up), for the scoreboard.
   const user = await currentUser();
   let from: string | null = null;
@@ -61,6 +67,15 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       await db()`update public.workspaces set signup_source = ${source} where id = ${id} and signup_source is null`;
     from = source;
   }
+  if (typeof id === "string") {
+    // Places, not names: which marketplaces a new seller says they are on, to judge who the adverts bring.
+    const places = sells.filter((s) => s !== "none" && s !== "other").length;
+    recordUsage({ workspaceId: id, userId: user?.id }, "workspace_created", {
+      sells_on: sells.join(","),
+      places,
+      source: from,
+    });
+  }
   // Tell the founder straight away, after the seller is on their way: who, how to reach them, and
   // where they came from. The email helper never logs the address or the body.
   if (user) {
@@ -70,6 +85,7 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       `Email: ${user.email ?? "none"}`,
       `Mobile: ${phone}`,
       `WhatsApp: https://wa.me/${phone.slice(1)}`,
+      `Sells on: ${sellsOnLabels(sells)}`,
       `Came from: ${from ?? "not known (typed the address, or a link from a messaging app)"}`,
     ];
     after(() =>
