@@ -17,5 +17,8 @@ export function tiktokPublished(): boolean {
 export function canConnect(channel: Channel, exempt: boolean): boolean {
   if ((LIVE_CHANNELS as readonly string[]).includes(channel)) return true;
   if (channel === "tiktok") return tiktokPublished() || exempt;
+  // Wix (the own-website slot): only once Mastore's Wix app keys are set, and only for founder and
+  // test workspaces until its journeys have been run against a live Wix store.
+  if (channel === "storefront") return exempt && Boolean(env().WIX_APP_ID && env().WIX_APP_SECRET);
   return exempt;
 }

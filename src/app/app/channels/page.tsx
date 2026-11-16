@@ -34,6 +34,8 @@ const CONNECT = [
   { channel: "amazon", href: "/connect/amazon/start" },
   { channel: "etsy", href: "/connect/etsy/start" },
   { channel: "tiktok", href: "/connect/tiktok/start" },
+  // Shown only where canConnect allows it: founder and test workspaces until Wix has been run live.
+  { channel: "storefront", href: "/connect/storefront/start" },
 ] as const;
 
 const when = (iso: string | null | undefined) => ukDateTime(iso);

@@ -136,7 +136,7 @@ describe("one marketplace at a time", () => {
     await apply(sql, { workspaceId: ws, skuId: f.skuId, kind: "import_baseline", delta: 5, key: `base:${f.skuId}` });
     await sql`update public.push_jobs set status = 'succeeded' where channel_listing_id in (${la}, ${lb})`;
 
-    await expect(endListing(actor(), f.productId, la)).resolves.toMatchObject({ label: "Storefront" });
+    await expect(endListing(actor(), f.productId, la)).resolves.toMatchObject({ label: "Wix" });
     const rows = await sql<{ id: string; status: string }[]>`
       select id, status from public.channel_listings where id in (${la}, ${lb})`;
     expect(Object.fromEntries(rows.map((r) => [r.id, r.status]))).toEqual({ [la]: "ended", [lb]: "active" });

@@ -473,7 +473,9 @@ export const CHANNEL_LIMITS: Record<Channel, ChannelLimits> = {
   etsy: { concurrency: 2, throttle: { limit: 8, period: "1s" }, scope: "app" },
   onbuy: { concurrency: 1, throttle: { limit: 200, period: "1h" }, scope: "account" },
   vinted: { concurrency: 1, throttle: { limit: 2, period: "1s" }, scope: "account" },
-  storefront: { concurrency: 4, throttle: { limit: 50, period: "1s" }, scope: "account" },
+  // Wix publishes no limits; sellers report throttling from about 200 calls a minute. One update can
+  // take three calls, so this stays well under.
+  storefront: { concurrency: 1, throttle: { limit: 1, period: "1s" }, scope: "account" },
 };
 
 const PERIOD_MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;

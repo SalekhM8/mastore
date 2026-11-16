@@ -49,6 +49,9 @@ const MARKETPLACE_NAMES: Record<string, string> = {
   tiktokshop: "tiktok",
   depop: "depop",
   onbuy: "onbuy",
+  wix: "storefront",
+  website: "storefront",
+  "my website": "storefront",
 };
 
 type ToolResult = {

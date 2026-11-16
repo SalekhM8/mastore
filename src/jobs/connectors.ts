@@ -6,6 +6,8 @@ import { EtsyConnector } from "@/connectors/etsy";
 import { FakeConnector } from "@/connectors/fake";
 import { OnBuyConnector } from "@/connectors/onbuy";
 import { TikTokConnector } from "@/connectors/tiktok";
+import { WixConnector } from "@/connectors/wix";
+import { decodeEvent } from "@/connectors/wix/webhooks";
 import type { Channel } from "@/domain/channels/types";
 import { env } from "@/lib/env";
 
@@ -21,6 +23,7 @@ let etsy: EtsyConnector | undefined;
 let tiktok: TikTokConnector | undefined;
 let depop: DepopConnector | undefined;
 let onbuy: OnBuyConnector | undefined;
+let wix: WixConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -98,8 +101,19 @@ export function getConnector(channel: Channel): ChannelConnector | null {
       onbuy ??= new OnBuyConnector({ ...(e.ONBUY_PROVIDER_TOKEN ? { providerToken: e.ONBUY_PROVIDER_TOKEN } : {}) });
       return onbuy;
     }
-    case "storefront":
-      return new FakeConnector();
+    // A seller's own website. Wix is the one platform connected so far; without its keys this slot
+    // stays the stand-in connector the tests use.
+    case "storefront": {
+      const e = env();
+      if (!e.WIX_APP_ID || !e.WIX_APP_SECRET) return new FakeConnector();
+      wix ??= new WixConnector({
+        appId: e.WIX_APP_ID,
+        appSecret: e.WIX_APP_SECRET,
+        ...(e.WIX_WEBHOOK_PUBLIC_KEY ? { webhookPublicKey: e.WIX_WEBHOOK_PUBLIC_KEY } : {}),
+        ...(e.WIX_SHARE_URL_ID ? { shareUrlId: e.WIX_SHARE_URL_ID } : {}),
+      });
+      return wix;
+    }
     default:
       return null;
   }
@@ -119,5 +133,14 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   depop: "Depop",
   etsy: "Etsy",
   onbuy: "OnBuy",
-  storefront: "Storefront",
+  storefront: "Wix",
 };
+
+/**
+ * A delivery's own event id, for channels whose body is not JSON (Wix sends a signed token). The
+ * webhook route uses it so a marketplace's retries of one event are stored once. Null for the rest.
+ */
+export function eventIdInBody(channel: string, body: string): string | null {
+  if (channel !== "storefront") return null;
+  return decodeEvent(body)?.eventId ?? null;
+}

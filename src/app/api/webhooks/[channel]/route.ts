@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { CHANNELS } from "@/domain/channels/types";
+import { eventIdInBody } from "@/jobs/connectors";
 import { runSoon } from "@/jobs/runner";
 import { processWebhookNow } from "@/jobs/webhook-ingest";
 import { env } from "@/lib/env";
@@ -37,6 +38,10 @@ function headersToRecord(h: Headers): Record<string, string> {
 
 /** Best-effort external id from the body so vendor retries dedupe at the receipt. */
 function externalEventId(channel: string, body: string, headers: Record<string, string>): string {
+  // Wix sends a signed token, not JSON. Its retries may be signed afresh, so the id comes from what
+  // the event says, not from the bytes.
+  const own = eventIdInBody(channel, body);
+  if (own) return own;
   // Etsy stamps every delivery, retries included, with the same webhook-id.
   if (headers["webhook-id"]) return `${channel}:${headers["webhook-id"]}`;
   try {

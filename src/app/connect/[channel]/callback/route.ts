@@ -121,7 +121,9 @@ async function finish(
     fail(`${label} did not complete the connection. Nothing was changed.`);
   }
   // Amazon names the code `spapi_oauth_code`; everyone else uses `code`.
-  const code = sp.get("code") ?? sp.get("spapi_oauth_code");
+  // Wix sends no code at all: the site's instance id, with a signed copy the connector checks.
+  const code =
+    sp.get("code") ?? sp.get("spapi_oauth_code") ?? (channel.data === "storefront" ? sp.get("instanceId") : null);
   const state = sp.get("state");
   if (!code || !state) fail(`${label} returned an incomplete response.`);
   const params: Record<string, string> = {};

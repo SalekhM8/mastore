@@ -180,6 +180,7 @@ const CHANNEL_GLYPH: Record<string, ReactNode> = {
   etsy: <span className="font-serif font-bold text-[#F1641E]">E</span>,
   depop: <span className="font-bold text-[#FF2300]">d</span>,
   onbuy: <span className="font-bold text-ink">O</span>,
+  storefront: <span className="font-bold tracking-[-0.04em] text-ink">W</span>,
 };
 
 /** A marketplace chip: the icon-only square from the product table, or the labelled chip from Tags. */

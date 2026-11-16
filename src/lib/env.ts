@@ -67,6 +67,13 @@ const serverSchema = z.object({
   /** Stripe Billing. Unset locally means the billing gate is off and the billing page is read-only. */
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** Wix: Mastore's own Wix app. Both set means the own-website slot connects Wix sites. */
+  WIX_APP_ID: z.string().optional(),
+  WIX_APP_SECRET: z.string().optional(),
+  /** PEM public key from the Wix app dashboard's Webhooks page; newlines may be written as \\n. */
+  WIX_WEBHOOK_PUBLIC_KEY: z.string().optional(),
+  /** The share-install-link id, needed while the Wix app is not listed in the App Market. */
+  WIX_SHARE_URL_ID: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Resend API key for Mastore's own emails (trial, plan, weekly). Unset means emails are skipped and logged. */
   RESEND_API_KEY: z.string().optional(),
