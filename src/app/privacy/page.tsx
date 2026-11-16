@@ -6,7 +6,7 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
   // ?app=1: opened from the phone app, without the site's header and footer.
   const bare = (await props.searchParams).app === "1";
   return (
-    <Prose eyebrow="Legal" title="Privacy policy" updated="15 November 2026" bare={bare}>
+    <Prose eyebrow="Legal" title="Privacy policy" updated="16 November 2026" bare={bare}>
       <p>
         This policy explains what Mastore HQ ("Mastore", "we") collects, why, and what we do with it. Mastore is
         operated by Salekh Ventures Ltd, registered in England and Wales, company number 16500570, registered office 66
@@ -25,7 +25,8 @@ export default async function PrivacyPage(props: PageProps<"/privacy">) {
       <ul>
         <li>
           <strong>Account information.</strong> Your email address and, if you choose one, a password, so you can sign
-          in. Your workspace name.
+          in. Your shop name. Your mobile number, which we use only to help you set up and to reach you about your
+          account or a marketplace connection; it is never shared and never used for advertising.
         </li>
         <li>
           <strong>Marketplace connections.</strong> When you authorise Mastore on a marketplace, the marketplace gives

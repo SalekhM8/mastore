@@ -3,14 +3,24 @@
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
+import { contactPhone } from "@/domain/phone";
+import { sendEmail } from "@/lib/email";
 import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser, supabaseServer } from "@/lib/supabase/server";
 
 const Form = z.object({ name: z.string().trim().min(2).max(60) });
+
+/** Where new-signup alerts go. */
+const FOUNDER_INBOX = "hello@mastorehq.com";
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
 
 function slugify(name: string): string {
   const base = name
@@ -23,15 +33,25 @@ function slugify(name: string): string {
 
 export async function createWorkspace(formData: FormData): Promise<void> {
   const parsed = Form.safeParse({ name: formData.get("name") });
-  if (!parsed.success) redirect("/app/onboarding?error=Use+2+to+60+characters");
+  if (!parsed.success) redirect("/app/onboarding?error=Use+2+to+60+characters+for+your+shop+name");
+  const phone = contactPhone(formData.get("phone"));
+  if (!phone) {
+    redirect(
+      `/app/onboarding?error=${encodeURIComponent("Enter a mobile number we can reach you on, for example 07700 900123.")}`,
+    );
+  }
   const supabase = await supabaseServer();
   const { data: id, error } = await supabase.rpc("create_workspace", {
     p_name: parsed.data.name,
     p_slug: slugify(parsed.data.name),
   });
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
+  // The number is the seller's own contact detail: kept on their account, not on the workspace, so
+  // team members they invite later never see it. Failing to save it does not stop them getting in.
+  await supabase.auth.updateUser({ data: { contact_phone: phone } });
   // Where the seller came from (?src= on the first visit, carried through sign-up), for the scoreboard.
   const user = await currentUser();
+  let from: string | null = null;
   if (user && typeof id === "string") {
     const rows = await db()<{ src: string | null }[]>`
       select raw_user_meta_data->>'signup_source' as src from auth.users where id = ${user.id}`;
@@ -39,6 +59,27 @@ export async function createWorkspace(formData: FormData): Promise<void> {
     const source = cleanSource(rows[0]?.src) ?? cleanSource((await cookies()).get(SIGNUP_SOURCE_COOKIE)?.value);
     if (source)
       await db()`update public.workspaces set signup_source = ${source} where id = ${id} and signup_source is null`;
+    from = source;
+  }
+  // Tell the founder straight away, after the seller is on their way: who, how to reach them, and
+  // where they came from. The email helper never logs the address or the body.
+  if (user) {
+    const shop = parsed.data.name;
+    const lines = [
+      `Shop: ${shop}`,
+      `Email: ${user.email ?? "none"}`,
+      `Mobile: ${phone}`,
+      `WhatsApp: https://wa.me/${phone.slice(1)}`,
+      `Came from: ${from ?? "not known (typed the address, or a link from a messaging app)"}`,
+    ];
+    after(() =>
+      sendEmail({
+        to: FOUNDER_INBOX,
+        subject: `New Mastore signup: ${shop}`,
+        text: lines.join("\n"),
+        html: `<p>${lines.map(escapeHtml).join("<br>")}</p>`,
+      }).then(() => undefined),
+    );
   }
   // A shop install started in a marketplace's app store is waiting: confirm it first.
   if ((await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm?welcome=1");
