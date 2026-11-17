@@ -30,12 +30,15 @@ export const NO_VARIANT = "00000000-0000-0000-0000-000000000000";
 
 export const MARKETPLACE = "WIX";
 
-/** A listing in Mastore is one variant of one Wix product. */
+/**
+ * A listing in Mastore is one variant of one Wix product. The two ids are joined with "_", never
+ * ":", because the stock ledger builds its once-only keys from these ids and refuses a colon.
+ */
 export function listingId(productId: string, variantId: string | null | undefined): string {
-  return `${productId}:${variantId?.trim() ? variantId : NO_VARIANT}`;
+  return `${productId}_${variantId?.trim() ? variantId : NO_VARIANT}`;
 }
 
 export function splitListingId(id: string): { productId: string; variantId: string } {
-  const i = id.indexOf(":");
+  const i = id.indexOf("_");
   return i < 0 ? { productId: id, variantId: NO_VARIANT } : { productId: id.slice(0, i), variantId: id.slice(i + 1) };
 }

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AccountContext, ListingRef } from "@/connectors/contract";
 import { resetVersionCache, WixConnector } from "@/connectors/wix";
 import { installUrl, verifySignedInstance } from "@/connectors/wix/auth";
-import { NO_VARIANT, STORES_APP_ID } from "@/connectors/wix/config";
+import { listingId, NO_VARIANT, STORES_APP_ID, splitListingId } from "@/connectors/wix/config";
 import type { WorkspaceId } from "@/domain/channels/types";
+import { inboundKey } from "@/domain/ledger/idempotency";
 
 /**
  * Wix against recorded shapes from Wix's own reference pages. No request leaves the test: fetch is
@@ -90,7 +91,7 @@ const account: AccountContext = {
 
 const ref = (productId: string, variantId = NO_VARIANT): ListingRef => ({
   channelListingId: "cl",
-  externalListingId: `${productId}:${variantId}`,
+  externalListingId: `${productId}_${variantId}`,
   externalIds: { productId, variantId },
 });
 
@@ -257,8 +258,8 @@ describe("Wix: webhooks", () => {
       {
         type: "sale",
         externalOrderId: "order-1",
-        externalLineId: "order-1:00000000-0000-0000-0000-000000000001",
-        externalListingId: "prod-1:var-1",
+        externalLineId: "order-1_00000000-0000-0000-0000-000000000001",
+        externalListingId: "prod-1_var-1",
         quantity: 2,
         unitPrice: { amountMinor: 1250, currency: "GBP" },
         occurredAt: "2026-11-16T09:00:00.000Z",
@@ -279,7 +280,7 @@ describe("Wix: webhooks", () => {
       {
         type: "cancellation",
         externalOrderId: "order-1",
-        externalLineId: "order-1:00000000-0000-0000-0000-000000000001",
+        externalLineId: "order-1_00000000-0000-0000-0000-000000000001",
         quantity: 2,
         occurredAt: "2026-11-16T09:00:05.000Z",
       },
@@ -314,7 +315,7 @@ describe("Wix: webhooks", () => {
       c.parseBody(webhook("wix.ecom.v1.order_approved", { id: "e", actionEvent: { body: { order: o } } })),
       "wix.ecom.v1.order_approved",
     );
-    expect(out[0]).toMatchObject({ externalListingId: `prod-2:${NO_VARIANT}` });
+    expect(out[0]).toMatchObject({ externalListingId: `prod-2_${NO_VARIANT}` });
   });
 
   it("follows a stock change made by hand in Wix, but not an order's drop or Mastore's own update", async () => {
@@ -330,7 +331,7 @@ describe("Wix: webhooks", () => {
     const run = async (reason: string, appId: string) =>
       c.parseInbound(c.parseBody(webhook(topic, stock(reason, appId))), topic);
     expect(await run("MANUAL", STORES_APP_ID)).toEqual([
-      { type: "listing_changed", externalListingId: "prod-1:var-1", occurredAt: "2026-11-16T09:30:00.000Z" },
+      { type: "listing_changed", externalListingId: "prod-1_var-1", occurredAt: "2026-11-16T09:30:00.000Z" },
     ]);
     expect(await run("ORDER", STORES_APP_ID)).toEqual([]);
     expect(await run("MANUAL", APP_ID)).toEqual([]);
@@ -348,8 +349,8 @@ describe("Wix: webhooks", () => {
     };
     const out = await c.parseInbound(c.parseBody(webhook(topic, data)), topic);
     expect(out.map((o) => (o.type === "listing_changed" ? [o.externalListingId, o.status] : null))).toEqual([
-      ["prod-1:var-1", "ended"],
-      ["prod-1:var-2", "ended"],
+      ["prod-1_var-1", "ended"],
+      ["prod-1_var-2", "ended"],
     ]);
   });
 
@@ -436,10 +437,10 @@ describe("Wix: first catalogue (V1)", () => {
     if (r.kind !== "ok") return;
     expect(r.value.nextCursor).toBeUndefined();
     expect(r.value.items.map((i) => [i.externalListingId, i.title, i.sku, i.quantity, i.price.amountMinor])).toEqual([
-      ["p1:v-s", "Canvas Tee - S", "TEE-S", 4, 1850],
-      ["p1:v-l", "Canvas Tee - L", "TEE-L", 0, 2000],
+      ["p1_v-s", "Canvas Tee - S", "TEE-S", 4, 1850],
+      ["p1_v-l", "Canvas Tee - L", "TEE-L", 0, 2000],
       // Wix is not counting the mug: in stock is shown as 1 until the seller sets the real count.
-      [`p2:${NO_VARIANT}`, "Mug", "MUG-1", 1, 900],
+      [`p2_${NO_VARIANT}`, "Mug", "MUG-1", 1, 900],
     ]);
     const q = calls.find((x) => x.url.includes("/products/query"))?.body as {
       includeVariants: boolean;
@@ -489,7 +490,7 @@ describe("Wix: first catalogue (V1)", () => {
     expect(r).toEqual({
       kind: "ok",
       value: {
-        externalListingId: `new-1:${NO_VARIANT}`,
+        externalListingId: `new-1_${NO_VARIANT}`,
         externalIds: { productId: "new-1", variantId: NO_VARIANT, catalog: "v1", sku: "BAG-1" },
       },
     });
@@ -624,8 +625,8 @@ describe("Wix: newer catalogue (V3)", () => {
         i.externalIds.catalog,
       ]),
     ).toEqual([
-      ["p3:v-s", "Canvas Tee - S", "TEE-S", 4, 1850, "v3"],
-      ["p3:v-l", "Canvas Tee - L", "TEE-L", 0, 2000, "v3"],
+      ["p3_v-s", "Canvas Tee - S", "TEE-S", 4, 1850, "v3"],
+      ["p3_v-l", "Canvas Tee - L", "TEE-L", 0, 2000, "v3"],
     ]);
   });
 
@@ -747,7 +748,7 @@ describe("Wix: newer catalogue (V3)", () => {
     expect(r).toEqual({
       kind: "ok",
       value: {
-        externalListingId: "new-3:nv-1",
+        externalListingId: "new-3_nv-1",
         externalIds: { productId: "new-3", variantId: "nv-1", catalog: "v3", sku: "BAG-3" },
       },
     });
@@ -806,5 +807,27 @@ describe("Wix: newer catalogue (V3)", () => {
     expect(await run(401)).toBe("auth_revoked");
     expect(await run(503)).toBe("retryable");
     expect(await run(403)).toBe("terminal");
+  });
+});
+
+describe("Wix: ids the stock ledger can key on", () => {
+  // Found on the first live shop: an id with ":" in it makes every stock event for that listing throw.
+  it("joins product and variant without a colon, and splits them back", () => {
+    const id = listingId("618dcfe4-8d85-40a9-87c6-0dea57abe644", "9b10eb5c-96fd-4601-9aa8-7c2adc1fca30");
+    expect(id).not.toContain(":");
+    expect(splitListingId(id)).toEqual({
+      productId: "618dcfe4-8d85-40a9-87c6-0dea57abe644",
+      variantId: "9b10eb5c-96fd-4601-9aa8-7c2adc1fca30",
+    });
+    expect(splitListingId(listingId("p1", null))).toEqual({ productId: "p1", variantId: NO_VARIANT });
+    expect(() =>
+      inboundKey({
+        channel: "storefront",
+        externalAccountId: "inst-1",
+        resource: "listing",
+        resourceId: id,
+        action: "baseline",
+      }),
+    ).not.toThrow();
   });
 });

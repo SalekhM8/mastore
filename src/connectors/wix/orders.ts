@@ -86,7 +86,7 @@ export function orderToInbound(raw: unknown, now: Date): NormalisedInbound[] {
     if (!ref?.catalogItemId || ref.appId !== STORES_APP_ID) continue;
     const quantity = line.quantity ?? 0;
     if (quantity <= 0) continue;
-    const lineId = `${order.id}:${line.id}`;
+    const lineId = `${order.id}_${line.id}`;
     if (status === "CANCELED") {
       out.push({
         type: "cancellation",
