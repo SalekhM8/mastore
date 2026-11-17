@@ -333,8 +333,12 @@ describe("Wix: webhooks", () => {
     expect(await run("MANUAL", STORES_APP_ID)).toEqual([
       { type: "listing_changed", externalListingId: "prod-1_var-1", occurredAt: "2026-11-16T09:30:00.000Z" },
     ]);
+    // An edit in the Wix dashboard arrives as UNKNOWN from the Stores app (seen on a live store).
+    expect(await run("UNKNOWN", STORES_APP_ID)).toHaveLength(1);
     expect(await run("ORDER", STORES_APP_ID)).toEqual([]);
+    expect(await run("REVERT_INVENTORY_CHANGE", STORES_APP_ID)).toEqual([]);
     expect(await run("MANUAL", APP_ID)).toEqual([]);
+    expect(await run("UNKNOWN", APP_ID)).toEqual([]);
   });
 
   it("marks every variant ended when the product is deleted on Wix", async () => {

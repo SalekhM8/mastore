@@ -52,6 +52,9 @@ const ListingChangesSchema = z.object({
   attributes: z.record(z.string(), z.string()).optional(),
 });
 
+/** Stock-change reasons that mean the seller edited stock in Wix. ORDER and REVERT_INVENTORY_CHANGE do not. */
+const HAND_EDIT = new Set(["MANUAL", "UNKNOWN"]);
+
 const NOT_INSTALLED: PushResult<never> = {
   kind: "auth_revoked",
   message: "This Wix site has no record of Mastore being installed. Reconnect it from the Marketplaces page.",
@@ -380,12 +383,13 @@ export class WixConnector implements ChannelConnector {
 
     // Newer catalogue: stock changed. An order's own stock drop arrives here too and must not be
     // counted twice, and so do Mastore's own updates. Only a change the seller made by hand in Wix
-    // is followed; the live count is then read from Wix.
+    // is followed; the live count is then read from Wix. Wix documents MANUAL for a hand edit, but an
+    // edit in the Wix dashboard arrives as UNKNOWN (seen on a live store, 17 Nov 2026), so both count.
     if (topic === "wix.stores.catalog.v3.inventory_item_updated_with_reason") {
       const item = asRecord(body?.currentEntity);
       const reason = typeof body?.reason === "string" ? body.reason : "";
       const by = typeof body?.appId === "string" ? body.appId : "";
-      if (reason !== "MANUAL" || by === this.cfg.appId) return [];
+      if (!HAND_EDIT.has(reason) || by === this.cfg.appId) return [];
       if (typeof item?.productId !== "string" || typeof item?.variantId !== "string") return [];
       return [changed(item.productId, item.variantId)];
     }
