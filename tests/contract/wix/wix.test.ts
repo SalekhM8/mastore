@@ -299,7 +299,7 @@ describe("Wix: webhooks", () => {
     expect(await from({ status: "PENDING" })).toEqual([]);
   });
 
-  it("maps a product with no variants to the stand-in variant", async () => {
+  it("leaves a sale that names no variant for the order fetch", async () => {
     const { c } = connector({});
     const o = order({
       lineItems: [
@@ -315,7 +315,8 @@ describe("Wix: webhooks", () => {
       c.parseBody(webhook("wix.ecom.v1.order_approved", { id: "e", actionEvent: { body: { order: o } } })),
       "wix.ecom.v1.order_approved",
     );
-    expect(out[0]).toMatchObject({ externalListingId: `prod-2_${NO_VARIANT}` });
+    // No variant named: left for pullOrder, which asks Wix which variant it was.
+    expect(out).toEqual([]);
   });
 
   it("follows a stock change made by hand in Wix, but not an order's drop or Mastore's own update", async () => {
@@ -717,6 +718,55 @@ describe("Wix: newer catalogue (V3)", () => {
         price: { actualPrice: { amount: "20" } },
       },
     ]);
+  });
+
+  it("matches a sale that names no variant to the product's only variant, by fetching the order", async () => {
+    const solo = {
+      ...p,
+      id: "p-solo",
+      options: [],
+      variantsInfo: {
+        variants: [
+          {
+            id: "v-only",
+            sku: "VASE",
+            visible: true,
+            choices: [],
+            price: { actualPrice: { amount: "270" } },
+            inventoryStatus: { inStock: true },
+          },
+        ],
+      },
+    };
+    // Seen on a live V3 store: a product without options has one real variant, but the order line leaves it out.
+    const line = {
+      id: "L1",
+      quantity: 1,
+      catalogReference: { catalogItemId: "p-solo", appId: STORES_APP_ID },
+      price: { amount: "270" },
+    };
+    const o = order({ id: "order-9", lineItems: [line] });
+    const { c } = connector({
+      ...V3,
+      "GET /ecom/v1/orders/order-9": () => json({ order: o }),
+      "GET /stores/v3/products/p-solo": () => json({ product: solo }),
+      "POST /stores/v3/inventory-items/query": () => json({ inventoryItems: [], pagingMetadata: {} }),
+      "POST /stores/v3/locations/query": () =>
+        json({ storesLocations: [{ id: "loc-default", defaultLocation: true }] }),
+    });
+    const body = webhook("wix.ecom.v1.order_approved", {
+      id: "e9",
+      entityId: "order-9",
+      actionEvent: { body: { order: o } },
+    });
+    // The event alone cannot say which variant sold, so it hands back nothing and names the order.
+    expect(await c.parseInbound(c.parseBody(body), "wix.ecom.v1.order_approved")).toEqual([]);
+    expect((await c.verifyWebhook({ headers: {}, rawBody: body, url: "" })).externalOrderId).toBe("order-9");
+    const pulled = await c.pullOrder(account, "order-9");
+    expect(pulled).toMatchObject({
+      kind: "ok",
+      value: [{ type: "sale", externalListingId: "p-solo_v-only", quantity: 1 }],
+    });
   });
 
   it("does not rename a product from one of its several variants", async () => {

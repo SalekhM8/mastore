@@ -21,8 +21,10 @@ A site that does not sell in GBP, or has no Wix Stores, is refused at connect wi
 
 ## What a listing is
 
-One variant of one Wix product. The listing id is `productId:variantId`; a product with no variants
-uses Wix's all-zero variant id. Mastore keeps one product per variant, so name, description and
+One variant of one Wix product. The listing id is `productId_variantId` (no colon: the stock ledger keys on it); a V1
+product with no variants uses Wix's all-zero variant id. On V3 every product has a real variant,
+but an order line for a product without options names none: the connector then fetches the order
+and asks Wix for the product's only variant. Mastore keeps one product per variant, so name, description and
 photos are only changed on Wix for a product with a single variant. For one variant of several,
 only price and stock are sent, so its siblings are never rewritten.
 

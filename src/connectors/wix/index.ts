@@ -53,6 +53,13 @@ const ListingChangesSchema = z.object({
 });
 
 /** Stock-change reasons that mean the seller edited stock in Wix. ORDER and REVERT_INVENTORY_CHANGE do not. */
+const ORDER_TOPICS = new Set(["wix.ecom.v1.order_approved", "wix.ecom.v1.order_canceled"]);
+
+/** A sale whose Wix order line named no variant. */
+function missingVariant(i: NormalisedInbound): i is Extract<NormalisedInbound, { type: "sale" }> {
+  return i.type === "sale" && splitListingId(i.externalListingId).variantId === NO_VARIANT;
+}
+
 const HAND_EDIT = new Set(["MANUAL", "UNKNOWN"]);
 
 const NOT_INSTALLED: PushResult<never> = {
@@ -345,7 +352,16 @@ export class WixConnector implements ChannelConnector {
         topic: event?.eventType ?? "UNREADABLE",
       };
     }
-    return { valid: true, externalEventId: event.eventId, topic: event.eventType, externalAccountId: event.instanceId };
+    // An order event names its order, so the ingest job can fetch it when the event alone is not enough.
+    const orderId =
+      ORDER_TOPICS.has(event.eventType) && typeof event.data.entityId === "string" ? event.data.entityId : undefined;
+    return {
+      valid: true,
+      externalEventId: event.eventId,
+      topic: event.eventType,
+      externalAccountId: event.instanceId,
+      ...(orderId ? { externalOrderId: orderId } : {}),
+    };
   }
 
   /** The body is a signed token, not JSON: hand parseInbound the event inside it. */
@@ -365,8 +381,12 @@ export class WixConnector implements ChannelConnector {
     // The site removed Mastore.
     if (topic === "AppRemoved") return [{ type: "auth_revoked", occurredAt }];
 
-    if (topic === "wix.ecom.v1.order_approved" || topic === "wix.ecom.v1.order_canceled") {
-      return orders.orderToInbound(orders.orderOfEvent(event.data), now);
+    if (ORDER_TOPICS.has(topic)) {
+      const out = orders.orderToInbound(orders.orderOfEvent(event.data), now);
+      // A line for a product without options names no variant (seen on a live V3 store, 17 Nov 2026),
+      // and only Wix can say which variant that is. Hand back nothing so the ingest job fetches the
+      // order through pullOrder, which asks Wix.
+      return out.some(missingVariant) ? [] : out;
     }
 
     const { entity, body } = entityOf(event.data);
@@ -434,12 +454,49 @@ export class WixConnector implements ChannelConnector {
     return [];
   }
 
-  pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
-    return orders.getOrder(this.cfg, account.credentials.accessToken, orderId);
+  async pullOrder(account: AccountContext, orderId: string): Promise<PushResult<readonly NormalisedInbound[]>> {
+    const r = await orders.getOrder(this.cfg, account.credentials.accessToken, orderId);
+    if (r.kind !== "ok") return r;
+    return this.withVariants(account, r.value);
   }
 
-  pullOrders(account: AccountContext, sinceIso: string, cursor?: string): Promise<PushResult<Page<NormalisedInbound>>> {
-    return orders.pullOrders(this.cfg, account.credentials.accessToken, sinceIso, cursor);
+  async pullOrders(
+    account: AccountContext,
+    sinceIso: string,
+    cursor?: string,
+  ): Promise<PushResult<Page<NormalisedInbound>>> {
+    const r = await orders.pullOrders(this.cfg, account.credentials.accessToken, sinceIso, cursor);
+    if (r.kind !== "ok") return r;
+    const items = await this.withVariants(account, r.value.items);
+    if (items.kind !== "ok") return items;
+    return { kind: "ok", value: { ...r.value, items: items.value } };
+  }
+
+  /**
+   * Sales whose order line named no variant get the product's own variant, when the product has
+   * exactly one (the case Wix leaves the variant out for). A product with several keeps the line as
+   * it is, so the ingest job reports it unmatched rather than guessing.
+   */
+  private async withVariants(
+    account: AccountContext,
+    items: readonly NormalisedInbound[],
+  ): Promise<PushResult<NormalisedInbound[]>> {
+    const products = new Set(items.filter(missingVariant).map((i) => splitListingId(i.externalListingId).productId));
+    const only = new Map<string, string>();
+    for (const productId of products) {
+      const r = await this.withCatalogue(account, (c) => c.getListings(productId));
+      if (r.kind !== "ok") return r;
+      const [one, ...rest] = r.value;
+      if (one && rest.length === 0) only.set(productId, one.externalListingId);
+    }
+    return {
+      kind: "ok",
+      value: items.map((i) =>
+        missingVariant(i)
+          ? { ...i, externalListingId: only.get(splitListingId(i.externalListingId).productId) ?? i.externalListingId }
+          : i,
+      ),
+    };
   }
 }
 
