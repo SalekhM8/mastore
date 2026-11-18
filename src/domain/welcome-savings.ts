@@ -1,4 +1,4 @@
-import { PLANS } from "./plans";
+import { PLANS, type PlanId, planForOrders } from "./plans";
 
 /**
  * The new-seller welcome's facts and savings, worked out from the seller's own answers. Pure.
@@ -55,6 +55,11 @@ export const DOUBLE_SALE_RATE_ONE_OFF = 0.015;
 /** What Mastore costs a year on the plan the trial gives: Growth, monthly. Pence. */
 export const MASTORE_YEAR_MINOR = PLANS.growth.monthly * 12;
 
+/** A year of the smallest plan that covers this many orders a month, paid monthly. */
+export function planYearMinor(ordersPerMonth: number): number {
+  return PLANS[planForOrders(ordersPerMonth)].monthly * 12;
+}
+
 export interface WelcomeAnswers {
   /** How many places the seller ticked (not counting "Not selling yet"). */
   readonly places: number;
@@ -77,7 +82,10 @@ export interface WelcomeSavings {
   readonly timeValueMinor: number;
   readonly doubleSalesYear: number;
   readonly doubleSalesValueMinor: number;
-  /** Back in the seller's pocket a year, after paying for Mastore. Can be negative for a tiny shop. */
+  /** The plan that covers the seller's orders, and a year of it. */
+  readonly planId: PlanId;
+  readonly planYearMinor: number;
+  /** Back in the seller's pocket a year, after paying for that plan. Can be zero or less for a tiny shop. */
   readonly netMinor: number;
   /** How many times over Mastore pays for itself, rounded down to one decimal place. */
   readonly timesOver: number;
@@ -98,6 +106,8 @@ export function welcomeSavings(a: WelcomeAnswers): WelcomeSavings {
   const doubleSalesYear = Math.round(doubleSalesMonth * 12);
   const doubleSalesValueMinor = doubleSalesYear * DOUBLE_SALE_COST_MINOR;
   const back = timeValueMinor + doubleSalesValueMinor;
+  const planId = planForOrders(a.ordersPerMonth);
+  const yearMinor = planYearMinor(a.ordersPerMonth);
   return {
     places,
     extra,
@@ -110,8 +120,10 @@ export function welcomeSavings(a: WelcomeAnswers): WelcomeSavings {
     timeValueMinor,
     doubleSalesYear,
     doubleSalesValueMinor,
-    netMinor: back - MASTORE_YEAR_MINOR,
-    timesOver: Math.floor((back / MASTORE_YEAR_MINOR) * 10) / 10,
+    planId,
+    planYearMinor: yearMinor,
+    netMinor: back - yearMinor,
+    timesOver: Math.floor((back / yearMinor) * 10) / 10,
     stockChangesMonth: a.ordersPerMonth * extra,
   };
 }

@@ -6,6 +6,7 @@ import { Logo } from "@/components/brand/Logo";
 import { MarketplaceLogo } from "@/components/brand/MarketplaceLogo";
 import { Button, Notice } from "@/components/ui";
 import { contactPhone } from "@/domain/phone";
+import { PLANS } from "@/domain/plans";
 import { SELLS_ON, type SellsOn } from "@/domain/sells-on";
 import { plannedSteps, setupMinutes } from "@/domain/setup-steps";
 import {
@@ -482,14 +483,30 @@ export function Welcome({
                 <>
                   <div className="cta-banner cta-curve rounded-3xl p-11 max-[860px]:p-7">
                     <div className="relative z-10">
-                      <div className="text-[16px] text-cream">{shop.trim() || "Your shop"}, back in your pocket</div>
-                      <div className="tnum mt-2.5 mb-2 text-[clamp(64px,9vw,112px)] leading-none font-medium tracking-[-0.04em]">
-                        <CountUp to={savings.netMinor} reduce={reduce} />
-                      </div>
-                      <div className="text-[20px] text-cream">a year, after paying for Mastore.</div>
-                      <div className="mt-[22px] inline-block rounded-xl bg-cream px-4 py-2.5 text-[16px] font-semibold text-orange-600">
-                        Pays for itself {savings.timesOver} times over
-                      </div>
+                      {savings.netMinor > 0 ? (
+                        <>
+                          <div className="text-[16px] text-cream">
+                            {shop.trim() || "Your shop"}, back in your pocket
+                          </div>
+                          <div className="tnum mt-2.5 mb-2 text-[clamp(64px,9vw,112px)] leading-none font-medium tracking-[-0.04em]">
+                            <CountUp to={savings.netMinor} reduce={reduce} />
+                          </div>
+                          <div className="text-[20px] text-cream">a year, after paying for Mastore.</div>
+                          <div className="mt-[22px] inline-block rounded-xl bg-cream px-4 py-2.5 text-[16px] font-semibold text-orange-600">
+                            Pays for itself {savings.timesOver} times over
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="text-[16px] text-cream">{shop.trim() || "Your shop"}, back every year</div>
+                          <div className="tnum mt-2.5 mb-2 text-[clamp(64px,9vw,112px)] leading-none font-medium tracking-[-0.04em]">
+                            {savings.hoursSavedYear} hours
+                          </div>
+                          <div className="text-[20px] text-cream">
+                            of your time, and no more selling the same item twice.
+                          </div>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="mt-4 grid grid-cols-2 gap-4 max-[860px]:grid-cols-1">
@@ -527,8 +544,11 @@ export function Welcome({
                     </div>
                   </div>
                   <div className="mt-4 flex flex-wrap justify-between gap-4 rounded-2xl border border-dashed border-line-strong px-6 py-5 text-[16px] text-ink-2">
-                    <span>Mastore Growth, £49 a month. Your first 14 days are free.</span>
-                    <b className="font-semibold text-ink">£588 a year</b>
+                    <span>
+                      Mastore {PLANS[savings.planId].name}, {wholePounds(PLANS[savings.planId].monthly)} a month. Your
+                      first 14 days are free.
+                    </span>
+                    <b className="font-semibold text-ink">{wholePounds(savings.planYearMinor)} a year</b>
                   </div>
                   <p className="mt-4 t-small text-ink-3">
                     These are estimates from your answers, not promises. Every assumption is shown above.

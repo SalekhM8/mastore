@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PLANS } from "@/domain/plans";
 import {
   article,
   listWords,
@@ -25,9 +26,9 @@ describe("the welcome's savings", () => {
     expect(s.timeValueMinor).toBe(135_000);
     expect(s.doubleSalesYear).toBe(12);
     expect(s.doubleSalesValueMinor).toBe(30_000);
-    expect(s.netMinor).toBe(106_200);
-    expect(wholePounds(s.netMinor)).toBe("£1,062");
-    expect(s.timesOver).toBe(2.8);
+    expect(s.netMinor).toBe(135_000);
+    expect(wholePounds(s.netMinor)).toBe("£1,350");
+    expect(s.timesOver).toBe(5.5);
     expect(s.stockChangesMonth).toBe(100);
   });
 
@@ -114,5 +115,20 @@ describe("the welcome's answers", () => {
     expect(listWords(["eBay", "Etsy", "Amazon"])).toBe("eBay, Etsy and Amazon");
     expect(article("handmade")).toBe("a");
     expect(article("antiques")).toBe("an");
+  });
+});
+
+describe("the plan in the savings", () => {
+  it("charges Starter for a shop within Starter's order limit, and Growth above it", () => {
+    const small = welcomeSavings({ places: 2, oneOff: false, ordersPerMonth: 100, newItemsPerMonth: 60 });
+    expect(small.planId).toBe("starter");
+    expect(small.planYearMinor).toBe(PLANS.starter.monthly * 12);
+    const big = welcomeSavings({ places: 2, oneOff: false, ordersPerMonth: 400, newItemsPerMonth: 60 });
+    expect(big.planId).toBe("growth");
+  });
+  it("lets a tiny shop's saving fall to zero or below, which the screen shows as hours instead", () => {
+    const tiny = welcomeSavings({ places: 1, oneOff: false, ordersPerMonth: 5, newItemsPerMonth: 5 });
+    expect(tiny.netMinor).toBeLessThanOrEqual(0);
+    expect(tiny.hoursSavedYear).toBeGreaterThan(0);
   });
 });
