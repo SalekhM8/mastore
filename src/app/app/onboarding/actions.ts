@@ -34,6 +34,20 @@ function slugify(name: string): string {
   return `${base || "workspace"}-${randomBytes(2).toString("hex")}`;
 }
 
+/**
+ * The furthest welcome step a seller has reached (1 to 4), kept on their own account so we can see
+ * where people stop, without relying on analytics cookies. Never moves backwards.
+ */
+export async function markWelcomeStep(step: number): Promise<void> {
+  if (!Number.isInteger(step) || step < 1 || step > 4) return;
+  const supabase = await supabaseServer();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return;
+  const reached = Number(data.user.user_metadata?.welcome_step ?? 0);
+  if (reached >= step) return;
+  await supabase.auth.updateUser({ data: { welcome_step: step } });
+}
+
 export async function createWorkspace(formData: FormData): Promise<void> {
   const parsed = Form.safeParse({ name: formData.get("name") });
   if (!parsed.success) redirect("/app/onboarding?error=Use+2+to+60+characters+for+your+shop+name");

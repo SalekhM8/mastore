@@ -23,7 +23,7 @@ import {
   welcomeSavings,
   wholePounds,
 } from "@/domain/welcome-savings";
-import { createWorkspace } from "./actions";
+import { createWorkspace, markWelcomeStep } from "./actions";
 
 /**
  * The new-seller welcome: four steps on one cream sheet (your shop, what you sell, the facts, your
@@ -218,13 +218,17 @@ export function Welcome({
   const named = SELLS_ON.filter((o) => where.includes(o.id) && !NOT_NAMED.includes(o.id)).map((o) => o.label);
   const minutes = setupMinutes(plannedSteps(where, connectable));
 
+  // Only shown once they have left the field, so nobody is told off while still typing.
+  const phoneWrong = phoneTouched && phone.trim() !== "" && !phoneOk;
+
   let msg = "";
   if (step === 1) {
     if (!shopOk) msg = "Add your shop name";
-    else if (!phoneOk) msg = "Add a UK mobile number";
     else if (where.length === 0) msg = "Tick where you sell";
   }
   if (step === 2 && !cat) msg = "Pick what you mostly sell";
+  // The number is asked for last, once they have seen what Mastore gives them back.
+  if (step === 4 && !phoneOk) msg = "Add your mobile number";
 
   // A new step starts at the top, with focus on its heading so a screen reader hears where it is.
   useEffect(() => {
@@ -234,9 +238,16 @@ export function Welcome({
     if (step === 4 && !reduce) burst(fx.current);
   }, [step, reduce]);
 
+  // The furthest step each seller reaches is kept on their account, so a drop-off is seen even
+  // when they turned analytics cookies down.
+  useEffect(() => {
+    markWelcomeStep(1).catch(() => undefined);
+  }, []);
+
   function go(n: number) {
     moved.current = true;
     setStep(n);
+    if (n > step) markWelcomeStep(n).catch(() => undefined);
   }
 
   function next() {
@@ -284,7 +295,12 @@ export function Welcome({
         action={createWorkspace}
         onKeyDown={onKeyDown}
         onSubmit={(e) => {
-          if (step !== 4) e.preventDefault();
+          // Before the last step, or without a usable number, the form is not sent: a refused number
+          // would reload the welcome at step 1 and lose every answer.
+          if (step !== 4 || !phoneOk) {
+            e.preventDefault();
+            setPhoneTouched(true);
+          }
         }}
         className="flex h-full max-h-[960px] w-[min(1240px,100%)] flex-col overflow-hidden rounded-[28px] border border-white/60 bg-page shadow-[inset_0_1px_0_rgba(255,255,255,.7),0_40px_100px_-40px_rgba(26,26,26,.45)] max-[860px]:max-h-none max-[860px]:rounded-none"
       >
@@ -327,7 +343,7 @@ export function Welcome({
               <h2 id="welcome-h1" ref={headingRef(0)} tabIndex={-1} className={h2}>
                 Let's set up your <span className="em">shop.</span>
               </h2>
-              <p className={intro}>Three quick answers and you're in.</p>
+              <p className={intro}>A few quick answers and you're in.</p>
               {error ? <Notice kind="error">{error}</Notice> : null}
               <div className="mb-[30px]">
                 <label htmlFor="name" className={fieldLabel}>
@@ -348,31 +364,6 @@ export function Welcome({
                 />
                 <div id="name-help" className={help}>
                   The name you sell under. You can change it later.
-                </div>
-              </div>
-              <div className="mb-[30px]">
-                <label htmlFor="phone" className={fieldLabel}>
-                  Mobile number
-                </label>
-                <input
-                  id="phone"
-                  name="phone"
-                  type="tel"
-                  inputMode="tel"
-                  className={`field ${bigField}`}
-                  required
-                  maxLength={24}
-                  placeholder="07700 900123"
-                  autoComplete="tel"
-                  aria-describedby="phone-help"
-                  aria-invalid={phoneTouched && phone !== "" && !phoneOk}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  onBlur={() => setPhoneTouched(true)}
-                />
-                <div id="phone-help" className={help}>
-                  So we can help you get connected, and reach you fast if a marketplace connection needs attention.
-                  Never shared, never used for adverts.
                 </div>
               </div>
               <fieldset className="m-0 mb-[30px] min-w-0 border-0 p-0">
@@ -555,6 +546,37 @@ export function Welcome({
                   </p>
                 </>
               ) : null}
+              <div className="card mt-4 p-7">
+                <label htmlFor="phone" className={fieldLabel}>
+                  Last thing: your mobile number
+                </label>
+                <input
+                  id="phone"
+                  name="phone"
+                  type="tel"
+                  inputMode="tel"
+                  className={`field ${bigField}`}
+                  required
+                  maxLength={24}
+                  placeholder="07700 900123"
+                  autoComplete="tel"
+                  aria-describedby="phone-help"
+                  aria-invalid={phoneWrong}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  onBlur={() => setPhoneTouched(true)}
+                />
+                {phoneWrong ? (
+                  <div className="mt-2 text-[15px] font-medium text-bad-ink" role="alert">
+                    That number won't work. A UK mobile starts 07, like 07700 900123. Outside the UK, start with your
+                    country code, like +353.
+                  </div>
+                ) : null}
+                <div id="phone-help" className={help}>
+                  So we can help you get connected, and reach you fast if a marketplace connection needs attention.
+                  Never shared, never used for adverts.
+                </div>
+              </div>
             </section>
           </div>
         </div>
@@ -582,7 +604,12 @@ export function Welcome({
               {NEXT_LABEL[step - 1]} <WelcomeArrow />
             </Button>
           ) : (
-            <Button type="submit" className="h-14 gap-2.5 rounded-2xl px-7 text-[17px]" pending="Setting up your shop…">
+            <Button
+              type="submit"
+              className="h-14 gap-2.5 rounded-2xl px-7 text-[17px]"
+              disabled={Boolean(msg)}
+              pending="Setting up your shop…"
+            >
               Set it up now, about {minutes} minutes <WelcomeArrow />
             </Button>
           )}
