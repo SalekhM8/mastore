@@ -6,7 +6,6 @@ import { Logo } from "@/components/brand/Logo";
 import { MarketplaceLogo } from "@/components/brand/MarketplaceLogo";
 import { Button, Notice } from "@/components/ui";
 import { contactPhone } from "@/domain/phone";
-import { PLANS } from "@/domain/plans";
 import { SELLS_ON, type SellsOn } from "@/domain/sells-on";
 import { plannedSteps, setupMinutes } from "@/domain/setup-steps";
 import {
@@ -553,13 +552,6 @@ export function Welcome({
                       <FactIconTile icon="clock" />
                       <div className={num("text-[44px]")}>{savings.hoursSavedYear} hours</div>
                       <h4 className={h4}>of your time back a year.</h4>
-                      <p className="m-0 text-[16px] leading-[1.55] text-ink-2">
-                        By hand you spend about {Math.round(savings.hoursMonth)} hours a month:{" "}
-                        {Math.round(savings.copyHoursMonth)} copying {newItems} new listings to {savings.extra} more{" "}
-                        {savings.extra === 1 ? "site" : "sites"}, and {Math.round(savings.stockHoursMonth)} fixing stock
-                        after {orders} orders. With Mastore you list once and it publishes everywhere, and stock updates
-                        itself after every sale. We count 80% of that time as saved, leaving room for checks.
-                      </p>
                       <div className="mt-1.5 flex justify-between gap-3 border-t border-line pt-3 text-[16px] font-semibold text-ink">
                         <span>{savings.hoursSavedYear} hours at £15 an hour</span>
                         <span>{wholePounds(savings.timeValueMinor)}</span>
@@ -569,28 +561,14 @@ export function Welcome({
                       <FactIconTile icon="sync" />
                       <div className={num("text-[44px]")}>{savings.doubleSalesYear}</div>
                       <h4 className={h4}>items a year no longer sold twice.</h4>
-                      <p className="m-0 text-[16px] leading-[1.55] text-ink-2">
-                        Selling the same stock in {savings.places} places, about {savings.doubleSaleRate * 100} in 100
-                        orders lands on something that already sold elsewhere
-                        {answers.oneOff ? " (higher for one-of-a-kind stock)" : ""}. Each one costs you the sale, the
-                        fees the marketplace keeps, and the refund. Mastore takes an item off every other site within
-                        seconds of a sale.
-                      </p>
                       <div className="mt-1.5 flex justify-between gap-3 border-t border-line pt-3 text-[16px] font-semibold text-ink">
                         <span>{savings.doubleSalesYear} at about £25 each</span>
                         <span>{wholePounds(savings.doubleSalesValueMinor)}</span>
                       </div>
                     </div>
                   </div>
-                  <div className="mt-4 flex flex-wrap justify-between gap-4 rounded-2xl border border-dashed border-line-strong px-6 py-5 text-[16px] text-ink-2">
-                    <span>
-                      Mastore {PLANS[savings.planId].name}, {wholePounds(PLANS[savings.planId].monthly)} a month. Your
-                      first 14 days are free.
-                    </span>
-                    <b className="font-semibold text-ink">{wholePounds(savings.planYearMinor)} a year</b>
-                  </div>
                   <p className="mt-4 t-small text-ink-3">
-                    These are estimates from your answers, not promises. Every assumption is shown above.
+                    Your first 14 days are free. Estimates from your answers, not promises.
                   </p>
                 </>
               ) : null}
