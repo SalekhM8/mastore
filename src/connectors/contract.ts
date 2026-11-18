@@ -106,7 +106,14 @@ export interface ChannelConnector {
   readonly channel: Channel;
   capabilities(): ChannelCapabilities;
 
-  buildAuthorizeUrl(input: { workspaceId: WorkspaceId; state: string; redirectUri: string }): URL | null;
+  /** `shop` is the seller's own store address, for channels where every seller has one (see `shopAddress`). */
+  buildAuthorizeUrl(input: { workspaceId: WorkspaceId; state: string; redirectUri: string; shop?: string }): URL | null;
+  /**
+   * Channels where each seller has their own address (Shopify's myshopify.com domain, a WooCommerce
+   * site's URL): the address in its one accepted form, or null when it is not one. The connect start
+   * asks the seller for it, binds it into the signed state and hands it to `buildAuthorizeUrl`.
+   */
+  shopAddress?(raw: string): string | null;
   /** `params` is every query parameter the channel sent to the callback; Amazon puts the seller id there. */
   exchangeAuthCode(input: {
     code: string;
@@ -169,6 +176,8 @@ export interface ChannelConnector {
   ): Promise<PushResult<{ description?: string; photoUrls: readonly string[]; brand?: string; barcode?: string }>>;
   /** Channels that push per-seller events only after being asked (eBay Platform Notifications). */
   subscribeSellerEvents?(account: AccountContext): Promise<PushResult>;
+  /** Removes what `subscribeSellerEvents` set up on the seller's store, when the seller disconnects it. */
+  unsubscribeSellerEvents?(account: AccountContext): Promise<PushResult>;
   parseInbound(payload: unknown, topic: string): Promise<readonly NormalisedInbound[]>;
   /** Turns a verified webhook body into the payload for parseInbound, when plain JSON.parse would lose data. */
   parseBody?(raw: string): unknown;

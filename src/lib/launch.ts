@@ -20,5 +20,8 @@ export function canConnect(channel: Channel, exempt: boolean): boolean {
   // Wix (the own-website slot): only once Mastore's Wix app keys are set, and only for founder and
   // test workspaces until its journeys have been run against a live Wix store.
   if (channel === "storefront") return exempt && Boolean(env().WIX_APP_ID && env().WIX_APP_SECRET);
+  // Shopify and WooCommerce, the same way: founder and test workspaces only until their journeys have
+  // been run against live stores. Shopify also needs Mastore's Shopify app keys; WooCommerce has none.
+  if (channel === "shopify") return exempt && Boolean(env().SHOPIFY_API_KEY && env().SHOPIFY_API_SECRET);
   return exempt;
 }

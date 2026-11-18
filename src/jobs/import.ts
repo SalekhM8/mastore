@@ -345,6 +345,8 @@ export const DISCOVERY: Record<(typeof CHANNELS)[number], { cron: string; pages:
   onbuy: { cron: "25 * * * *", pages: 50 },
   vinted: { cron: "27 * * * *", pages: 50 },
   storefront: { cron: "29 * * * *", pages: 50 },
+  shopify: { cron: "31 * * * *", pages: 50 },
+  woocommerce: { cron: "33 * * * *", pages: 50 },
 };
 
 /** One scheduled look for new listings on a channel, shop by shop. */

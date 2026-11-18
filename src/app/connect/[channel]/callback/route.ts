@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
+import type { ChannelConnector } from "@/connectors/contract";
 import type { EbayConnector } from "@/connectors/ebay";
 import {
   findAccountByExternalId,
@@ -9,10 +10,11 @@ import {
   PENDING_CONNECTION_MINUTES,
   saveCredentials,
   savePendingConnection,
+  takePendingCredentials,
   upsertConnectedAccount,
 } from "@/db/channel-accounts";
 import { logActivity } from "@/db/ops";
-import { CHANNELS, type PushResult } from "@/domain/channels/types";
+import { CHANNELS, type CredentialBundle, type PushResult } from "@/domain/channels/types";
 import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
 import { requestImport } from "@/jobs/import";
 import { ownerOf } from "@/lib/app-api/context";
@@ -24,6 +26,7 @@ import { STATE_COOKIE, verifyOAuthState } from "@/lib/oauth-state";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
 import { currentUser } from "@/lib/supabase/server";
 import { recordUsage } from "@/lib/usage";
+import { wooKeysToken } from "@/lib/woocommerce-connect";
 import { requireOwner } from "@/lib/workspace";
 
 /** Long enough for work started after the response (an import, sends to marketplaces) to finish. */
@@ -116,14 +119,19 @@ async function finish(
     return finishEbayInstantUpdates(decodeURIComponent(ebaySession), workspace.id, log);
   }
 
-  if (sp.get("error")) {
-    log.warn({ error: sp.get("error") }, "seller declined or channel returned an error");
+  // WooCommerce says whether the seller approved with `success` (its key pair came separately, to
+  // /api/connect/woocommerce/keys).
+  if (sp.get("error") || (channel.data === "woocommerce" && sp.get("success") !== "1")) {
+    log.warn({ error: sp.get("error") ?? "declined" }, "seller declined or channel returned an error");
     fail(`${label} did not complete the connection. Nothing was changed.`);
   }
   // Amazon names the code `spapi_oauth_code`; everyone else uses `code`.
   // Wix sends no code at all: the site's instance id, with a signed copy the connector checks.
   const code =
-    sp.get("code") ?? sp.get("spapi_oauth_code") ?? (channel.data === "storefront" ? sp.get("instanceId") : null);
+    sp.get("code") ??
+    sp.get("spapi_oauth_code") ??
+    (channel.data === "storefront" ? sp.get("instanceId") : null) ??
+    (channel.data === "woocommerce" ? "keys" : null);
   const state = sp.get("state");
   if (!code || !state) fail(`${label} returned an incomplete response.`);
   const params: Record<string, string> = {};
@@ -142,10 +150,19 @@ async function finish(
     fail("That connection link was not valid. Start again from the Marketplaces page.");
   }
 
+  // A store-address channel: the store that answered must be the one the seller started with.
+  if (channel.data === "shopify" && (!verified.state.shop || verified.state.shop !== sp.get("shop"))) {
+    log.warn({ reason: "shop_mismatch" }, "oauth state rejected");
+    fail("That connection link was for a different store. Start again from the Marketplaces page.");
+  }
+
   const connector = getConnector(channel.data);
   if (!connector) fail("This marketplace is not set up in Mastore yet.");
   const redirectUri = `${env().APP_URL}/connect/${channel.data}/callback`;
-  const exchanged = await connector.exchangeAuthCode({ code, redirectUri, params });
+  const exchanged =
+    channel.data === "woocommerce"
+      ? await wooKeys(connector, verified.state.nonce)
+      : await connector.exchangeAuthCode({ code, redirectUri, params });
   if (exchanged.kind !== "ok") {
     log.warn({ result: exchanged }, "code exchange failed");
     fail(withReason(`${label} rejected the authorisation.`, exchanged));
@@ -207,6 +224,23 @@ async function finish(
   const headers = new Headers({ Location: next });
   headers.append("Set-Cookie", `${STATE_COOKIE}=; Path=/connect; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   return new Response(null, { status: 302, headers });
+}
+
+/**
+ * The key pair a WooCommerce site sent for this connection (parked by /api/connect/woocommerce/keys
+ * under a token only this browser's state can derive), checked against the store by the connector.
+ */
+async function wooKeys(connector: ChannelConnector, nonce: string): Promise<PushResult<CredentialBundle>> {
+  const keys = await takePendingCredentials(wooKeysToken(env().OAUTH_STATE_SECRET, nonce), "woocommerce_keys");
+  if (!keys) {
+    return {
+      kind: "terminal",
+      code: "woocommerce.no_keys",
+      messageForSeller:
+        "Your store did not send Mastore its key. Some security plugins block this: check yours allows requests to mastorehq.com, then try again.",
+    };
+  }
+  return connector.refreshCredentials(keys);
 }
 
 async function finishEbayInstantUpdates(

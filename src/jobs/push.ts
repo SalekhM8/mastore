@@ -476,6 +476,11 @@ export const CHANNEL_LIMITS: Record<Channel, ChannelLimits> = {
   // Wix publishes no limits; sellers report throttling from about 200 calls a minute. One update can
   // take three calls, so this stays well under.
   storefront: { concurrency: 1, throttle: { limit: 1, period: "1s" }, scope: "account" },
+  // Shopify meters GraphQL by query cost per store (a bucket refilling at 100 points a second on
+  // standard plans). A stock update is a read and a write of about 10 points each: 2 a second is far under.
+  shopify: { concurrency: 1, throttle: { limit: 2, period: "1s" }, scope: "account" },
+  // A WooCommerce store is the seller's own WordPress server, often on shared hosting. One at a time.
+  woocommerce: { concurrency: 1, throttle: { limit: 1, period: "1s" }, scope: "account" },
 };
 
 const PERIOD_MS = { s: 1_000, m: 60_000, h: 3_600_000 } as const;

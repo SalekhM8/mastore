@@ -52,6 +52,9 @@ const MARKETPLACE_NAMES: Record<string, string> = {
   wix: "storefront",
   website: "storefront",
   "my website": "storefront",
+  shopify: "shopify",
+  woocommerce: "woocommerce",
+  woo: "woocommerce",
 };
 
 type ToolResult = {

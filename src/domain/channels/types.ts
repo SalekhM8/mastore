@@ -3,7 +3,23 @@
  * Domain code imports only from here; it never sees a marketplace payload.
  */
 
-export const CHANNELS = ["ebay", "amazon", "tiktok", "vinted", "depop", "etsy", "onbuy", "storefront"] as const;
+/**
+ * `storefront` is a seller's own Wix site (the slot predates the platform choice). Shopify and
+ * WooCommerce stores are their own channels: each is a different platform with its own connector,
+ * limits and schedules, and a seller may run more than one kind of website.
+ */
+export const CHANNELS = [
+  "ebay",
+  "amazon",
+  "tiktok",
+  "vinted",
+  "depop",
+  "etsy",
+  "onbuy",
+  "storefront",
+  "shopify",
+  "woocommerce",
+] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 /** Branded ids so a SkuId can never be passed where a WorkspaceId is expected. */

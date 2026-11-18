@@ -297,11 +297,13 @@ export const ORDER_POLL_CRON: Record<Channel, string> = {
   onbuy: "*/10 * * * *",
   vinted: "*/10 * * * *",
   storefront: "*/10 * * * *",
+  shopify: "*/10 * * * *",
+  woocommerce: "*/10 * * * *",
 };
 /** Channels read more often than their price and title need: details are read on the half hour only. */
 const DETAILS_HALF_HOURLY = new Set<Channel>(["amazon", "etsy"]);
 /** Channels whose price and title edits are only seen by reading the listing. */
-const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront"]);
+const DETAILS_CHECK = new Set<Channel>(["tiktok", "amazon", "etsy", "storefront", "shopify", "woocommerce"]);
 /** Listings read per account per run; the rest are read on the next run. */
 const DETAILS_PER_RUN = 60;
 
@@ -318,6 +320,11 @@ export const LISTING_POLL_CRON: Record<Channel, string> = {
   onbuy: "0 */12 * * *",
   vinted: "0 */6 * * *",
   storefront: "0 */6 * * *",
+  // Every 10 minutes: Shopify and WooCommerce stock events cannot be told apart from a sale's own stock
+  // drop, so they are not followed. A hand edit in the store's admin is seen here instead, after this
+  // account's orders have been pulled, so a sale is never also counted as an edit.
+  shopify: "*/10 * * * *",
+  woocommerce: "*/10 * * * *",
 };
 
 /** One scheduled order check for a channel: every connected shop, one after another. */

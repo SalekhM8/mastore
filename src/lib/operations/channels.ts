@@ -8,7 +8,9 @@ import {
 } from "@/db/channel-accounts";
 import { db } from "@/db/client";
 import { logActivity, resolveIncidents } from "@/db/ops";
-import { CHANNEL_LABEL } from "@/jobs/connectors";
+import type { Channel } from "@/domain/channels/types";
+import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
+import { loadFreshAccount } from "@/jobs/credentials";
 import { checkAccountHealth } from "@/jobs/health";
 import { requestImport } from "@/jobs/import";
 import { pollOrdersForAccount, reconcileListingsForAccount } from "@/jobs/reconcile";
@@ -112,10 +114,30 @@ export async function checkShopNow(actor: Actor, accountId: string): Promise<{ t
 }
 
 /** Stop syncing an account and forget its sign-in. Its listings stay live on the marketplace. */
+/**
+ * Takes down what Mastore set up on the seller's own store (Shopify and WooCommerce webhooks) while
+ * its credentials still work. Best effort: a store that is unreachable or already revoked Mastore
+ * must not stop the seller disconnecting; its webhooks then fail and the store disables them.
+ */
+async function removeStoreWebhooks(channel: Channel, accountId: string): Promise<void> {
+  const connector = getConnector(channel);
+  if (!connector?.unsubscribeSellerEvents) return;
+  const log = withContext({ channel, channelAccountId: accountId });
+  try {
+    const fresh = await loadFreshAccount(channel, accountId);
+    if (!fresh.ok) return;
+    const r = await connector.unsubscribeSellerEvents(fresh.context);
+    log.info({ result: r.kind }, "store webhooks removed on disconnect");
+  } catch (e) {
+    log.warn({ err: e }, "could not remove store webhooks on disconnect");
+  }
+}
+
 export async function disconnectShop(actor: Actor, accountId: string): Promise<string> {
   const row = await accountOf(actor, accountId);
   recordUsage(actor, "marketplace_disconnected", { marketplace: row.channel });
   const label = CHANNEL_LABEL[row.channel];
+  await removeStoreWebhooks(row.channel, row.id);
   if (!(await disconnectAccount(actor.workspaceId, row.id)))
     throw new OperationError(`${label} was already disconnected.`);
   await logActivity({

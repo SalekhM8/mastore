@@ -8,6 +8,8 @@ export const CHANNEL_NAME: Readonly<Record<string, string>> = {
   onbuy: "OnBuy",
   // A seller's own website. Wix is the one platform connected so far.
   storefront: "Wix",
+  shopify: "Shopify",
+  woocommerce: "WooCommerce",
 };
 
 export function channelName(channel: string): string {

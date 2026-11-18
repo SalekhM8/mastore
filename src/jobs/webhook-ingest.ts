@@ -24,6 +24,8 @@ import { pollOrdersForAccount } from "./reconcile";
  * See docs/reliability-and-operations.md section 4 and docs/security-and-compliance.md section 4.
  */
 
+const SHOPIFY_PRIVACY = new Set(["customers/data_request", "customers/redact", "shop/redact"]);
+
 const EbayDeletion = z.object({
   metadata: z.object({ topic: z.literal("MARKETPLACE_ACCOUNT_DELETION") }),
   notification: z.object({
@@ -98,6 +100,30 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
     return { status: "processed", detail: "deletion_recorded" };
   }
 
+  // Shopify's mandatory privacy webhooks. Mastore keeps no customer data from Shopify orders (it never
+  // asks for it), so a customer's data request or redaction has nothing to act on, and its receipt,
+  // which names the customer, is deleted at once. A store's redaction (sent 48 hours after the app is
+  // uninstalled) is recorded like an eBay account deletion: everything held for that store is deleted.
+  if (channel === "shopify" && SHOPIFY_PRIVACY.has(verification.topic)) {
+    if (verification.topic !== "shop/redact" || !verification.externalAccountId) {
+      await deleteWebhookReceipt(receiptId);
+      return { status: "processed", detail: "privacy_nothing_held" };
+    }
+    const workspaceIds = await workspacesEverConnected("shopify", [verification.externalAccountId]);
+    if (workspaceIds.length === 0) {
+      await deleteWebhookReceipt(receiptId);
+      return { status: "processed", detail: "redact_not_ours" };
+    }
+    await recordDeletionRequest({
+      channel: "shopify",
+      externalUserId: verification.externalAccountId,
+      webhookEventId: receiptId,
+      workspaceIds,
+    });
+    await updateWebhookReceipt(receiptId, { status: "processed" });
+    return { status: "processed", detail: "deletion_recorded" };
+  }
+
   if (!verification.externalAccountId) {
     await updateWebhookReceipt(receiptId, { status: "unmatched", error: { reason: "no_account_in_payload" } });
     return { status: "unmatched", detail: "no_account_in_payload" };
@@ -121,7 +147,9 @@ export async function processWebhookReceipt(receiptId: string): Promise<{ status
     verification.topic === "ORDER_CONFIRMATION" ||
     verification.topic === "ORDER_CHANGE" ||
     verification.topic.startsWith("order.");
-  const namesOrderOnly = inbound.length === 0 && (orderTopic || Boolean(verification.externalOrderId));
+  // WooCommerce sends the whole order: an empty answer means the order took no stock, not that it is missing.
+  const wholeOrder = channel === "woocommerce";
+  const namesOrderOnly = inbound.length === 0 && !wholeOrder && (orderTopic || Boolean(verification.externalOrderId));
   let viaPoll = false;
   if (namesOrderOnly && verification.externalOrderId && connector.pullOrder) {
     const fresh = await loadFreshAccount(channel, account.id);

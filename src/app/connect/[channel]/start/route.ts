@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { CHANNELS, type WorkspaceId } from "@/domain/channels/types";
-import { getConnector } from "@/jobs/connectors";
+import { CHANNEL_LABEL, getConnector } from "@/jobs/connectors";
 import { ownerOf } from "@/lib/app-api/context";
 import { appReturn, verifyConnectTicket } from "@/lib/app-connect";
 import { env } from "@/lib/env";
@@ -68,14 +68,35 @@ async function start(
   }
   const connector = getConnector(channel.data);
   if (!connector) failStart("This marketplace is not set up in Mastore yet.");
+  const sp = request.nextUrl.searchParams;
+  // Shopify and WooCommerce: every seller has their own store address. Asked for first (Shopify's
+  // own install link brings it as `shop`), checked, and bound into the state so the callback can only
+  // be for that store.
+  let shop: string | undefined;
+  if (connector.shopAddress) {
+    const given = sp.get("shop");
+    const label = CHANNEL_LABEL[channel.data];
+    if (!given) {
+      if (who.app) failStart(`Connect ${label} on mastorehq.com: it needs your store's address.`);
+      redirect(`/connect/${channel.data}/shop`);
+    }
+    const clean = connector.shopAddress(given);
+    if (!clean) {
+      if (who.app) failStart(`That is not a ${label} store address.`);
+      redirect(
+        `/connect/${channel.data}/shop?error=${encodeURIComponent(`That is not a ${label} store address. Check it and try again.`)}&shop=${encodeURIComponent(given.slice(0, 200))}`,
+      );
+    }
+    shop = clean;
+  }
   const { state, nonce } = createOAuthState(e.OAUTH_STATE_SECRET, {
     workspaceId: workspace.id,
     userId: who.userId,
     channel: channel.data,
     ...(who.app ? { app: true, challenge: who.challenge } : {}),
+    ...(shop ? { shop } : {}),
   });
   const redirectUri = `${e.APP_URL}/connect/${channel.data}/callback`;
-  const sp = request.nextUrl.searchParams;
   const amazonCallback = channel.data === "amazon" ? sp.get("amazon_callback_uri") : null;
   const amazonState = sp.get("amazon_state");
   let url: URL | null;
@@ -94,6 +115,7 @@ async function start(
       workspaceId: workspace.id as WorkspaceId,
       state,
       redirectUri,
+      ...(shop ? { shop } : {}),
     });
   }
   if (!url) failStart("This channel does not use OAuth.");
