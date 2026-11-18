@@ -1,6 +1,9 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
+import { cleanSource } from "@/domain/attribution";
+import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { supabaseServer } from "@/lib/supabase/server";
 
 const Next = z
@@ -22,9 +25,15 @@ export async function GET(request: NextRequest): Promise<Response> {
 
   const code = sp.get("code");
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error)
       redirect(`/login?error=${encodeURIComponent("That link has expired or was already used. Request a new one.")}`);
+    // A Google sign-up carries where the seller came from in a cookie. Put it on their account now, so
+    // it is known even if they leave before finishing the welcome. The first source is never replaced.
+    const source = cleanSource((await cookies()).get(SIGNUP_SOURCE_COOKIE)?.value);
+    if (source && data.user && !data.user.user_metadata?.signup_source) {
+      await supabase.auth.updateUser({ data: { signup_source: source } });
+    }
     redirect(next);
   }
 
