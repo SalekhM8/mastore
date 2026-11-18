@@ -32,6 +32,8 @@ import { createWorkspace, markWelcomeStep } from "./actions";
 
 const STEP_NAMES = ["Your shop", "Your sales", "The facts", "Your savings"] as const;
 const NEXT_LABEL = ["Continue", "Show me the facts", "See what Mastore saves me"] as const;
+/** The same, short enough to sit beside Back on a phone. */
+const NEXT_LABEL_SHORT = ["Continue", "See the facts", "See my savings"] as const;
 /** Answers that are not a place the seller sells, so they are left out of the counts and the headline. */
 const NOT_A_PLACE: readonly SellsOn[] = ["none"];
 const NOT_NAMED: readonly SellsOn[] = ["none", "other"];
@@ -224,11 +226,10 @@ export function Welcome({
   let msg = "";
   if (step === 1) {
     if (!shopOk) msg = "Add your shop name";
+    else if (!phoneOk) msg = "Add your mobile number";
     else if (where.length === 0) msg = "Tick where you sell";
   }
   if (step === 2 && !cat) msg = "Pick what you mostly sell";
-  // The number is asked for last, once they have seen what Mastore gives them back.
-  if (step === 4 && !phoneOk) msg = "Add your mobile number";
 
   // A new step starts at the top, with focus on its heading so a screen reader hears where it is.
   useEffect(() => {
@@ -237,6 +238,18 @@ export function Welcome({
     heading.current[step - 1]?.focus();
     if (step === 4 && !reduce) burst(fx.current);
   }, [step, reduce]);
+
+  // The page behind stays still: only the welcome scrolls.
+  useEffect(() => {
+    const html = document.documentElement;
+    const before = html.style.overflow;
+    html.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    return () => {
+      html.style.overflow = before;
+      document.body.style.overflow = "";
+    };
+  }, []);
 
   // The furthest step each seller reaches is kept on their account, so a drop-off is seen even
   // when they turned analytics cookies down.
@@ -272,14 +285,14 @@ export function Welcome({
     if (el) heading.current[i] = el;
   };
   const h2 =
-    "mb-3.5 text-[clamp(36px,4.6vw,56px)] leading-[1.1] font-medium tracking-[-0.025em] text-ink text-balance outline-none";
+    "mb-3.5 text-[clamp(30px,4.6vw,56px)] leading-[1.1] font-medium tracking-[-0.025em] text-ink text-balance outline-none";
   const kicker = "mb-2.5 text-[15px] font-medium text-orange-600";
-  const intro = "mb-10 max-w-[56ch] text-[19px] text-ink-2";
+  const intro = "mb-10 max-w-[56ch] text-[19px] text-ink-2 max-[860px]:mb-7 max-[860px]:text-[17px]";
   const fieldLabel = "mb-2.5 block text-[17px] font-semibold";
   const help = "mt-2 text-[15px] text-ink-3";
   const bigField = "h-[60px] rounded-[14px] px-[18px] text-[18px]";
 
-  const fcard = "card flex flex-col gap-2.5 p-7";
+  const fcard = "card flex flex-col gap-2.5 p-7 max-[860px]:p-5";
   const num = (size: string) => `tnum mt-1.5 ${size} leading-[1.05] font-medium tracking-[-0.03em] text-orange-600`;
   const h4 = "m-0 text-[20px] leading-[1.35] font-medium tracking-[-0.015em]";
   const src = "mt-auto pt-1.5 t-small text-ink-3";
@@ -289,7 +302,7 @@ export function Welcome({
       role="dialog"
       aria-modal="true"
       aria-labelledby={`welcome-h${step}`}
-      className="fixed inset-0 z-[45] grid place-items-center bg-ink-2/28 p-6 backdrop-blur-[3px] max-[860px]:p-0"
+      className="fixed inset-0 z-[45] grid h-dvh place-items-center overscroll-none bg-ink-2/40 p-6 backdrop-blur-[4px] max-[860px]:p-2.5"
     >
       <form
         action={createWorkspace}
@@ -302,7 +315,7 @@ export function Welcome({
             setPhoneTouched(true);
           }
         }}
-        className="flex h-full max-h-[960px] w-[min(1240px,100%)] flex-col overflow-hidden rounded-[28px] border border-white/60 bg-page shadow-[inset_0_1px_0_rgba(255,255,255,.7),0_40px_100px_-40px_rgba(26,26,26,.45)] max-[860px]:max-h-none max-[860px]:rounded-none"
+        className="flex h-full max-h-[960px] w-[min(1240px,100%)] flex-col overflow-hidden rounded-[28px] border border-white/60 bg-page shadow-[inset_0_1px_0_rgba(255,255,255,.7),0_40px_100px_-40px_rgba(26,26,26,.45)] max-[860px]:max-h-none max-[860px]:rounded-[22px]"
       >
         {/* Everything the server needs, whichever step is showing. */}
         {where.map((w) => (
@@ -312,8 +325,13 @@ export function Welcome({
         <input type="hidden" name="orders_per_month" value={orders} />
         <input type="hidden" name="new_items_per_month" value={newItems} />
 
-        <div className="flex items-center gap-6 border-b border-line px-9 py-[22px] max-[860px]:px-5 max-[860px]:py-4">
-          <Logo size={24} />
+        <div className="flex items-center gap-6 border-b border-line px-9 py-[22px] max-[860px]:gap-4 max-[860px]:px-4 max-[860px]:py-3.5">
+          <span className="max-[860px]:hidden">
+            <Logo size={24} />
+          </span>
+          <span className="hidden max-[860px]:inline-flex">
+            <Logo size={18} />
+          </span>
           <div className="ml-auto flex max-w-[420px] flex-1 flex-col gap-2">
             <div className="flex justify-between t-small text-ink-2">
               <span>{STEP_NAMES[step - 1]}</span>
@@ -335,8 +353,8 @@ export function Welcome({
           </div>
         </div>
 
-        <div ref={scroll} className="flex-1 overflow-auto">
-          <div className="mx-auto max-w-[820px] px-7 pt-12 pb-8 max-[860px]:pt-7 max-[860px]:pb-6">
+        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="mx-auto max-w-[820px] px-7 pt-12 pb-8 max-[860px]:px-5 max-[860px]:pt-6 max-[860px]:pb-6">
             {/* 1. Your shop */}
             <section hidden={step !== 1} className={step === 1 ? "welcome-rise" : ""}>
               <div className={kicker}>Welcome to Mastore</div>
@@ -364,6 +382,36 @@ export function Welcome({
                 />
                 <div id="name-help" className={help}>
                   The name you sell under. You can change it later.
+                </div>
+              </div>
+              <div className="mb-[30px] max-[860px]:mb-6">
+                <label htmlFor="phone" className={fieldLabel}>
+                  Mobile number
+                </label>
+                <input
+                  id="phone"
+                  name="phone"
+                  type="tel"
+                  inputMode="tel"
+                  className={`field ${bigField}`}
+                  required
+                  maxLength={24}
+                  placeholder="07700 900123"
+                  autoComplete="tel"
+                  aria-describedby="phone-help"
+                  aria-invalid={phoneWrong}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  onBlur={() => setPhoneTouched(true)}
+                />
+                {phoneWrong ? (
+                  <div className="mt-2 text-[15px] font-medium text-bad-ink" role="alert">
+                    That number won't work. A UK mobile starts 07, like 07700 900123. Outside the UK, start with your
+                    country code, like +353.
+                  </div>
+                ) : null}
+                <div id="phone-help" className={help}>
+                  So we can help you get connected, and reach you fast if a connection needs attention. Never shared.
                 </div>
               </div>
               <fieldset className="m-0 mb-[30px] min-w-0 border-0 p-0">
@@ -546,73 +594,51 @@ export function Welcome({
                   </p>
                 </>
               ) : null}
-              <div className="card mt-4 p-7">
-                <label htmlFor="phone" className={fieldLabel}>
-                  Last thing: your mobile number
-                </label>
-                <input
-                  id="phone"
-                  name="phone"
-                  type="tel"
-                  inputMode="tel"
-                  className={`field ${bigField}`}
-                  required
-                  maxLength={24}
-                  placeholder="07700 900123"
-                  autoComplete="tel"
-                  aria-describedby="phone-help"
-                  aria-invalid={phoneWrong}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  onBlur={() => setPhoneTouched(true)}
-                />
-                {phoneWrong ? (
-                  <div className="mt-2 text-[15px] font-medium text-bad-ink" role="alert">
-                    That number won't work. A UK mobile starts 07, like 07700 900123. Outside the UK, start with your
-                    country code, like +353.
-                  </div>
-                ) : null}
-                <div id="phone-help" className={help}>
-                  So we can help you get connected, and reach you fast if a marketplace connection needs attention.
-                  Never shared, never used for adverts.
-                </div>
-              </div>
             </section>
           </div>
         </div>
 
-        <div className="flex items-center gap-4 border-t border-line bg-surface/78 px-9 py-[18px] backdrop-blur-[20px] backdrop-saturate-[1.8] max-[860px]:px-5 max-[860px]:py-3.5">
-          {step > 1 ? (
-            <button
-              type="button"
-              className="btn h-14 border-0 bg-transparent px-2 text-[17px] text-ink-2"
-              onClick={() => go(step - 1)}
-            >
-              Back
-            </button>
-          ) : null}
-          <span className="ml-auto text-[15px] text-ink-3" aria-live="polite">
+        <div className="border-t border-line bg-surface/78 px-9 py-[18px] backdrop-blur-[20px] backdrop-saturate-[1.8] max-[860px]:px-4 max-[860px]:pt-2.5 max-[860px]:pb-[max(12px,env(safe-area-inset-bottom))]">
+          {/* What is still missing: beside the buttons on a wide screen, above them on a phone. */}
+          <p
+            className={`mb-2 hidden text-center text-[14px] text-ink-3 ${msg ? "max-[860px]:block" : ""}`}
+            aria-live="polite"
+          >
             {msg}
-          </span>
-          {step < 4 ? (
-            <Button
-              type="button"
-              className="h-14 gap-2.5 rounded-2xl px-7 text-[17px]"
-              disabled={Boolean(msg)}
-              onClick={next}
-            >
-              {NEXT_LABEL[step - 1]} <WelcomeArrow />
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              className="h-14 gap-2.5 rounded-2xl px-7 text-[17px]"
-              disabled={Boolean(msg)}
-              pending="Setting up your shop…"
-            >
-              Set it up now, about {minutes} minutes <WelcomeArrow />
-            </Button>
-          )}
+          </p>
+          <div className="flex items-center gap-4 max-[860px]:gap-2.5">
+            {step > 1 ? (
+              <Button
+                type="button"
+                tone="secondary"
+                className="h-14 rounded-2xl px-6 text-[17px] max-[860px]:h-[52px] max-[860px]:px-5"
+                onClick={() => go(step - 1)}
+              >
+                Back
+              </Button>
+            ) : null}
+            <span className="ml-auto text-[15px] text-ink-3 max-[860px]:hidden">{msg}</span>
+            {step < 4 ? (
+              <Button
+                type="button"
+                className="h-14 gap-2.5 rounded-2xl px-7 text-[17px] max-[860px]:h-[52px] max-[860px]:flex-1 max-[860px]:px-4 max-[860px]:text-[16px]"
+                disabled={Boolean(msg)}
+                onClick={next}
+              >
+                <span className="max-[860px]:hidden">{NEXT_LABEL[step - 1]}</span>
+                <span className="hidden max-[860px]:inline">{NEXT_LABEL_SHORT[step - 1]}</span> <WelcomeArrow />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                className="h-14 gap-2.5 rounded-2xl px-7 text-[17px] max-[860px]:h-[52px] max-[860px]:flex-1 max-[860px]:px-4 max-[860px]:text-[16px]"
+                disabled={Boolean(msg)}
+                pending="Setting up your shop…"
+              >
+                Set it up now<span className="max-[860px]:hidden">, about {minutes} minutes</span> <WelcomeArrow />
+              </Button>
+            )}
+          </div>
         </div>
       </form>
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50">
