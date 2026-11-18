@@ -25,8 +25,8 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
       <SrcCarrier />
       {sp.connect === "tiktok" && !sent ? (
         <p className="mt-4 rounded-[var(--radius-field)] bg-orange-100 px-4 py-3 text-[15px] text-ink">
-          Your TikTok Shop is ready to connect. Create your Mastore account to finish, it takes a minute. Keep this
-          browser open until you have clicked the link in our email. Already have one?{" "}
+          Your TikTok Shop is ready to connect. Create your Mastore account to finish, it takes a minute. Already have
+          one?{" "}
           <Link href="/login" className={authLink}>
             Sign in
           </Link>
