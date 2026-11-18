@@ -1,3 +1,4 @@
+import { channelName } from "@/domain/channels/names";
 import type { Channel } from "@/domain/channels/types";
 import { env } from "./env";
 
@@ -21,4 +22,23 @@ export function canConnect(channel: Channel, exempt: boolean): boolean {
   // test workspaces until its journeys have been run against a live Wix store.
   if (channel === "storefront") return exempt && Boolean(env().WIX_APP_ID && env().WIX_APP_SECRET);
   return exempt;
+}
+
+/** Where connecting each marketplace starts, in the order the Marketplaces page offers them. */
+export const CONNECT = [
+  { channel: "ebay", href: "/connect/ebay/start" },
+  { channel: "amazon", href: "/connect/amazon/start" },
+  { channel: "etsy", href: "/connect/etsy/start" },
+  { channel: "tiktok", href: "/connect/tiktok/start" },
+  // Shown only where canConnect allows it: founder and test workspaces until Wix has been run live.
+  { channel: "storefront", href: "/connect/storefront/start" },
+] as const satisfies readonly { channel: Channel; href: string }[];
+
+/** The marketplaces this workspace can connect today, named, with where connecting starts. */
+export function connectable(exempt: boolean): { channel: Channel; name: string; href: string }[] {
+  return CONNECT.filter((c) => canConnect(c.channel, exempt)).map((c) => ({
+    channel: c.channel,
+    name: channelName(c.channel),
+    href: c.href,
+  }));
 }

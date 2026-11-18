@@ -418,6 +418,99 @@ body {
     }
   }
 
+  /* ---------- Welcome: toggle chips and sliders (the approved new-seller welcome) ---------- */
+  .chip-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 18px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-line);
+    background: var(--color-surface);
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: all var(--dur) var(--ease-standard);
+  }
+  .chip-toggle:hover {
+    border-color: var(--color-orange-400);
+  }
+  .chip-toggle[aria-pressed="true"] {
+    background: var(--color-orange-100);
+    border-color: var(--color-orange-600);
+    font-weight: 600;
+  }
+  .chip-toggle .tick {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 1.5px solid var(--color-line-strong);
+    display: grid;
+    place-items: center;
+    transition: all var(--dur) var(--ease-standard);
+  }
+  .chip-toggle[aria-pressed="true"] .tick {
+    background: var(--color-orange-600);
+    border-color: var(--color-orange-600);
+  }
+  .chip-toggle .tick svg {
+    opacity: 0;
+  }
+  .chip-toggle[aria-pressed="true"] .tick svg {
+    opacity: 1;
+  }
+  .range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    border-radius: 8px;
+    background: linear-gradient(90deg, var(--color-orange-600) var(--p, 20%), var(--color-line) var(--p, 20%));
+    outline-offset: 6px;
+  }
+  .range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--color-orange-600);
+    box-shadow: 0 4px 10px -4px rgba(255, 91, 50, 0.7);
+    cursor: pointer;
+  }
+  .range::-moz-range-thumb {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: #fff;
+    border: 2px solid var(--color-orange-600);
+    cursor: pointer;
+  }
+  @keyframes welcome-rise {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .welcome-rise {
+    animation: welcome-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chip-toggle,
+    .chip-toggle .tick {
+      transition: none;
+    }
+    .welcome-rise {
+      animation: none;
+    }
+  }
+
   /* Tabular numbers in tables and stats. */
   .tnum {
     font-variant-numeric: tabular-nums;

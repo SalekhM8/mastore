@@ -9,6 +9,7 @@ import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
 import { contactPhone } from "@/domain/phone";
 import { sellsOn, sellsOnLabels } from "@/domain/sells-on";
+import { NEW_ITEMS_PER_MONTH, ORDERS_PER_MONTH, volume, welcomeCategory } from "@/domain/welcome-savings";
 import { sendEmail } from "@/lib/email";
 import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
@@ -46,6 +47,10 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   if (sells.length === 0) {
     redirect(`/app/onboarding?error=${encodeURIComponent('Tick where you sell, or "Not selling yet".')}`);
   }
+  // The welcome's "What do you sell?" answers. Optional: a missing or odd one is simply not kept.
+  const category = welcomeCategory(formData.get("category"));
+  const orders = volume(formData.get("orders_per_month"), ORDERS_PER_MONTH);
+  const newItems = volume(formData.get("new_items_per_month"), NEW_ITEMS_PER_MONTH);
   const supabase = await supabaseServer();
   const { data: id, error } = await supabase.rpc("create_workspace", {
     p_name: parsed.data.name,
@@ -54,7 +59,17 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
   // The number is the seller's own contact detail: kept on their account, not on the workspace, so
   // team members they invite later never see it. Failing to save it does not stop them getting in.
-  await supabase.auth.updateUser({ data: { contact_phone: phone, sells_on: sells } });
+  // setup_started_at starts the "fully synced" countdown on Marketplaces.
+  await supabase.auth.updateUser({
+    data: {
+      contact_phone: phone,
+      sells_on: sells,
+      category: category?.id ?? null,
+      orders_per_month: orders,
+      new_items_per_month: newItems,
+      setup_started_at: new Date().toISOString(),
+    },
+  });
   // Where the seller came from (?src= on the first visit, carried through sign-up), for the scoreboard.
   const user = await currentUser();
   let from: string | null = null;
@@ -74,6 +89,9 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       sells_on: sells.join(","),
       places,
       source: from,
+      category: category?.id ?? null,
+      orders_per_month: orders,
+      new_items_per_month: newItems,
     });
   }
   // Tell the founder straight away, after the seller is on their way: who, how to reach them, and
@@ -86,6 +104,9 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       `Mobile: ${phone}`,
       `WhatsApp: https://wa.me/${phone.slice(1)}`,
       `Sells on: ${sellsOnLabels(sells)}`,
+      `Sells mostly: ${category?.label ?? "not said"}`,
+      `Orders a month: ${orders ?? "not said"}`,
+      `New items a month: ${newItems ?? "not said"}`,
       `Came from: ${from ?? "not known (typed the address, or a link from a messaging app)"}`,
     ];
     after(() =>
