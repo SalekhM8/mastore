@@ -61,6 +61,11 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
     .eq("workspace_id", workspace.id)
     .is("deleted_at", null)
     .order("created_at");
+  const healthy = (accounts ?? []).filter((a) => a.status === "healthy");
+  // Counted only when the newest one was connected moments ago, so a later notice on this page
+  // (an import starting, a setting saved) never reports the same connection twice.
+  const newest = healthy.at(-1);
+  const justConnected = newest && Date.now() - new Date(newest.created_at).getTime() < 30 * 60_000 ? healthy.length : 0;
 
   return (
     <div>
@@ -71,10 +76,9 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
       />
       <ClearMessageParams />
       {welcome ? <TrackEvent name="signup" /> : null}
-      {/* Activation for ad optimisation: the moment a second marketplace is connected. */}
-      {notice && (accounts ?? []).filter((a) => a.status === "healthy").length === 2 ? (
-        <TrackEvent name="activated" />
-      ) : null}
+      {/* For ad optimisation, once each: the first marketplace connected, then the second (activation). */}
+      {notice && justConnected === 1 ? <TrackEvent name="connected" /> : null}
+      {notice && justConnected === 2 ? <TrackEvent name="activated" /> : null}
       {welcome ? (
         <Notice kind="info">
           Welcome to Mastore. Your 14-day trial has started, no card needed. Connect the marketplace you sell on most

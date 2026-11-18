@@ -32,6 +32,7 @@ declare global {
 /** Our event names, mapped to each platform's standard events so ad optimisation understands them. */
 const EVENTS = {
   signup: { meta: "CompleteRegistration", tiktok: "CompleteRegistration" },
+  connected: { meta: "StartTrial", tiktok: "Contact" },
   activated: { meta: "Lead", tiktok: "SubmitForm" },
   plan_chosen: { meta: "Subscribe", tiktok: "Subscribe" },
 } as const;
