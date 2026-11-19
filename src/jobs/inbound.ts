@@ -197,7 +197,11 @@ export async function processInbound(
             // This shop shows the real count less its hold-back; compare like with like.
             const held = bufferFor(channel, account.account_settings.defaults as Record<string, unknown> | undefined);
             const itemType = await itemTypeForSku(listing.sku_id);
-            if (quantity !== shownQuantity(onHand, held, itemType)) {
+            // The count Mastore itself last sent here coming back (a shop announcing Mastore's own write,
+            // possibly after a sale elsewhere has moved stock on) is not the seller's edit. Following it
+            // would put back the units that sale took.
+            const ownWrite = listing.pushed_quantity !== null && quantity === Number(listing.pushed_quantity);
+            if (!ownWrite && quantity !== shownQuantity(onHand, held, itemType)) {
               const result = await applyLedgerEvent({
                 workspaceId: account.workspace_id,
                 skuId: listing.sku_id,
