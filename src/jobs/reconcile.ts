@@ -155,8 +155,20 @@ export async function reconcileListingsForAccount(
   // What each listing should show: the real count less this shop's hold-back (stocked items only).
   const held = bufferFor(channel, row.account_settings.defaults as Record<string, unknown> | undefined);
   const expected = (l: (typeof listings)[number]) => shownQuantity(l.desired_quantity, held, l.item_type);
-  const changedOnChannel = (l: (typeof listings)[number], q: number) =>
-    l.pushed_quantity !== null && q !== Number(l.pushed_quantity) && q !== expected(l);
+  // What the shop last showed as far as Mastore knows: what Mastore last sent, or, for a listing
+  // imported and never pushed since, the count last read from the shop (the import's, then each
+  // check's). Without that fallback a seller's edit to an untouched imported listing was never
+  // followed, and Mastore's count could be pushed over it.
+  const lastKnown = (l: (typeof listings)[number]) =>
+    l.pushed_quantity !== null
+      ? Number(l.pushed_quantity)
+      : l.remote_quantity !== null
+        ? Number(l.remote_quantity)
+        : null;
+  const changedOnChannel = (l: (typeof listings)[number], q: number) => {
+    const known = lastKnown(l);
+    return known !== null && q !== known && q !== expected(l);
+  };
   if (
     listings.some((l) => {
       const q = remote.value.get(l.external_listing_id);
@@ -182,7 +194,7 @@ export async function reconcileListingsForAccount(
         skuId: l.sku_id,
         kind: "manual_adjust",
         quantityDelta: onHandFromShown(q, held, l.item_type) - l.on_hand,
-        idempotencyKey: `${channel}:${row.external_account_id}:listing:${l.external_listing_id}:poll-edit:${l.pushed_quantity}->${q}:${l.last_event_seq}`,
+        idempotencyKey: `${channel}:${row.external_account_id}:listing:${l.external_listing_id}:poll-edit:${lastKnown(l)}->${q}:${l.last_event_seq}`,
         actor: `system:${channel}_edit`,
         sourceChannelAccountId: row.id,
         metadata: { remote_quantity: q, previous_on_hand: l.on_hand, source: "listing_poll" },
