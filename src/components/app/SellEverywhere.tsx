@@ -229,7 +229,8 @@ function Row({ p, onPicked, ticked }: { p: PlanView; onPicked: () => void; ticke
         <p className="pl-7 t-small text-ink-2">{p.unavailable}</p>
       ) : live || failedLive ? null : (
         <div className="flex flex-col gap-3 pl-7">
-          <CategoryChooser p={p} onPicked={onPicked} />
+          {/* Shops without categories (Shopify, WooCommerce, Wix) show no category line at all. */}
+          {p.canSearch || p.category ? <CategoryChooser p={p} onPicked={onPicked} /> : null}
           {p.problems.length ? (
             <ul className="t-small text-bad-ink">
               {p.problems.map((x) => (
