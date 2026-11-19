@@ -4,7 +4,7 @@ import { Pixels } from "@/components/tracking/Pixels";
 import { jakarta } from "@/lib/fonts";
 
 const DESCRIPTION =
-  "List once. Sell everywhere. One catalogue and one stock count for eBay, Amazon, Etsy and TikTok Shop.";
+  "List once. Sell everywhere. One catalogue and one stock count for eBay, Amazon, Etsy, TikTok Shop, WooCommerce and Wix.";
 
 // The tab icon (favicon.ico, icon.png, apple-icon.png) and the link-preview card (opengraph-image.png,
 // twitter-image.png) sit beside this file, so every page carries the Mastore mark.

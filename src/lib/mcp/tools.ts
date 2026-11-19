@@ -21,7 +21,7 @@ import { tokenGeneration } from "./session";
  * inside their workspace only, through the same operations the app's own screens use.
  */
 
-export const INSTRUCTIONS = `Mastore keeps one catalogue and one stock count for a UK seller's marketplaces (eBay, Amazon, Etsy, TikTok Shop). A sale on one marketplace lowers stock on the others within seconds.
+export const INSTRUCTIONS = `Mastore keeps one catalogue and one stock count for a UK seller's marketplaces and websites (eBay, Amazon, Etsy, TikTok Shop, WooCommerce, Wix). A sale on one marketplace lowers stock on the others within seconds.
 
 How to work:
 - Prices are in pounds (GBP). Stock is a whole number.

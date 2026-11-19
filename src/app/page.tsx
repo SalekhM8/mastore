@@ -6,7 +6,7 @@ import { ButtonLink, ChannelChip, CtaBanner } from "@/components/ui";
 import { IconArrowRight, IconBox, IconChart, IconSync, IconTag } from "@/components/ui/icons";
 import { tiktokPublished } from "@/lib/launch";
 
-const CHANNELS = ["ebay", "amazon", "etsy"] as const;
+const CHANNELS = ["ebay", "amazon", "etsy", "woocommerce", "storefront"] as const;
 
 const PILLARS = [
   {
@@ -69,7 +69,9 @@ export default function Home() {
         <p className="mt-6 max-w-xl text-[18px] leading-7 text-ink-2">
           List, sync and grow across{" "}
           <strong className="font-semibold text-ink">
-            {tiktok ? "eBay, Amazon, Etsy and TikTok Shop" : "eBay, Amazon and Etsy"}
+            {tiktok
+              ? "eBay, Amazon, Etsy, TikTok Shop, WooCommerce and Wix"
+              : "eBay, Amazon, Etsy, WooCommerce and Wix"}
           </strong>
           {tiktok ? "" : ", with TikTok Shop coming soon"}. One catalogue, one stock count, every marketplace.
         </p>
@@ -86,6 +88,7 @@ export default function Home() {
             <ChannelChip key={c} channel={c} label />
           ))}
           {tiktok ? <ChannelChip channel="tiktok" label /> : <ComingSoonChip channel="tiktok" />}
+          <ComingSoonChip channel="shopify" />
         </div>
       </section>
 
