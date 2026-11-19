@@ -22,7 +22,7 @@ const VARIANT_FIELDS = `
     inventoryLevel(locationId: $loc) { id quantities(names: ["available"]) { name quantity } }
   }
   product {
-    id title status createdAt
+    id title status createdAt isGiftCard
     variantsCount { count }
     featuredMedia { preview { image { url } } }
   }`;
@@ -53,6 +53,7 @@ const Variant = z
         title: z.string().nullish(),
         status: z.string().nullish(),
         createdAt: z.string().nullish(),
+        isGiftCard: z.boolean().nullish(),
         variantsCount: z.object({ count: z.coerce.number() }).passthrough().nullish(),
         featuredMedia: z
           .object({
@@ -165,7 +166,8 @@ export function toRemote(v: VariantT): RemoteListing {
     ...(sku ? { sku } : {}),
     quantity: stockOf(v),
     price: { amountMinor: toMinor(v.price), currency: "GBP" },
-    status: statusOf(p.status),
+    // A gift card is not stock: it is left out of the import like a draft.
+    status: p.isGiftCard ? "draft" : statusOf(p.status),
     photoUrls: photo ? [photo] : [],
   };
 }

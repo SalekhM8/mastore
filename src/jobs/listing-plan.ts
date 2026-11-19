@@ -71,7 +71,17 @@ export interface ChannelPlan {
 }
 
 const PHOTO_REQUIRED = new Set<Channel>(["ebay", "etsy", "tiktok", "depop"]);
-const SUPPORTS_PLANNING = new Set<Channel>(["ebay", "etsy", "amazon", "tiktok"]);
+const SUPPORTS_PLANNING = new Set<Channel>([
+  "ebay",
+  "etsy",
+  "amazon",
+  "tiktok",
+  "storefront",
+  "shopify",
+  "woocommerce",
+]);
+/** A seller's own website needs no marketplace category: the product goes straight into their shop. */
+const NO_CATEGORY = new Set<Channel>(["storefront", "shopify", "woocommerce"]);
 
 export function sharedDetails(p: ProductForListing): SharedDetails {
   const a = p.attributes as Record<string, unknown>;
@@ -259,7 +269,8 @@ async function planOne(
   if (PHOTO_REQUIRED.has(a.channel) && p.photo_urls.length === 0) problems.push("Add at least one photo.");
   if (a.channel === "ebay" && base.priceMinor < 99) problems.push("eBay's minimum price is 99p.");
   if (p.on_hand <= 0) problems.push("Add stock first.");
-  if (!category) problems.push(a.channel === "amazon" ? "Pick the matching Amazon product." : "Pick a category.");
+  if (!category && !NO_CATEGORY.has(a.channel))
+    problems.push(a.channel === "amazon" ? "Pick the matching Amazon product." : "Pick a category.");
 
   // Asked only before the first publish: a gated item would be accepted, then hidden from buyers.
   let blocker: ChannelPlan["blocker"];
