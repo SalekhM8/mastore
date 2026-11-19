@@ -96,7 +96,7 @@ deletion.
 9. Install on a development store, run the journeys below, then submit for App Store review if
    sellers are to find it there. Until then, stores install it from Mastore's own link.
 
-Until the journeys below have passed, only billing-exempt (founder and test) workspaces see Shopify.
+Only billing-exempt (founder and test) workspaces see Shopify until the Mastore app has public distribution: the journeys passed on a dev store on 19 Nov 2026.
 
 ## To prove on a live store
 

@@ -73,7 +73,7 @@ from V1 to V3. `catalogue.ts` asks which and hands back the same interface eithe
    install link and take the id from the address it redirects to.
 6. Set on Vercel: `WIX_APP_ID`, `WIX_APP_SECRET`, `WIX_WEBHOOK_PUBLIC_KEY`, `WIX_SHARE_URL_ID`.
 
-Until the journeys below have passed, only billing-exempt (founder and test) workspaces see Wix.
+Open to every seller since 19 Nov 2026.
 
 ## To prove on a live store
 

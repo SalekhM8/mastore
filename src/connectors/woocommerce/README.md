@@ -93,7 +93,7 @@ until each is reconnected (the poll keeps stock right meanwhile).
    realistic case), WooCommerce installed, currency GBP, a few simple and variable products.
 4. Connect it from a founder workspace and run the journeys below.
 
-Until they have passed, only billing-exempt (founder and test) workspaces see WooCommerce.
+Open to every seller since 19 Nov 2026, after these journeys passed on a live store (InstaWP).
 
 ## To prove on a live store
 
