@@ -275,9 +275,16 @@ async function runPushJobInner(channel: Channel, jobId: string, now: () => Date)
       }
       case "listing_create": {
         const draft = job.desired.draft as { quantity?: number } | undefined;
+        // Published here before and ended: the shop may still hold that product (Shopify archives it,
+        // WooCommerce drafts it). Its old id lets the connector bring that one back rather than clash on the SKU.
+        const previous = (listing.channel_payload as { previous_listing_id?: unknown } | null)?.previous_listing_id;
+        const withPrevious =
+          draft && typeof previous === "string" && !previous.startsWith("pending:")
+            ? { ...draft, previousListingId: previous }
+            : draft;
         const created = await connector.createListing(
           account,
-          draft && typeof draft.quantity === "number" ? { ...draft, quantity } : job.desired.draft,
+          withPrevious && typeof withPrevious.quantity === "number" ? { ...withPrevious, quantity } : withPrevious,
         );
         if (created.kind === "ok") {
           const live = await finalizeCreatedListing({

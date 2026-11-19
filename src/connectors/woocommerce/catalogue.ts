@@ -65,6 +65,8 @@ export interface NewProduct {
   readonly quantity: number;
   readonly photoUrls: readonly string[];
   readonly barcode?: string;
+  /** The listing Mastore ended on this shop for the same SKU, if any: it is brought back, not clashed with. */
+  readonly previousListingId?: string;
 }
 
 export interface Changes {
@@ -338,6 +340,7 @@ export class Catalogue {
     for (const raw of Array.isArray(found.value.json) ? found.value.json : []) {
       const p = Product.safeParse(raw);
       if (!p.success || p.data.sku !== n.sku) continue;
+      if (n.previousListingId === listingId(p.data.id, 0)) return this.revive(p.data.id, n);
       const made = Date.parse(`${p.data.date_created_gmt ?? ""}Z`);
       const recent = Number.isFinite(made) && nowOf(this.cfg).getTime() - made < 15 * 60_000;
       if (recent && decode(p.data.name ?? "") === n.title.trim()) {
@@ -393,6 +396,28 @@ export class Catalogue {
         externalListingId: listingId(p.data.id, 0),
         externalIds: { productId: p.data.id, variationId: "0", sku: n.sku },
       },
+    };
+  }
+
+  /**
+   * The simple product Mastore ended here earlier (draft, stock 0), published again: back to published
+   * with the seller's current name, description, price and stock.
+   */
+  private async revive(productId: string, n: NewProduct): Promise<PushResult<RemoteListingRef>> {
+    const res = await this.call("PUT", this.path(productId, "0"), "listing relist", {
+      body: {
+        status: "publish",
+        name: n.title.trim(),
+        description: textToHtml(n.description),
+        regular_price: toMajor(n.priceMinor),
+        manage_stock: true,
+        stock_quantity: Math.max(0, Math.trunc(n.quantity)),
+      },
+    });
+    if (res.kind !== "ok") return res;
+    return {
+      kind: "ok",
+      value: { externalListingId: listingId(productId, 0), externalIds: { productId, variationId: "0", sku: n.sku } },
     };
   }
 

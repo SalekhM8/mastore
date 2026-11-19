@@ -81,6 +81,8 @@ export interface NewProduct {
   readonly photoUrls: readonly string[];
   readonly brand?: string;
   readonly barcode?: string;
+  /** The listing Mastore ended on this shop for the same SKU, if any: it is brought back, not clashed with. */
+  readonly previousListingId?: string;
 }
 
 export interface Changes {
@@ -428,6 +430,8 @@ export class Catalogue {
   async create(n: NewProduct): Promise<PushResult<RemoteListingRef>> {
     const existing = await this.bySku(n.sku);
     if (existing.kind !== "ok") return existing;
+    if (existing.value && n.previousListingId && toRemote(existing.value).externalListingId === n.previousListingId)
+      return this.revive(existing.value, n);
     if (existing.value) {
       const made = Date.parse(existing.value.product.createdAt ?? "");
       const recent = Number.isFinite(made) && nowOf(this.cfg).getTime() - made < 15 * 60_000;
@@ -505,6 +509,39 @@ export class Catalogue {
           sku: n.sku,
         },
       },
+    };
+  }
+
+  /**
+   * The product Mastore ended here earlier (archived, stock 0), published again: made active with the
+   * seller's current title, description and price, its stock set, and put back on the Online Store.
+   */
+  private async revive(v: VariantT, n: NewProduct): Promise<PushResult<RemoteListingRef>> {
+    const r = toRemote(v);
+    const productId = String(r.externalIds.productId);
+    const variantId = String(r.externalIds.variantId);
+    const fields: Record<string, unknown> = { id: gid("Product", productId), status: "ACTIVE" };
+    if ((v.product.variantsCount?.count ?? 1) <= 1) {
+      fields.title = shopifyTitle(n.title);
+      fields.descriptionHtml = textToHtml(n.description);
+    }
+    const up = await this.productUpdate(fields, "listing relist");
+    if (up.kind !== "ok") return up;
+    const price = await this.setPrice(productId, variantId, n.priceMinor);
+    if (price.kind !== "ok") return price;
+    const stock = await this.setStock(variantId, Math.max(0, Math.trunc(n.quantity)));
+    if (stock.kind !== "ok") return stock;
+    const store = await this.onlineStore();
+    if (store) {
+      await this.q(
+        `mutation Publish($id: ID!, $pub: ID!) { publishablePublish(id: $id, input: [{ publicationId: $pub }]) { userErrors { field message } } }`,
+        { id: gid("Product", productId), pub: store },
+        "publishing",
+      );
+    }
+    return {
+      kind: "ok",
+      value: { externalListingId: r.externalListingId, externalIds: { ...r.externalIds, sku: n.sku } },
     };
   }
 

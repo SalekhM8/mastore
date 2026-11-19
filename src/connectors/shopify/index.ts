@@ -37,6 +37,7 @@ const ListingDraftSchema = z.object({
   brand: z.string().optional(),
   attributes: z.record(z.string(), z.string()).optional(),
   channelHints: z.record(z.string(), z.record(z.string(), z.string())).optional(),
+  previousListingId: z.string().optional(),
 });
 
 const ListingChangesSchema = z.object({
@@ -289,6 +290,7 @@ export class ShopifyConnector implements ChannelConnector {
         photoUrls: d.photoUrls ?? [],
         ...(d.brand ? { brand: d.brand } : {}),
         ...(barcode ? { barcode } : {}),
+        ...(d.previousListingId ? { previousListingId: d.previousListingId } : {}),
       }),
     );
   }
