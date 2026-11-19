@@ -1,0 +1,5 @@
+{
+  "name": "mastore-shopify-app",
+  "private": true,
+  "description": "Config-only Shopify app (no extensions). Deploy: npx @shopify/cli@5.0.1 app deploy --path shopify"
+}

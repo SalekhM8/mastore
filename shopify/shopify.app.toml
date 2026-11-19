@@ -1,0 +1,28 @@
+# The Mastore Shopify app's configuration (Dev Dashboard app 449337589761). Deployed with the Shopify
+# CLI: `npx @shopify/cli@5.0.1 app deploy --path shopify`. A deploy replaces the app's whole config, so
+# this file must match what Mastore needs: see src/connectors/shopify/README.md and config.ts (SCOPES).
+# The client id is public (it is in every install link); the secret never goes here.
+
+client_id = "d42b36de5cf68955cb6ff915c663b705"
+name = "Mastore"
+application_url = "https://mastorehq.com/app/channels"
+embedded = false
+
+[access_scopes]
+scopes = "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,read_publications,write_publications"
+use_legacy_install_flow = true
+
+[auth]
+redirect_urls = ["https://mastorehq.com/connect/shopify/callback"]
+
+[webhooks]
+api_version = "2026-10"
+
+  # Shopify's three mandatory privacy webhooks. Per-store topics (orders, refunds, products,
+  # app/uninstalled) are subscribed by Mastore itself when a store connects.
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "https://mastorehq.com/api/webhooks/shopify"
+
+[pos]
+embedded = false
