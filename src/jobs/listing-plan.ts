@@ -83,6 +83,11 @@ const SUPPORTS_PLANNING = new Set<Channel>([
 /** A seller's own website needs no marketplace category: the product goes straight into their shop. */
 const NO_CATEGORY = new Set<Channel>(["storefront", "shopify", "woocommerce"]);
 
+/** Whether publishing to this channel asks for a category (or Amazon product) first. */
+export function needsCategory(channel: Channel): boolean {
+  return !NO_CATEGORY.has(channel);
+}
+
 export function sharedDetails(p: ProductForListing): SharedDetails {
   const a = p.attributes as Record<string, unknown>;
   const s = (k: string) => (typeof a[k] === "string" && (a[k] as string).trim() ? (a[k] as string).trim() : undefined);

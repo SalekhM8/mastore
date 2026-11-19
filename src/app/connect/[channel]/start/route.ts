@@ -25,7 +25,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
   // Started from the phone app: a signed ticket stands in for the web session (src/lib/app-connect.ts).
   // Ownership is checked again now; the ticket only says who asked and for which workspace.
   const ticket = request.nextUrl.searchParams.get("ticket");
-  let who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string };
+  let who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string; shop?: string };
   if (ticket) {
     const t = verifyConnectTicket(e.OAUTH_STATE_SECRET, ticket);
     const owner = t && t.channel === channel.data ? await ownerOf(t.userId, t.workspaceId) : null;
@@ -35,7 +35,14 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
         302,
       );
     }
-    who = { workspaceId: t.workspaceId, userId: t.userId, exempt: owner.exempt, app: true, challenge: t.challenge };
+    who = {
+      workspaceId: t.workspaceId,
+      userId: t.userId,
+      exempt: owner.exempt,
+      app: true,
+      challenge: t.challenge,
+      ...(t.shop ? { shop: t.shop } : {}),
+    };
   } else {
     const { workspace, userId, billing } = await requireOwner();
     who = { workspaceId: workspace.id, userId, exempt: billing.exempt, app: false };
@@ -55,7 +62,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ channel
 async function start(
   request: NextRequest,
   ch: (typeof CHANNELS)[number],
-  who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string },
+  who: { workspaceId: string; userId: string; exempt: boolean; app: boolean; challenge?: string; shop?: string },
   failStart: (message: string) => never,
 ): Promise<Response> {
   const channel = { data: ch };
@@ -71,10 +78,11 @@ async function start(
   const sp = request.nextUrl.searchParams;
   // Shopify and WooCommerce: every seller has their own store address. Asked for first (Shopify's
   // own install link brings it as `shop`), checked, and bound into the state so the callback can only
-  // be for that store.
+  // be for that store. From the app, the address is the one its ticket names (checked when the app
+  // asked), never one added to the link.
   let shop: string | undefined;
   if (connector.shopAddress) {
-    const given = sp.get("shop");
+    const given = who.app ? (who.shop ?? null) : sp.get("shop");
     const label = CHANNEL_LABEL[channel.data];
     if (!given) {
       if (who.app) failStart(`Connect ${label} on mastorehq.com: it needs your store's address.`);

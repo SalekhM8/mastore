@@ -1,30 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { Button, Card, inputClass, labelClass, Notice, PageHeader } from "@/components/ui";
-import { canConnect } from "@/lib/launch";
+import { canConnect, SHOP_ADDRESS } from "@/lib/launch";
 import { requireOwner } from "@/lib/workspace";
 
 /**
  * Shopify and WooCommerce: every seller's store has its own address, so the seller gives it before
  * being sent there to approve Mastore. The form goes to the connect start, which checks the address.
  */
-const COPY = {
-  shopify: {
-    title: "Connect Shopify",
-    description: "Shopify asks you to approve Mastore on your own store. Enter its address to go there.",
-    label: "Store address",
-    placeholder: "your-store.myshopify.com",
-    hint: "Your myshopify.com address, found in Shopify under Settings → Domains. Your store name on its own works too.",
-  },
-  woocommerce: {
-    title: "Connect WooCommerce",
-    description:
-      "WooCommerce asks you to approve Mastore on your own website. Enter your shop's address to go there; you will need to sign in to WordPress as an administrator.",
-    label: "Shop address",
-    placeholder: "https://www.your-shop.co.uk",
-    hint: "The address your shop is on. It must start with https:// (a secure site).",
-  },
-} as const;
-
 export default async function ConnectShopPage(props: PageProps<"/connect/[channel]/shop">) {
   const { channel } = await props.params;
   if (channel !== "shopify" && channel !== "woocommerce") notFound();
@@ -33,7 +15,7 @@ export default async function ConnectShopPage(props: PageProps<"/connect/[channe
   const sp = await props.searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;
   const given = typeof sp.shop === "string" ? sp.shop : "";
-  const copy = COPY[channel];
+  const copy = SHOP_ADDRESS[channel];
   return (
     <div className="mx-auto max-w-xl">
       <PageHeader eyebrow="Marketplaces" title={copy.title} description={copy.description} />

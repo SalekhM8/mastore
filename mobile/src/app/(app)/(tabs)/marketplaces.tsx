@@ -5,8 +5,9 @@ import { useState } from "react";
 import { Linking, Pressable, StyleSheet, Switch, View } from "react-native";
 import { useAction } from "../../../lib/action";
 import { ApiError, api } from "../../../lib/api";
-import { connectMarketplace } from "../../../lib/connect";
+import { type ConnectResult, connectMarketplace } from "../../../lib/connect";
 import { setFlash, useFlash } from "../../../lib/flash";
+import { handoff, type ShopAddressSpec } from "../../../lib/handoff";
 import { useMe } from "../../../lib/session";
 import { useScreen } from "../../../lib/useScreen";
 import { colour, radius, space, TOUCH } from "../../../theme/tokens";
@@ -27,11 +28,20 @@ export default function Marketplaces() {
   const show = (m: Message) => setFlash("marketplaces", m);
 
   // Connect or reconnect: the marketplace's own sign-in, then back here (a new shop opens its settings).
-  const connect = async (channel: string) => {
+  // Shopify and WooCommerce ask for the store's address first, in a sheet that runs the sign-in itself.
+  const connect = async (channel: string, shop?: Omit<ShopAddressSpec, "onConnected">) => {
     clearFlash();
+    if (shop) {
+      handoff.setShopAddress({ ...shop, onConnected: (r) => void connected(r) });
+      router.push("/connect-shop");
+      return;
+    }
     setConnecting(channel);
     const r = await connectMarketplace(channel);
     setConnecting(null);
+    await connected(r);
+  };
+  const connected = async (r: ConnectResult) => {
     // Whatever came back (even a dismissed browser after a sign-in that worked), show what is true now.
     if (r.kind === "cancelled") {
       await screen.reload();
@@ -101,7 +111,19 @@ export default function Marketplaces() {
                 a={a}
                 isOwner={screen.data.isOwner}
                 connecting={connecting === a.channel}
-                onReconnect={() => void connect(a.channel)}
+                onReconnect={() =>
+                  void connect(
+                    a.channel,
+                    a.shopAddress
+                      ? {
+                          channel: a.channel,
+                          channelName: a.channelName,
+                          ask: a.shopAddress,
+                          value: a.shopAddress.value,
+                        }
+                      : undefined,
+                  )
+                }
                 onDone={async (m) => {
                   show(m);
                   await screen.reload();
@@ -124,7 +146,14 @@ export default function Marketplaces() {
                       busy={connecting === c.channel}
                       disabled={connecting !== null}
                       accessibilityHint={`Opens ${c.channelName}'s sign-in`}
-                      onPress={() => void connect(c.channel)}
+                      onPress={() =>
+                        void connect(
+                          c.channel,
+                          c.shopAddress
+                            ? { channel: c.channel, channelName: c.channelName, ask: c.shopAddress, value: "" }
+                            : undefined,
+                        )
+                      }
                     />
                   ) : (
                     <Text variant="small" tone="ink3">

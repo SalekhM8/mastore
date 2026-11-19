@@ -53,6 +53,13 @@ function Glyph({ channel }: { channel: string }) {
       return g("d", "#FF2300");
     case "onbuy":
       return g("O", colour.ink);
+    // A seller's own website: plain ink letters, as the web draws them (no platform logos).
+    case "storefront":
+      return <RNText style={[styles.glyph, styles.tight, { color: colour.ink }]}>W</RNText>;
+    case "shopify":
+      return g("S", colour.ink);
+    case "woocommerce":
+      return <RNText style={[styles.glyph, styles.tighter, { color: colour.ink }]}>WC</RNText>;
     default:
       return g(channel.slice(0, 1).toUpperCase(), colour.ink);
   }
@@ -105,6 +112,9 @@ const styles = StyleSheet.create({
   },
   glyph: { fontFamily: font.bold, fontSize: 14, lineHeight: 18 },
   ebay: { fontSize: 12, letterSpacing: -0.9 },
+  // The web's tracking-[-0.04em] and [-0.06em] at 14px.
+  tight: { letterSpacing: -0.6 },
+  tighter: { fontSize: 13, letterSpacing: -0.8 },
   serif: { fontFamily: Platform.select({ ios: "Georgia", default: "serif" }) },
   square: {
     width: 34,

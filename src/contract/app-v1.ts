@@ -280,6 +280,8 @@ export interface SellOnPlan {
   /** "Category", or "Amazon product" (Amazon lists against its catalogue). */
   categoryLabel: string;
   category: { id: string; name: string } | null;
+  /** False for a seller's own website (Wix, Shopify, WooCommerce): no marketplace category to choose. */
+  needsCategory: boolean;
   suggestions: { id: string; name: string }[];
   canSearch: boolean;
   requirements: SellOnRequirement[];
@@ -460,6 +462,8 @@ export interface MarketplaceAccount {
   status: { label: string; tone: StatusTone };
   /** The marketplace stopped accepting Mastore's sign-in: Reconnect (owner) or ask the owner. */
   reconnect: boolean;
+  /** Shopify and WooCommerce: Reconnect asks for the store's address again, filled in with this one. */
+  shopAddress: (ShopAddressAsk & { value: string }) | null;
   syncOn: boolean;
   /** "Can't read your orders: …" for each failed check. */
   problems: string[];
@@ -478,7 +482,19 @@ export interface MarketplacesResponse {
   accounts: MarketplaceAccount[];
   importedToCheck: number;
   /** Marketplaces the owner can connect from here; empty for a member. */
-  connect: { channel: string; channelName: string; available: boolean }[];
+  connect: { channel: string; channelName: string; available: boolean; shopAddress: ShopAddressAsk | null }[];
+}
+
+/**
+ * Shopify and WooCommerce: the store's own address, asked before its sign-in, in the web's words
+ * (src/lib/launch.ts SHOP_ADDRESS). Sent with the connect request; the server checks it.
+ */
+export interface ShopAddressAsk {
+  title: string;
+  description: string;
+  label: string;
+  placeholder: string;
+  hint: string;
 }
 
 /** A shop setting, as the web's form asks it (src/lib/shop-settings.ts). */

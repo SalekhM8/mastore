@@ -12,6 +12,7 @@ import { GET as callbackGET } from "@/app/connect/[channel]/callback/route";
 import { GET as startGET } from "@/app/connect/[channel]/start/route";
 import type { ChannelConnector } from "@/connectors/contract";
 import { FakeConnector } from "@/connectors/fake";
+import { normaliseStore } from "@/connectors/woocommerce/config";
 import type { MarketplacesResponse, ShopSettingsResponse } from "@/contract/app-v1";
 import { claimPendingConnection, findPendingConnection } from "@/db/channel-accounts";
 import { setConnector } from "@/jobs/connectors";
@@ -346,5 +347,48 @@ describe("Connecting from the app", () => {
     const r = await callbackGET(stranger, params({ channel: "storefront" }));
     expect(r.headers.get("location")).toMatch(/^mastore:\/\/connected\?error=/);
     expect(await sql`select 1 from public.channel_accounts where workspace_id = ${ws}`).toHaveLength(0);
+  });
+
+  it("a store-address channel: the address is checked when the app asks, and the ticket's is the one used", async () => {
+    const { owner } = await exemptOwner();
+    const seen: (string | undefined)[] = [];
+    const woo = Object.assign(oauthFake(), {
+      shopAddress: normaliseStore,
+      buildAuthorizeUrl(input: { state: string; redirectUri: string; shop?: string }) {
+        seen.push(input.shop);
+        return new URL(`${input.shop}/wc-auth/v1/authorize?state=${encodeURIComponent(input.state)}`);
+      },
+    }) as unknown as ChannelConnector;
+    setConnector("woocommerce", woo);
+    try {
+      const ask = (body: Record<string, unknown>) =>
+        connectPOST(
+          post(owner, "marketplaces/connect", { channel: "woocommerce", challenge: challengeOf(VERIFIER), ...body }),
+          params({}),
+        );
+      const list = (await (
+        await marketplacesGET(get(owner, "marketplaces"), params({}))
+      ).json()) as MarketplacesResponse;
+      expect(list.connect.find((c) => c.channel === "woocommerce")?.shopAddress?.label).toBe("Shop address");
+      expect(list.connect.find((c) => c.channel === "ebay")?.shopAddress).toBeNull();
+
+      expect((await (await ask({ shop: "http://shop.example.co.uk" })).json()).error.message).toBe(
+        "That is not a WooCommerce store address. Check it and try again.",
+      );
+      expect((await (await ask({ shop: "https://localhost" })).json()).error.message).toMatch(/not a WooCommerce/);
+      expect((await ask({})).status).toBe(400);
+
+      const { url } = (await (await ask({ shop: "shop.example.co.uk/" })).json()) as { url: string };
+      // An address added to the link is ignored: the ticket's, checked above, is used.
+      const started = await startGET(
+        new NextRequest(`${url}&shop=${encodeURIComponent("https://evil.example.com")}`),
+        params({ channel: "woocommerce" }),
+      );
+      expect(started.status).toBe(302);
+      expect(new URL(started.headers.get("location") as string).origin).toBe("https://shop.example.co.uk");
+      expect(seen).toEqual(["https://shop.example.co.uk"]);
+    } finally {
+      setConnector("woocommerce", null);
+    }
   });
 });

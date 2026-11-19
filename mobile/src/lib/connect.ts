@@ -34,8 +34,11 @@ function toBase64url(bytes: Uint8Array): string {
  *    cookies with anything else; the seller signs in to the marketplace there.
  * 3. Mastore parks the marketplace's answer and hands this app a pending token through its address.
  * 4. This app, signed in as the owner, finishes it with the secret. Nobody else can.
+ *
+ * Shopify and WooCommerce also take the store's address (`shop`). The server checks it and binds it
+ * into the link; an address it refuses comes back as an error before any browser opens.
  */
-export async function connectMarketplace(channel: string): Promise<ConnectResult> {
+export async function connectMarketplace(channel: string, shop?: string): Promise<ConnectResult> {
   // 32 random bytes from the phone's secure generator: 43 characters, as RFC 7636 asks.
   const verifier = toBase64url(Crypto.getRandomBytes(32));
   const challenge = base64url(
@@ -45,7 +48,8 @@ export async function connectMarketplace(channel: string): Promise<ConnectResult
   );
   let url: string;
   try {
-    url = (await api<{ url: string }>("marketplaces/connect", { method: "POST", body: { channel, challenge } })).url;
+    const body = { channel, challenge, ...(shop !== undefined ? { shop } : {}) };
+    url = (await api<{ url: string }>("marketplaces/connect", { method: "POST", body })).url;
   } catch (e) {
     return { kind: "error", message: e instanceof ApiError ? e.message : "Mastore couldn't start that just now." };
   }

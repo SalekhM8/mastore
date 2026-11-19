@@ -31,6 +31,21 @@ describe("the app's connect ticket", () => {
     expect(verifyConnectTicket(SECRET, createConnectTicket(SECRET, { ...WHO, challenge: "short" }))).toBeNull();
   });
 
+  it("carries a store's address when the app gave one, signed with the rest", () => {
+    const t = createConnectTicket(SECRET, { ...WHO, channel: "shopify", shop: "my-shop.myshopify.com" });
+    expect(verifyConnectTicket(SECRET, t)?.shop).toBe("my-shop.myshopify.com");
+    expect(verifyConnectTicket(SECRET, createConnectTicket(SECRET, WHO))?.shop).toBeUndefined();
+    // The address can't be swapped without breaking the signature.
+    const [, sig] = t.split(".");
+    const swapped = Buffer.from(
+      JSON.stringify({ ...WHO, channel: "shopify", shop: "evil.myshopify.com", exp: 9e9, jti: "j" }),
+    ).toString("base64url");
+    expect(verifyConnectTicket(SECRET, `${swapped}.${sig}`)).toBeNull();
+    // A signed ticket whose address is not text is refused.
+    const odd = createConnectTicket(SECRET, { ...WHO, shop: 7 as unknown as string });
+    expect(verifyConnectTicket(SECRET, odd)).toBeNull();
+  });
+
   it("can never pass for an OAuth state or a binding, nor the reverse", () => {
     const t = createConnectTicket(SECRET, WHO);
     expect(verifyOAuthState(SECRET, t, "anything").ok).toBe(false);

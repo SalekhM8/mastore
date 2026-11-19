@@ -49,6 +49,8 @@ export default function SignedInLayout() {
             <Stack.Screen name="notifications" />
             <Stack.Screen name="remove-member/[userId]" options={SHEET} />
             <Stack.Screen name="disconnect/[id]" options={SHEET} />
+            {/* Typing a store's address needs room above the keyboard, as own/[id]. */}
+            <Stack.Screen name="connect-shop" options={{ ...SHEET, sheetAllowedDetents: [0.75, 1] }} />
             <Stack.Screen
               name="sell/[id]"
               options={{ presentation: "modal", contentStyle: { backgroundColor: colour.page } }}
