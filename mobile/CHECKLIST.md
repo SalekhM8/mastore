@@ -49,6 +49,7 @@ gate passes: automated checks, the separate reviewer, and the founder on their o
 
 - [ ] Marketplaces: health, readiness checklist, sync switch (owner), Check this shop now, import, disconnect (owner) (built; endpoints tested; preview)
 - [ ] Connect and Reconnect from the app (owner): two-minute ticket, the marketplace's sign-in in the phone's secure browser, back to the app (built; round trip tested against a test marketplace; needs a real phone and a real marketplace)
+- [ ] Wix, Shopify and WooCommerce in the app, where the web offers them (canConnect: founder and test workspaces for now): marks, connect and reconnect, Shopify and WooCommerce asking for the store's address first (checked by the server and bound into the ticket), no category in Sell on (built; endpoints tested; needs a real phone against a real store of each)
 - [ ] Shop settings from the shared form (web renders the same form) and the import check (built; endpoints tested; preview)
 - [ ] Not in the app: OnBuy (keys on its web page) and turning on eBay instant updates (done with eBay on mastorehq.com)
 - [ ] Journeys 5, 8 on a real phone with a real marketplace

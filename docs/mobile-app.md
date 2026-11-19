@@ -69,7 +69,7 @@ Bottom tab bar (floating, the one place glass is used, per the design system): *
 | Orders | /app/sales | Sales figures (only on plans that include the Sales page; on other plans the tab shows the order list only, with no mention of plans), buyer cancel requests. |
 | Updates | /app/sync | Needs attention (Retry), waiting, recent, problems (Dismiss), all activity. |
 | Returns | /app/returns | Decide: put back on sale or not. |
-| Marketplaces | /app/channels | Health, readiness checklist, sync switch (owner), Check this shop now, Import listings, Reconnect (owner). Connect a marketplace (owner): opens the marketplace's sign-in in a secure in-app browser and returns to the app. |
+| Marketplaces | /app/channels | Health, readiness checklist, sync switch (owner), Check this shop now, Import listings, Reconnect (owner). Connect a marketplace (owner): opens the marketplace's sign-in in a secure in-app browser and returns to the app. Shopify and WooCommerce ask for the store's address first, in a sheet, in the web's words. Wix, Shopify and WooCommerce are offered exactly where the web offers them (canConnect). |
 | Shop settings | /app/channels/[id]/settings | Postage, returns, dispatch, Etsy answers, hold-back, price rule, eBay instant updates. |
 | Disconnect | /app/channels/[id]/disconnect | Owner, confirmation. |
 | More › Team | /app/team | Members, invite, remove, rename workspace, switch workspace. Seat limits are shown as plain counts ("4 of 5 logins used") with no plan names. |

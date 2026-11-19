@@ -288,31 +288,34 @@ function ShopRow({
       ) : null}
       {!p.done && !p.note ? (
         <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${p.categoryLabel}: ${p.category?.name ?? "not chosen"}${p.canSearch ? ". Change" : ""}`}
-            disabled={!p.canSearch || replanning}
-            onPress={() => {
-              handoff.setCategory({
-                accountId: p.accountId,
-                label: p.categoryLabel,
-                suggestions: p.suggestions,
-                onChoose: onCategory,
-              });
-              router.push("/category");
-            }}
-            style={({ pressed }) => [styles.field, pressed ? styles.pressed : null]}
-          >
-            <View style={styles.flex}>
-              <Text variant="small" tone={p.category ? "ink2" : "badInk"}>
-                {p.categoryLabel}
-              </Text>
-              <Text tone={p.category ? "ink" : "badInk"}>
-                {replanning ? "Checking…" : (p.category?.name ?? "Not chosen")}
-              </Text>
-            </View>
-            {p.canSearch ? <IconChevron size={18} color={colour.ink3} /> : null}
-          </Pressable>
+          {/* A seller's own website (Wix, Shopify, WooCommerce) has no category to choose. */}
+          {p.needsCategory === false ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${p.categoryLabel}: ${p.category?.name ?? "not chosen"}${p.canSearch ? ". Change" : ""}`}
+              disabled={!p.canSearch || replanning}
+              onPress={() => {
+                handoff.setCategory({
+                  accountId: p.accountId,
+                  label: p.categoryLabel,
+                  suggestions: p.suggestions,
+                  onChoose: onCategory,
+                });
+                router.push("/category");
+              }}
+              style={({ pressed }) => [styles.field, pressed ? styles.pressed : null]}
+            >
+              <View style={styles.flex}>
+                <Text variant="small" tone={p.category ? "ink2" : "badInk"}>
+                  {p.categoryLabel}
+                </Text>
+                <Text tone={p.category ? "ink" : "badInk"}>
+                  {replanning ? "Checking…" : (p.category?.name ?? "Not chosen")}
+                </Text>
+              </View>
+              {p.canSearch ? <IconChevron size={18} color={colour.ink3} /> : null}
+            </Pressable>
+          )}
           {p.problems.map((x) => (
             <View key={x} style={styles.line}>
               <IconAlert size={18} color={colour.badInk} />
