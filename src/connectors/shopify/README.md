@@ -52,7 +52,7 @@ its stock.
 - Stock is set with `inventorySetQuantities`, naming the quantity it expects to replace
   (`changeFromQuantity`) under an idempotency key. If a sale landed in between, it reads again and
   retries once.
-- An untracked variant sells without limit, so it imports as 1. The first stock update turns
+- An untracked variant sells without limit, so it imports as 1. The drift check never reads an untracked count (it is not one), so a sale of it is not undone as a seller's edit back to 1. The first stock update turns
   tracking on, and stocks the item at the location if it was not.
 - Shopify's stock webhooks are not subscribed: a sale raises one too, and would be counted twice.
   `products/update` is followed for title, price and status only. The regular drift check covers a

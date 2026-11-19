@@ -118,6 +118,20 @@ export function stockOf(
   return item.stock_status === "outofstock" ? 0 : 1;
 }
 
+/** Whether WooCommerce keeps a count for it at all ("Manage stock" on, here or on the parent product). */
+export function tracked(
+  item: { manage_stock?: boolean | "parent" | null },
+  parent?: { manage_stock?: boolean | "parent" | null },
+): boolean {
+  return item.manage_stock === true || (item.manage_stock === "parent" && parent?.manage_stock === true);
+}
+
+/**
+ * In `quantities`: a listing WooCommerce keeps no count for. Its "1" is not a count, so the drift check
+ * must not read it as one (it would undo every sale of it as a seller's edit back to 1).
+ */
+export const UNTRACKED = -1;
+
 function statusOf(s: string | null | undefined): RemoteListing["status"] {
   if (s === "publish" || s === null || s === undefined) return "active";
   if (s === "trash") return "ended";
@@ -260,13 +274,13 @@ export class Catalogue {
     }
     for (const [pid, p] of byId) {
       if (p.type !== "variable") {
-        out.set(listingId(pid, 0), stockOf(p));
+        out.set(listingId(pid, 0), tracked(p) ? stockOf(p) : UNTRACKED);
         continue;
       }
       if (!ids.some((i) => i.productId === pid && i.variationId !== "0")) continue;
       const vs = await this.variations(pid);
       if (vs.kind !== "ok") return vs;
-      for (const v of vs.value) out.set(listingId(pid, v.id), stockOf(v, p));
+      for (const v of vs.value) out.set(listingId(pid, v.id), tracked(v, p) ? stockOf(v, p) : UNTRACKED);
     }
     for (const i of ids) {
       const key = listingId(i.productId, i.variationId);

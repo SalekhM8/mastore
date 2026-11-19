@@ -18,7 +18,7 @@ import type {
   WebhookVerification,
 } from "../contract";
 import { authorizeUrl, exchangeCode, refresh, verifiedShop } from "./auth";
-import { Catalogue, toRemote } from "./catalogue";
+import { Catalogue, toRemote, UNTRACKED } from "./catalogue";
 import { MARKETPLACE, normaliseShop, numericId, type ShopifyConfig, splitListingId } from "./config";
 import { graphql, nowOf } from "./http";
 import * as orders from "./orders";
@@ -342,7 +342,9 @@ export class ShopifyConnector implements ChannelConnector {
     if (r.kind !== "ok") return r;
     const out = new Map<string, number>();
     refs.forEach((ref, i) => {
-      out.set(ref.externalListingId, r.value.get(ids[i] ?? "") ?? 0);
+      const q = r.value.get(ids[i] ?? "") ?? 0;
+      // Left out when Shopify keeps no count: there is nothing to compare with Mastore's.
+      if (q !== UNTRACKED) out.set(ref.externalListingId, q);
     });
     return { kind: "ok", value: out };
   }

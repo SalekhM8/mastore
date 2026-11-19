@@ -18,7 +18,7 @@ import type {
   WebhookVerification,
 } from "../contract";
 import { authorizeUrl, settle } from "./auth";
-import { Catalogue } from "./catalogue";
+import { Catalogue, UNTRACKED } from "./catalogue";
 import { listingId, MARKETPLACE, normaliseStore, splitListingId, storeKey, type WooConfig } from "./config";
 import { api, type Creds, nowOf } from "./http";
 import * as orders from "./orders";
@@ -263,7 +263,10 @@ export class WooCommerceConnector implements ChannelConnector {
     const out = new Map<string, number>();
     refs.forEach((ref, i) => {
       const id = ids[i];
-      if (id) out.set(ref.externalListingId, r.value.get(listingId(id.productId, id.variationId)) ?? 0);
+      if (!id) return;
+      const q = r.value.get(listingId(id.productId, id.variationId)) ?? 0;
+      // Left out when WooCommerce keeps no count: there is nothing to compare with Mastore's.
+      if (q !== UNTRACKED) out.set(ref.externalListingId, q);
     });
     return { kind: "ok", value: out };
   }

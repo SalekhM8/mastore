@@ -135,6 +135,9 @@ export function variantTitle(productTitle: string, variant: Pick<VariantT, "sele
 }
 
 /** What a variant shows for sale at Mastore's location. */
+/** In `quantities`: a variant Shopify keeps no count for. */
+export const UNTRACKED = -1;
+
 export function stockOf(v: Pick<VariantT, "inventoryItem">): number {
   const item = v.inventoryItem;
   if (!item) return 0;
@@ -273,7 +276,10 @@ export class Catalogue {
       if (res.kind !== "ok") return res;
       for (const raw of res.value.nodes ?? []) {
         const v = Variant.safeParse(raw);
-        if (v.success) out.set(numericId(v.data.id), stockOf(v.data));
+        // Untracked: Shopify keeps no count, so its "1" must not be read as one by the drift check
+        // (it would undo every sale of it as a seller's edit back to 1).
+        if (v.success)
+          out.set(numericId(v.data.id), v.data.inventoryItem?.tracked === false ? UNTRACKED : stockOf(v.data));
       }
     }
     for (const id of variantIds) if (!out.has(id)) out.set(id, 0);

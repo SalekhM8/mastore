@@ -67,7 +67,7 @@ Delisting sets stock to zero and moves a simple product to draft. Nothing is del
   landing in the same moment can be overwritten briefly; its order then reaches Mastore and the
   corrected count follows. If the site answers with a different count than was sent, a stock plugin
   is managing it and the seller is told.
-- An unmanaged product imports as 1 (0 when marked out of stock). A variation left to its product's
+- An unmanaged product imports as 1 (0 when marked out of stock). The drift check never reads an untracked count (it is not one), so a sale of it is not undone as a seller's edit back to 1. A variation left to its product's
   count ("parent") imports with that count, and the first update gives it its own.
 - `product.updated` is followed for title, price and status only, not stock: a sale raises it too.
 - Orders copied in from marketplaces (Codisto, or `created_via` naming eBay, Amazon, Etsy or TikTok)
