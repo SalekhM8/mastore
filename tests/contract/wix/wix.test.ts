@@ -144,6 +144,26 @@ const order = (over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => resetVersionCache());
 
+describe("Wix: a product stocked at several locations", () => {
+  it("stops with a plain reason when Wix will not say which location the shop sells from", async () => {
+    const { c, calls } = connector({
+      ...V3,
+      "POST /stores/v3/inventory-items/query": () =>
+        json({
+          inventoryItems: [
+            { id: "row-a", productId: "prod-1", variantId: "var-1", locationId: "loc-a", quantity: 3 },
+            { id: "row-b", productId: "prod-1", variantId: "var-1", locationId: "loc-b", quantity: 5 },
+          ],
+          pagingMetadata: {},
+        }),
+      "POST /stores/v3/locations/query": () => json({ storesLocations: [] }),
+    });
+    const r = await c.pushStock(account, ref("prod-1", "var-1"), 2);
+    expect(r).toMatchObject({ kind: "terminal", code: "wix.stock.location" });
+    expect(calls.some((x) => /inventory-items(\/update)?$/.test(x.url) && !x.url.endsWith("/query"))).toBe(false);
+  });
+});
+
 describe("Wix: installing and signing in", () => {
   it("sends the seller to Wix's installer with our state inside the return address", () => {
     const url = installUrl(
@@ -284,6 +304,36 @@ describe("Wix: webhooks", () => {
         quantity: 2,
         occurredAt: "2026-11-16T09:00:05.000Z",
       },
+    ]);
+  });
+
+  it("gives back only what Wix restocked: nothing when the seller cancelled without restocking", async () => {
+    const { c } = connector({});
+    const cancelled = async (body: Record<string, unknown>) =>
+      c.parseInbound(
+        c.parseBody(webhook("wix.ecom.v1.order_canceled", { id: "evt-3", actionEvent: { body } })),
+        "wix.ecom.v1.order_canceled",
+      );
+    expect(await cancelled({ order: order({ status: "CANCELED" }), restockAllItems: false })).toEqual([]);
+    // The line's own count wins over the flag (Wix restocked one of the two).
+    const partly = order({ status: "CANCELED" });
+    partly.lineItems = partly.lineItems.map((l, i) => (i === 0 ? { ...l, restockQuantity: 1 } : l));
+    expect(await cancelled({ order: partly, restockAllItems: true })).toMatchObject([
+      { type: "cancellation", quantity: 1 },
+    ]);
+  });
+
+  it("a refund with the items put back on sale gives them back, and the order still counts as sold", async () => {
+    const { c } = connector({});
+    const refunded = order();
+    refunded.lineItems = refunded.lineItems.map((l, i) => (i === 0 ? { ...l, restockQuantity: 1 } : l));
+    const out = await c.parseInbound(
+      c.parseBody(webhook("wix.ecom.v1.order_approved", { id: "evt-4", actionEvent: { body: { order: refunded } } })),
+      "wix.ecom.v1.order_approved",
+    );
+    expect(out).toMatchObject([
+      { type: "sale", quantity: 2, externalLineId: "order-1_00000000-0000-0000-0000-000000000001" },
+      { type: "cancellation", quantity: 1, externalLineId: "order-1_00000000-0000-0000-0000-000000000001" },
     ]);
   });
 

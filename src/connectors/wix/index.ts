@@ -382,7 +382,12 @@ export class WixConnector implements ChannelConnector {
     if (topic === "AppRemoved") return [{ type: "auth_revoked", occurredAt }];
 
     if (ORDER_TOPICS.has(topic)) {
-      const out = orders.orderToInbound(orders.orderOfEvent(event.data), now);
+      const restockAll = orders.restockAllOfEvent(event.data);
+      const out = orders.orderToInbound(
+        orders.orderOfEvent(event.data),
+        now,
+        restockAll === undefined ? {} : { restockAll },
+      );
       // A line for a product without options names no variant (seen on a live V3 store, 17 Nov 2026),
       // and only Wix can say which variant that is. Hand back nothing so the ingest job fetches the
       // order through pullOrder, which asks Wix.

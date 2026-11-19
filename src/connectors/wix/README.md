@@ -3,9 +3,9 @@
 A seller's own website on Wix Stores. It fills the `storefront` channel slot (already in the
 database, schedules and limits), so no migration was needed. Shown to sellers as "Wix".
 
-Not yet run against a live Wix site. Everything here is built from Wix's reference pages and the
-contract tests in `tests/contract/wix`. The list under "To prove on a live store" is what the docs
-left open.
+Run against one live Wix site (newer catalogue) since 17 Nov 2026: connect, import, a sale, a
+cancellation, a hand edit of stock, a new product and stock updates all passed. The first catalogue
+has not been run live. The list under "To prove on a live store" is what is still open.
 
 ## How it connects
 
@@ -44,7 +44,11 @@ from V1 to V3. `catalogue.ts` asks which and hands back the same interface eithe
 
 ## Stock rules
 
-- An approved order is the sale. A cancelled order gives the units back.
+- An approved order is the sale. Units come back only as far as Wix restocked them: the seller
+  chooses that when cancelling or refunding, and each order line carries the count
+  (`restockQuantity`). Cancelled or refunded without restocking, the count stays down everywhere.
+- A refund sends no event Mastore listens for; the order poll picks up its restock. Only the first
+  restock of a line is followed: a second, later one on the same line is left to the drift check.
 - Wix also announces the stock drop an order causes. That is never applied, or the sale would be
   counted twice. On V3 only a change with reason `MANUAL` from an app other than Mastore is
   followed (the seller edited stock in Wix), and the live count is read from Wix. V1 stock events
@@ -79,7 +83,6 @@ Until the journeys below have passed, only billing-exempt (founder and test) wor
 - Webhook body and algorithm (documented by example only): raw JWT, RS256.
 - V1: what the other variants' stock becomes when the first update turns counting on for a product.
 - V1: whether an order for a product without managed variants names a variant id.
-- V3: that our own stock updates come back with our app id (so they are ignored).
 - V3: the error for a stale product revision (handled as 409 or any message naming "revision").
 - Photos passed as outside URLs: that Wix copies them rather than hot-linking.
 - Rate limits are unpublished; the push lane is set to the storefront default.

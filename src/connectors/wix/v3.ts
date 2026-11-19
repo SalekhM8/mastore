@@ -380,7 +380,18 @@ export class V3Catalogue implements Catalogue {
     const inv = await this.inventory({ $and: [{ productId: { $eq: productId } }, { variantId: { $eq: variantId } }] });
     if (inv.kind !== "ok") return inv;
     const rows = await this.pickRows(inv.value);
-    return { kind: "ok", value: rows.get(listingId(productId, variantId)) ?? null };
+    const picked = rows.get(listingId(productId, variantId)) ?? null;
+    // Stocked at several locations and Wix would not say which one the checkout sells from: stop
+    // and tell the seller, rather than guess a location or try to make a row that already exists.
+    if (!picked && inv.value.some((r) => r.productId === productId && r.variantId === variantId)) {
+      return {
+        kind: "terminal",
+        code: "wix.stock.location",
+        messageForSeller:
+          "This product is stocked at more than one location on Wix, and Wix did not say which one your online shop sells from. Set a default location under Inventory in your Wix dashboard, then try again.",
+      };
+    }
+    return { kind: "ok", value: picked };
   }
 
   async setStock(productId: string, variantId: string, quantity: number): Promise<PushResult> {
