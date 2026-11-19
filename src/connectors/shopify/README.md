@@ -44,9 +44,11 @@ its stock.
 
 - The sale is the order's creation. Shopify takes stock off "available" when an order is placed,
   paid or not, so that is when the other marketplaces must lose it too.
-- Units come back only where the seller restocked them: a refund line with restock type `cancel` is
-  a cancellation; `return` (and `legacy_restock`) is a return, which waits for the seller in Mastore.
-  A cancellation without restocking changes nothing, on Shopify or in Mastore.
+- Units come back only where the seller restocked them: a refund line with restock type `cancel`,
+  `return` or `legacy_restock` gives them back at once, since Shopify has already put them back on
+  sale (holding a restocked return for the seller in Mastore counted it twice: the drift check
+  followed Shopify, then "put back on sale" added it again). A refund without restocking changes
+  nothing, on Shopify or in Mastore.
 - Stock is set with `inventorySetQuantities`, naming the quantity it expects to replace
   (`changeFromQuantity`) under an idempotency key. If a sale landed in between, it reads again and
   retries once.

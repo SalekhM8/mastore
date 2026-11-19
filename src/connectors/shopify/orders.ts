@@ -10,8 +10,11 @@ import { graphql, toMinor } from "./http";
  * The sale is the order's creation: Shopify takes the stock off "available" the moment an order is
  * placed, paid or not, so that is when the other marketplaces must lose it too. Stock comes back only
  * where the seller chose to restock it: a refund line with restock type "cancel" (the order was
- * cancelled with "restock items") is a cancellation; "return" is a return, which waits for the seller
- * in Mastore. A cancellation without restocking changes nothing, on Shopify or in Mastore.
+ * cancelled with "restock items") or "return" (a returned item restocked) gives the units back at once,
+ * because Shopify has already put them back on sale. Waiting for the seller in Mastore as well would
+ * count the unit twice: the drift check follows Shopify's higher count, then "put back on sale" adds it
+ * again. The seller made the restock choice in Shopify. A refund without restocking changes nothing,
+ * on Shopify or in Mastore.
  *
  * An order carries the buyer's name, email, phone and addresses. Nothing below reads them, and the
  * GraphQL queries never ask for them.
@@ -125,17 +128,9 @@ function refundInbound(
     for (const l of r.lines) {
       const type = l.restockType.toLowerCase();
       if (l.quantity <= 0) continue;
-      if (type === "cancel") {
+      if (type === "cancel" || type === "return" || type === "legacy_restock") {
         out.push({
           type: "cancellation",
-          externalOrderId: orderId,
-          externalLineId: l.lineId,
-          quantity: l.quantity,
-          occurredAt: r.at,
-        });
-      } else if (type === "return" || type === "legacy_restock") {
-        out.push({
-          type: "return",
           externalOrderId: orderId,
           externalLineId: l.lineId,
           quantity: l.quantity,

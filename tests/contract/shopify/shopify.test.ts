@@ -332,12 +332,12 @@ describe("Shopify: webhooks", () => {
     expect(await c.parseInbound({ ...base, source_name: "5912345" }, "orders/create")).toEqual([]);
   });
 
-  it("counts a restocked cancellation and a return, and nothing for a refund that was not restocked", async () => {
+  it("gives back restocked cancellations and returns at once, and nothing for a refund that was not restocked", async () => {
     const { c } = connector({});
     const out = await c.parseInbound(c.parseBody(fixture("refunds-create.json")), "refunds/create");
     expect(out).toEqual([
       {
-        type: "return",
+        type: "cancellation",
         externalOrderId: "820982911946154508",
         externalLineId: "866550311766439020",
         quantity: 1,
