@@ -4,6 +4,7 @@ import { db, json } from "@/db/client";
 import { applyLedgerEvent } from "@/db/ledger";
 import {
   listingsWithDetailPushPending,
+  listingsWithStockPushPending,
   listManagedListings,
   recordChannelEditFollowed,
   recordRemoteQuantity,
@@ -179,6 +180,7 @@ export async function reconcileListingsForAccount(
     listings = await listManagedListings(row.id);
   }
 
+  const stockPending = await listingsWithStockPushPending(row.id);
   const drifted: typeof listings = [];
   let followed = 0;
   const followJobs: string[] = [];
@@ -186,7 +188,12 @@ export async function reconcileListingsForAccount(
     const q = remote.value.get(l.external_listing_id);
     if (q === undefined) continue;
     await recordRemoteQuantity(l.id, q);
-    const inFlight = Number(l.applied_ledger_seq) !== Number(l.last_event_seq);
+    // A push not yet applied. An imported listing Mastore has never pushed to has applied nothing
+    // (seq 0), which is not a push on its way: only a queued update makes it one. Without that, such a
+    // listing was skipped by every check for good, its edits never followed and its drift never fixed.
+    const inFlight =
+      Number(l.applied_ledger_seq) !== Number(l.last_event_seq) &&
+      (l.pushed_quantity !== null || stockPending.has(l.id));
     if (q === expected(l) || inFlight || !l.sku_id) continue;
     if (changedOnChannel(l, q)) {
       const result = await applyLedgerEvent({

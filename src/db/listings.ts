@@ -277,6 +277,15 @@ export async function listingsWithDetailPushPending(channelAccountId: string): P
   return new Set(rows.map((r) => r.id));
 }
 
+/** Listings of this account with a stock update waiting, running or being tried again. */
+export async function listingsWithStockPushPending(channelAccountId: string): Promise<Set<string>> {
+  const rows = await db()<{ id: string }[]>`
+    select distinct channel_listing_id as id from public.push_jobs
+    where channel_account_id = ${channelAccountId} and kind in ('stock','relist','delist')
+      and status in ('queued','running','failed')`;
+  return new Set(rows.map((r) => r.id));
+}
+
 /** The marketplace's own check of a new listing, shown on the product until it is live. Null clears it. */
 export async function recordListingReview(
   listingId: string,
