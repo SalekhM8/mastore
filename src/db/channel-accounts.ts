@@ -266,16 +266,29 @@ export interface PendingConnection {
  * neither path can find, show or claim the other's: an app token reaching the web confirm page (say,
  * intercepted on its way back to the app) matches nothing there.
  */
-export type PendingPurpose = "store_install" | "app";
+export type PendingPurpose = "store_install" | "app" | "woocommerce_keys";
+
+/**
+ * "woocommerce_keys": the key pair a WooCommerce site POSTs to Mastore, waiting for the seller's
+ * browser to come back from the site's approval page (seconds later). Its token is derived from the
+ * connect state's nonce, which only that browser's cookie and Mastore's secret can reproduce.
+ */
+const PENDING_LABEL: Record<PendingPurpose, string> = {
+  store_install: "",
+  app: "app-connect-pending:",
+  woocommerce_keys: "woocommerce-keys-pending:",
+};
 
 function pendingHash(token: string, purpose: PendingPurpose): string {
-  return createHash("sha256")
-    .update(purpose === "app" ? `app-connect-pending:${token}` : token)
-    .digest("hex");
+  return createHash("sha256").update(`${PENDING_LABEL[purpose]}${token}`).digest("hex");
 }
 
 /** A store install waits an hour for the seller to sign in; the app's finish follows within minutes. */
-const PENDING_MINUTES: Record<PendingPurpose, number> = { store_install: PENDING_CONNECTION_MINUTES, app: 10 };
+const PENDING_MINUTES: Record<PendingPurpose, number> = {
+  store_install: PENDING_CONNECTION_MINUTES,
+  app: 10,
+  woocommerce_keys: 15,
+};
 
 /**
  * Holds a connection until it is confirmed (see PendingPurpose). Returns the raw token; only its
@@ -288,9 +301,11 @@ export async function savePendingConnection(input: {
   marketplace: string | null;
   bundle: CredentialBundle;
   purpose?: PendingPurpose;
+  /** A token the caller derived (woocommerce_keys). Otherwise a random one. */
+  token?: string;
 }): Promise<string> {
   const purpose = input.purpose ?? "store_install";
-  const token = randomBytes(32).toString("base64url");
+  const token = input.token ?? randomBytes(32).toString("base64url");
   const id = randomUUID();
   const { ciphertext, keyId } = encryptCredentials(input.bundle, PENDING_AAD(id), masterKey());
   await db()`
@@ -298,8 +313,27 @@ export async function savePendingConnection(input: {
       (id, token_hash, channel, external_account_id, display_name, marketplace, credentials_ciphertext, credentials_key_id, expires_at)
     values (${id}, ${pendingHash(token, purpose)}, ${input.channel}, ${input.externalAccountId},
             ${input.displayName}, ${input.marketplace}, ${ciphertext}, ${keyId},
-            now() + make_interval(mins => ${PENDING_MINUTES[purpose]}))`;
+            now() + make_interval(mins => ${PENDING_MINUTES[purpose]}))
+    on conflict (token_hash) do nothing`;
   return token;
+}
+
+/**
+ * Takes the credentials a pending connection holds, once, for the caller to check and connect itself
+ * (WooCommerce: the key pair is checked against the store before the account exists). Nothing secret
+ * stays in the row. Null when the token is unknown, used or expired.
+ */
+export async function takePendingCredentials(token: string, purpose: PendingPurpose): Promise<CredentialBundle | null> {
+  const rows = await db()<{ id: string; credentials_ciphertext: Buffer }[]>`
+    update public.pending_connections
+    set claimed_at = now()
+    where token_hash = ${pendingHash(token, purpose)} and claimed_at is null and expires_at > now()
+    returning id, credentials_ciphertext`;
+  const r = rows[0];
+  if (!r) return null;
+  const bundle = decryptCredentials(r.credentials_ciphertext, PENDING_AAD(r.id), masterKey()) as CredentialBundle;
+  await db()`update public.pending_connections set credentials_ciphertext = '\\x00' where id = ${r.id}`;
+  return bundle;
 }
 
 /** What is waiting for this token, without decrypting anything. Null when unknown, used or expired. */

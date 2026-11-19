@@ -21,6 +21,9 @@ export function canConnect(channel: Channel, exempt: boolean): boolean {
   // Wix (the own-website slot): only once Mastore's Wix app keys are set, and only for founder and
   // test workspaces until its journeys have been run against a live Wix store.
   if (channel === "storefront") return exempt && Boolean(env().WIX_APP_ID && env().WIX_APP_SECRET);
+  // Shopify and WooCommerce, the same way: founder and test workspaces only until their journeys have
+  // been run against live stores. Shopify also needs Mastore's Shopify app keys; WooCommerce has none.
+  if (channel === "shopify") return exempt && Boolean(env().SHOPIFY_API_KEY && env().SHOPIFY_API_SECRET);
   return exempt;
 }
 
@@ -30,8 +33,10 @@ export const CONNECT = [
   { channel: "amazon", href: "/connect/amazon/start" },
   { channel: "etsy", href: "/connect/etsy/start" },
   { channel: "tiktok", href: "/connect/tiktok/start" },
-  // Shown only where canConnect allows it: founder and test workspaces until Wix has been run live.
+  // Shown only where canConnect allows it: founder and test workspaces until each has been run live.
   { channel: "storefront", href: "/connect/storefront/start" },
+  { channel: "shopify", href: "/connect/shopify/start" },
+  { channel: "woocommerce", href: "/connect/woocommerce/start" },
 ] as const satisfies readonly { channel: Channel; href: string }[];
 
 /** The marketplaces this workspace can connect today, named, with where connecting starts. */

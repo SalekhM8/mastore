@@ -74,6 +74,9 @@ const serverSchema = z.object({
   WIX_WEBHOOK_PUBLIC_KEY: z.string().optional(),
   /** The share-install-link id, needed while the Wix app is not listed in the App Market. */
   WIX_SHARE_URL_ID: z.string().optional(),
+  /** Shopify: Mastore's public app (client id and client secret). Both set means Shopify stores can connect. */
+  SHOPIFY_API_KEY: z.string().optional(),
+  SHOPIFY_API_SECRET: z.string().optional(),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Resend API key for Mastore's own emails (trial, plan, weekly). Unset means emails are skipped and logged. */
   RESEND_API_KEY: z.string().optional(),

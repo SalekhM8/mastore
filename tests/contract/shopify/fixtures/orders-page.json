@@ -1,0 +1,57 @@
+{
+  "data": {
+    "orders": {
+      "pageInfo": { "hasNextPage": false, "endCursor": "abc" },
+      "nodes": [
+        {
+          "id": "gid://shopify/Order/7001",
+          "createdAt": "2026-11-17T12:00:00Z",
+          "updatedAt": "2026-11-18T08:00:00Z",
+          "cancelledAt": "2026-11-18T08:00:00Z",
+          "sourceName": "web",
+          "channelInformation": { "channelDefinition": { "handle": "online_store", "channelName": "Online Store" }, "app": { "title": "Online Store" } },
+          "lineItems": {
+            "nodes": [
+              {
+                "id": "gid://shopify/LineItem/8001",
+                "quantity": 1,
+                "isGiftCard": false,
+                "variant": { "id": "gid://shopify/ProductVariant/1001" },
+                "product": { "id": "gid://shopify/Product/2001" },
+                "originalUnitPriceSet": { "shopMoney": { "amount": "18.00" } }
+              }
+            ]
+          },
+          "refunds": [
+            {
+              "id": "gid://shopify/Refund/9001",
+              "createdAt": "2026-11-18T08:00:00Z",
+              "refundLineItems": { "nodes": [{ "quantity": 1, "restockType": "CANCEL", "lineItem": { "id": "gid://shopify/LineItem/8001" } }] }
+            }
+          ]
+        },
+        {
+          "id": "gid://shopify/Order/7002",
+          "createdAt": "2026-11-17T13:00:00Z",
+          "updatedAt": "2026-11-17T13:00:00Z",
+          "cancelledAt": null,
+          "sourceName": "5912345",
+          "channelInformation": { "channelDefinition": { "handle": "marketplace-connect-ebay", "channelName": "eBay" }, "app": { "title": "Marketplace Connect" } },
+          "lineItems": {
+            "nodes": [
+              {
+                "id": "gid://shopify/LineItem/8002",
+                "quantity": 1,
+                "isGiftCard": false,
+                "variant": { "id": "gid://shopify/ProductVariant/1002" },
+                "product": { "id": "gid://shopify/Product/2002" },
+                "originalUnitPriceSet": { "shopMoney": { "amount": "9.99" } }
+              }
+            ]
+          },
+          "refunds": []
+        }
+      ]
+    }
+  }
+}

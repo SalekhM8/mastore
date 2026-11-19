@@ -5,9 +5,12 @@ import { EbayConnector } from "@/connectors/ebay";
 import { EtsyConnector } from "@/connectors/etsy";
 import { FakeConnector } from "@/connectors/fake";
 import { OnBuyConnector } from "@/connectors/onbuy";
+import { ShopifyConnector, shopifyEventId, shopifySignatureValid } from "@/connectors/shopify";
 import { TikTokConnector } from "@/connectors/tiktok";
 import { WixConnector } from "@/connectors/wix";
 import { decodeEvent } from "@/connectors/wix/webhooks";
+import { WooCommerceConnector } from "@/connectors/woocommerce";
+import { eventIdOf as wooEventId } from "@/connectors/woocommerce/webhooks";
 import type { Channel } from "@/domain/channels/types";
 import { env } from "@/lib/env";
 
@@ -24,6 +27,8 @@ let tiktok: TikTokConnector | undefined;
 let depop: DepopConnector | undefined;
 let onbuy: OnBuyConnector | undefined;
 let wix: WixConnector | undefined;
+let shopify: ShopifyConnector | undefined;
+let woocommerce: WooCommerceConnector | undefined;
 
 export function getConnector(channel: Channel): ChannelConnector | null {
   const o = overrides.get(channel);
@@ -114,6 +119,29 @@ export function getConnector(channel: Channel): ChannelConnector | null {
       });
       return wix;
     }
+    // A seller's own Shopify store, through Mastore's public Shopify app. Without the app's keys this
+    // channel is the stand-in connector, as Wix's slot is.
+    case "shopify": {
+      const e = env();
+      if (!e.SHOPIFY_API_KEY || !e.SHOPIFY_API_SECRET) return new FakeConnector();
+      shopify ??= new ShopifyConnector({
+        apiKey: e.SHOPIFY_API_KEY,
+        apiSecret: e.SHOPIFY_API_SECRET,
+        webhookUrl: `${e.APP_URL}/api/webhooks/shopify`,
+      });
+      return shopify;
+    }
+    // A seller's own WooCommerce site. There is no app to register: each store sends its own key pair.
+    case "woocommerce": {
+      const e = env();
+      woocommerce ??= new WooCommerceConnector({
+        appName: "Mastore",
+        keysCallbackUrl: `${e.APP_URL}/api/connect/woocommerce/keys`,
+        webhookUrl: `${e.APP_URL}/api/webhooks/woocommerce`,
+        webhookSigningKey: e.OAUTH_STATE_SECRET,
+      });
+      return woocommerce;
+    }
     default:
       return null;
   }
@@ -134,13 +162,34 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
   etsy: "Etsy",
   onbuy: "OnBuy",
   storefront: "Wix",
+  shopify: "Shopify",
+  woocommerce: "WooCommerce",
 };
 
 /**
- * A delivery's own event id, for channels whose body is not JSON (Wix sends a signed token). The
- * webhook route uses it so a marketplace's retries of one event are stored once. Null for the rest.
+ * A delivery's own event id, for channels whose body does not carry one the route can find: Wix
+ * sends a signed token; Shopify and WooCommerce put it in headers (their bodies' `id` is the order's
+ * or product's, shared by every event about it). The webhook route uses it so a marketplace's
+ * retries of one event are stored once. Null for the rest.
  */
-export function eventIdInBody(channel: string, body: string): string | null {
-  if (channel !== "storefront") return null;
-  return decodeEvent(body)?.eventId ?? null;
+export function eventIdInBody(
+  channel: string,
+  body: string,
+  headers: Readonly<Record<string, string>> = {},
+): string | null {
+  if (channel === "storefront") return decodeEvent(body)?.eventId ?? null;
+  if (channel === "shopify") return shopifyEventId(headers);
+  if (channel === "woocommerce") return wooEventId(headers);
+  return null;
+}
+
+/**
+ * Channels that must refuse an unsigned delivery while the request is still open. Shopify requires a
+ * 401 for a bad signature on its privacy webhooks (and checks it in app review); everything else is
+ * verified after the acknowledgement, in the ingest job. False means the delivery may be stored.
+ */
+export function refuseUnsigned(channel: string, body: string, headers: Readonly<Record<string, string>>): boolean {
+  if (channel !== "shopify") return false;
+  const secret = env().SHOPIFY_API_SECRET;
+  return !secret || !shopifySignatureValid(secret, headers, body);
 }

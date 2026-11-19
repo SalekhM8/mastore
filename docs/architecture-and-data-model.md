@@ -107,7 +107,7 @@ One row per connected marketplace account. A seller can have two eBay accounts; 
 | Column | Type | Notes |
 |---|---|---|
 | id, workspace_id | uuid | |
-| channel | text | `ebay`, `amazon`, `tiktok`, `vinted`, `depop`, `etsy`, `onbuy`, `storefront`. Check constraint |
+| channel | text | `ebay`, `amazon`, `tiktok`, `vinted`, `depop`, `etsy`, `onbuy`, `storefront` (a Wix site), `shopify`, `woocommerce`. Check constraint, also on `webhook_events` and `connector_switches` |
 | external_account_id | text | The marketplace's id for the seller. Unique with `channel` per workspace |
 | display_name | text | What the seller sees, for example the eBay username |
 | marketplace | text | `EBAY_GB`, `A1F83G8C2ARO7P`, `GB`. Channel-specific marketplace or region code |
@@ -362,3 +362,4 @@ The seller picks the channel. UI resolves category via `channel_category_mapping
 | Buyer PII | Not stored in v1 | Store full address | Keeps us out of Amazon's restricted roles and section 2 of the DPP for the whole of v1 |
 | Auth | Supabase Auth | Clerk | One vendor fewer; RLS uses `auth.uid()` natively |
 | Storefront | Later | v1 week 4 | Not load bearing for the core promise; revisit after the founding cohort |
+| Seller websites (18 Nov 2026) | `storefront` stays Wix's; Shopify and WooCommerce are their own channels (`shopify`, `woocommerce`), added by widening the channel check constraints | One `storefront` channel with the platform in `account_settings` | Push limits, poll schedules, kill switches and the connector registry are all keyed by channel, and the three platforms differ on every one of them; a seller may also run more than one kind of website. Wix keeps its slot so its connected sites need no data change |

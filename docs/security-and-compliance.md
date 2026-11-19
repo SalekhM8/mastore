@@ -200,6 +200,8 @@ Status: **in force** for every connector from the day it ships.
 | TikTok Shop | `Authorization` header | HMAC-SHA256 over `app_key + body` with the app secret per TikTok's webhook doc, constant-time compare, verify `timestamp` in payload within 5 minutes | `shop_id + type + timestamp + sha256(body)` |
 | Amazon SP-API | none (SQS) | Messages arrive via SQS, not HTTP. The SQS queue policy allows only Amazon's principal `437568002678`. Our poller (a scheduled job) reads with our own AWS credentials. Dedupe on `NotificationMetadata.NotificationId` | `NotificationId` |
 | Etsy | signing secret per Etsy webhook docs | HMAC verification per their spec, constant-time compare | `resource_url + event_type` |
+| Shopify | `X-Shopify-Hmac-Sha256` | Base64 HMAC-SHA256 of the raw body with the app's client secret, constant-time compare. Checked in the route before the receipt is stored, because Shopify requires a 401 for a bad signature (its privacy webhooks are tested for it); checked again in the ingest job. Install callback: hex HMAC of the sorted query with the client secret, and the `shop` must match `^[a-zA-Z0-9][a-zA-Z0-9-]*\.myshopify\.com$` and the store bound into the signed state | `topic + X-Shopify-Event-Id` |
+| WooCommerce | `X-WC-Webhook-Signature` | Base64 HMAC-SHA256 of the raw body with the webhook's secret. Mastore sets that secret when it creates the webhook: an HMAC of the store's address under `OAUTH_STATE_SECRET`, so it is derived again to verify and never stored. The key pair the site POSTs at connect is accepted only with a state Mastore signed, parked encrypted, and claimed by the browser that started the connection | `store + X-WC-Webhook-ID + X-WC-Webhook-Delivery-ID` |
 | pg_cron to /api/jobs/tick | `Authorization: Bearer` | Constant-time compare with `JOBS_CRON_SECRET` | n/a |
 
 Replay protection: the unique constraint on `channel_events` plus the timestamp window. A replay of an old event within the window is a duplicate, caught by the constraint. Outside the window it is rejected by the timestamp.
@@ -529,3 +531,4 @@ Everything above, plus:
 | Date | Change | By |
 |---|---|---|
 | 2026-09-09 | First version, written before the first line of application code | Salekh Mahmood |
+| 2026-11-18 | Shopify and WooCommerce webhook verification (§4). Shopify privacy webhooks: `customers/data_request` and `customers/redact` are acknowledged and their receipts deleted at once (Mastore holds no Shopify customer data); `shop/redact` is recorded in `deletion_requests` like an eBay account deletion. WooCommerce store addresses must be public HTTPS hosts; private and loopback addresses are refused after DNS resolution and redirects are never followed | Claude, for founder review |

@@ -1,0 +1,75 @@
+{
+  "data": {
+    "productVariants": {
+      "pageInfo": { "hasNextPage": true, "endCursor": "eyJsYXN0X2lkIjo0NTU2MzE2NzI2fQ==" },
+      "nodes": [
+        {
+          "id": "gid://shopify/ProductVariant/1001",
+          "title": "Blue / Large",
+          "sku": "TEE-BLU-L",
+          "price": "18.00",
+          "barcode": null,
+          "selectedOptions": [
+            { "name": "Colour", "value": "Blue" },
+            { "name": "Size", "value": "Large" }
+          ],
+          "inventoryItem": {
+            "id": "gid://shopify/InventoryItem/5001",
+            "tracked": true,
+            "inventoryLevel": {
+              "id": "gid://shopify/InventoryLevel/9001?inventory_item_id=5001",
+              "quantities": [{ "name": "available", "quantity": 7 }]
+            }
+          },
+          "product": {
+            "id": "gid://shopify/Product/2001",
+            "title": "Organic Tee",
+            "status": "ACTIVE",
+            "createdAt": "2026-10-01T10:00:00Z",
+            "variantsCount": { "count": 4 },
+            "featuredMedia": { "preview": { "image": { "url": "https://cdn.shopify.com/s/files/tee.jpg" } } }
+          }
+        },
+        {
+          "id": "gid://shopify/ProductVariant/1002",
+          "title": "Default Title",
+          "sku": "CANDLE-01",
+          "price": "9.99",
+          "barcode": "5012345678900",
+          "selectedOptions": [{ "name": "Title", "value": "Default Title" }],
+          "inventoryItem": { "id": "gid://shopify/InventoryItem/5002", "tracked": false, "inventoryLevel": null },
+          "product": {
+            "id": "gid://shopify/Product/2002",
+            "title": "Fig Candle",
+            "status": "DRAFT",
+            "createdAt": "2026-10-02T10:00:00Z",
+            "variantsCount": { "count": 1 },
+            "featuredMedia": null
+          }
+        },
+        {
+          "id": "gid://shopify/ProductVariant/1003",
+          "title": "Default Title",
+          "sku": "",
+          "price": "4.00",
+          "selectedOptions": [{ "name": "Title", "value": "Default Title" }],
+          "inventoryItem": { "id": "gid://shopify/InventoryItem/5003", "tracked": true, "inventoryLevel": null },
+          "product": {
+            "id": "gid://shopify/Product/2003",
+            "title": "Old Mug",
+            "status": "ARCHIVED",
+            "createdAt": "2025-01-02T10:00:00Z",
+            "variantsCount": { "count": 1 }
+          }
+        }
+      ]
+    }
+  },
+  "extensions": {
+    "cost": {
+      "requestedQueryCost": 312,
+      "actualQueryCost": 28,
+      "throttleStatus": { "maximumAvailable": 2000, "currentlyAvailable": 1972, "restoreRate": 100 }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": 509562969,
+  "order_id": 820982911946154508,
+  "created_at": "2026-11-18T10:00:00-05:00",
+  "note": "Changed mind",
+  "restock": true,
+  "refund_line_items": [
+    { "id": 104689539, "line_item_id": 866550311766439020, "quantity": 1, "restock_type": "return", "location_id": 487838322 },
+    { "id": 104689540, "line_item_id": 866550311766439021, "quantity": 1, "restock_type": "cancel", "location_id": 487838322 },
+    { "id": 104689541, "line_item_id": 866550311766439022, "quantity": 3, "restock_type": "no_restock", "location_id": null }
+  ]
+}

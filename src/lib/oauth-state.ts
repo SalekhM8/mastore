@@ -16,6 +16,8 @@ export interface OAuthState {
   readonly app?: boolean;
   /** The app's challenge (src/lib/app-connect.ts): only the app holding its verifier can finish. */
   readonly challenge?: string;
+  /** The seller's own store address (Shopify, WooCommerce), so the callback can only be for that store. */
+  readonly shop?: string;
 }
 
 const TTL_S = 10 * 60;
@@ -33,7 +35,7 @@ function sign(secret: string, payload: string): string {
 
 export function createOAuthState(
   secret: string,
-  input: { workspaceId: string; userId: string; channel: string; app?: boolean; challenge?: string },
+  input: { workspaceId: string; userId: string; channel: string; app?: boolean; challenge?: string; shop?: string },
   now: () => number = () => Math.floor(Date.now() / 1000),
 ): { state: string; nonce: string } {
   const nonce = b64url(randomBytes(16));
@@ -65,4 +67,26 @@ export function verifyOAuthState(
   if (typeof body.exp !== "number" || body.exp < now()) return { ok: false, reason: "expired" };
   if (!cookieNonce || !safeEqual(cookieNonce, body.nonce)) return { ok: false, reason: "nonce" };
   return { ok: true, state: body };
+}
+
+/**
+ * A state's signature and expiry, without the nonce cookie. Only for a request that cannot carry the
+ * cookie because the marketplace's server makes it (WooCommerce POSTs the new key pair itself). Such
+ * a request may only park something for the browser, which then completes it with the full check.
+ */
+export function readSignedState(
+  secret: string,
+  state: string,
+  now: () => number = () => Math.floor(Date.now() / 1000),
+): OAuthState | null {
+  const parts = state.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [payload, sig] = parts;
+  if (!safeEqual(sig, sign(secret, payload))) return null;
+  try {
+    const body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as OAuthState;
+    return typeof body.exp === "number" && body.exp >= now() && typeof body.nonce === "string" ? body : null;
+  } catch {
+    return null;
+  }
 }

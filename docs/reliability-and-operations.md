@@ -190,7 +190,7 @@ Nothing else. No signature verification, no business logic, no channel API calls
 - A viral TikTok item: 500 orders in 5 minutes = ~2 webhooks/s. Vercel handles this trivially. The ledger transaction per event is ~5 ms with the per-SKU row lock, so 500 events serialise in ~3 s. The outbox coalescing means other channels receive a handful of pushes, not 500.
 - `webhook_receipts` is partitioned by month and rows older than 90 days are dropped (body retained in the ledger's `external_ref` where it matters).
 
-The eBay marketplace account deletion challenge (`GET ?challenge_code=`) lives on the same route and is the one piece of logic in the request path: SHA-256 of `challengeCode + verificationToken + endpointURL`, returned as JSON.
+The eBay marketplace account deletion challenge (`GET ?challenge_code=`) lives on the same route and is one of two pieces of logic in the request path: SHA-256 of `challengeCode + verificationToken + endpointURL`, returned as JSON. The other is Shopify's signature (one HMAC over the body), checked before the insert because Shopify requires a 401 for an unsigned delivery.
 
 ---
 

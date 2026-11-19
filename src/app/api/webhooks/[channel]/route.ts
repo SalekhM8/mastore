@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { insertWebhookReceipt } from "@/db/webhook-events";
 import { CHANNELS } from "@/domain/channels/types";
-import { eventIdInBody } from "@/jobs/connectors";
+import { eventIdInBody, refuseUnsigned } from "@/jobs/connectors";
 import { runSoon } from "@/jobs/runner";
 import { processWebhookNow } from "@/jobs/webhook-ingest";
 import { env } from "@/lib/env";
@@ -16,8 +16,8 @@ export const maxDuration = 300;
  * job runner, return 200. Verification and all logic happen in the ingest job, after the response.
  * See docs/reliability-and-operations.md section 4.
  *
- * The one exception is eBay's marketplace account deletion challenge on GET, which must be
- * answered synchronously.
+ * The exceptions: eBay's marketplace account deletion challenge on GET, which must be answered
+ * synchronously, and Shopify's signature, which must be refused with a 401 before the ack.
  */
 
 const ChannelParam = z.enum([...CHANNELS, "stripe"]);
@@ -40,7 +40,8 @@ function headersToRecord(h: Headers): Record<string, string> {
 function externalEventId(channel: string, body: string, headers: Record<string, string>): string {
   // Wix sends a signed token, not JSON. Its retries may be signed afresh, so the id comes from what
   // the event says, not from the bytes.
-  const own = eventIdInBody(channel, body);
+  // Shopify and WooCommerce name the event in headers.
+  const own = eventIdInBody(channel, body, headers);
   if (own) return own;
   // Etsy stamps every delivery, retries included, with the same webhook-id.
   if (headers["webhook-id"]) return `${channel}:${headers["webhook-id"]}`;
@@ -100,6 +101,12 @@ export async function POST(request: Request, ctx: { params: Promise<{ channel: s
   const body = await request.text();
   if (body.length > 1_000_000) return new Response("payload too large", { status: 413 });
   const headers = headersToRecord(request.headers);
+  // Shopify must hear a 401 for an unsigned delivery (its privacy webhooks are tested for it), so its
+  // signature, one HMAC, is checked before anything is stored. Every other channel is checked later.
+  if (refuseUnsigned(channel, body, headers)) {
+    log.warn("unsigned webhook refused");
+    return new Response("unauthorised", { status: 401 });
+  }
   const sourceIp = headers["x-forwarded-for"]?.split(",")[0]?.trim() ?? null;
   const id = externalEventId(channel, body, headers);
 
