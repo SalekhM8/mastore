@@ -10,13 +10,30 @@ import { channelName } from "@/domain/channels/names";
 import type { Channel } from "@/domain/channels/types";
 import { type HealthState, nextHealthCheckAt } from "@/jobs/health";
 import { ACCOUNT_STATUS, describeImport, healthLine, type ImportStatus } from "@/lib/channel-status";
-import { canConnect } from "@/lib/launch";
+import { CONNECT, canConnect, shopAddressAsk } from "@/lib/launch";
 import { loadReview, waitingCount } from "@/lib/operations/review";
 import { instantUpdatesText, shopSettingsForm } from "@/lib/shop-settings";
 import { ukDateTime } from "@/lib/time";
 
-/** The marketplaces the web offers to connect, in its order. */
-const CONNECTABLE: Channel[] = ["ebay", "amazon", "etsy", "tiktok"];
+/**
+ * The marketplaces the web offers to connect, in its order and on its terms: each one this workspace
+ * can connect, and TikTok Shop as "Coming soon" until it can. Wix, Shopify and WooCommerce show only
+ * where canConnect allows them (founder and test workspaces for now).
+ */
+function connectList(exempt: boolean): MarketplacesResponse["connect"] {
+  return CONNECT.filter((c) => canConnect(c.channel, exempt) || c.channel === "tiktok").map((c) => ({
+    channel: c.channel,
+    channelName: channelName(c.channel),
+    available: canConnect(c.channel, exempt),
+    shopAddress: shopAddressAsk(c.channel),
+  }));
+}
+
+/** The address a store-address shop was connected with, to fill in when it is reconnected. */
+function shopOf(channel: Channel, externalId: string): string {
+  // Shopify keeps the myshopify.com domain; WooCommerce the address without https:// (src/connectors).
+  return channel === "woocommerce" ? `https://${externalId}` : externalId;
+}
 
 /** Marketplaces: the web's /app/channels, account by account, worded as there. */
 export async function marketplacesFor(
@@ -30,6 +47,7 @@ export async function marketplacesFor(
         id: string;
         channel: Channel;
         display_name: string;
+        external_account_id: string;
         status: string;
         sync_enabled: boolean;
         account_settings: Record<string, unknown>;
@@ -37,7 +55,7 @@ export async function marketplacesFor(
         last_outbound_at: Date | null;
       }[]
     >`
-      select id, channel, display_name, status, sync_enabled, account_settings, last_inbound_at, last_outbound_at
+      select id, channel, display_name, external_account_id, status, sync_enabled, account_settings, last_inbound_at, last_outbound_at
       from public.channel_accounts
       where workspace_id = ${workspaceId} and deleted_at is null
       order by created_at`,
@@ -47,6 +65,7 @@ export async function marketplacesFor(
     const health = a.account_settings.health as HealthState | undefined;
     const readiness = (a.account_settings.readiness as { items?: ReadinessItem[] } | undefined)?.items ?? [];
     const imp = a.account_settings.import as ImportStatus | undefined;
+    const ask = shopAddressAsk(a.channel);
     return {
       id: a.id,
       channel: a.channel,
@@ -54,6 +73,7 @@ export async function marketplacesFor(
       name: a.display_name,
       status: ACCOUNT_STATUS[a.status] ?? { label: a.status, tone: "neutral" },
       reconnect: a.status === "auth_revoked",
+      shopAddress: ask ? { ...ask, value: shopOf(a.channel, a.external_account_id) } : null,
       syncOn: a.sync_enabled,
       problems: health && !health.ok ? health.failed.map((f) => `Can't ${f.label}: ${f.message}`) : [],
       readiness: readiness
@@ -70,13 +90,7 @@ export async function marketplacesFor(
     isOwner,
     accounts,
     importedToCheck: toCheck,
-    connect: isOwner
-      ? CONNECTABLE.map((c) => ({
-          channel: c,
-          channelName: channelName(c),
-          available: canConnect(c, exempt),
-        }))
-      : [],
+    connect: isOwner ? connectList(exempt) : [],
   };
 }
 

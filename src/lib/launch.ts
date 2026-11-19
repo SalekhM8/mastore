@@ -47,3 +47,33 @@ export function connectable(exempt: boolean): { channel: Channel; name: string; 
     href: c.href,
   }));
 }
+
+/**
+ * Shopify and WooCommerce: every seller's store has its own address, asked for before the seller is
+ * sent there to approve Mastore. The same words on the web (/connect/[channel]/shop) and in the app.
+ * The connect start checks the address with the connector's own rule (`shopAddress`).
+ */
+export const SHOP_ADDRESS = {
+  shopify: {
+    title: "Connect Shopify",
+    description: "Shopify asks you to approve Mastore on your own store. Enter its address to go there.",
+    label: "Store address",
+    placeholder: "your-store.myshopify.com",
+    hint: "Your myshopify.com address, found in Shopify under Settings → Domains. Your store name on its own works too.",
+  },
+  woocommerce: {
+    title: "Connect WooCommerce",
+    description:
+      "WooCommerce asks you to approve Mastore on your own website. Enter your shop's address to go there; you will need to sign in to WordPress as an administrator.",
+    label: "Shop address",
+    placeholder: "https://www.your-shop.co.uk",
+    hint: "The address your shop is on. It must start with https:// (a secure site).",
+  },
+} as const satisfies Partial<
+  Record<Channel, { title: string; description: string; label: string; placeholder: string; hint: string }>
+>;
+
+/** The store-address question for a channel that asks one, else null. */
+export function shopAddressAsk(channel: string): (typeof SHOP_ADDRESS)[keyof typeof SHOP_ADDRESS] | null {
+  return channel === "shopify" || channel === "woocommerce" ? SHOP_ADDRESS[channel] : null;
+}

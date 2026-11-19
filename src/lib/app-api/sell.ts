@@ -9,7 +9,7 @@ import { db } from "@/db/client";
 import { isIsbn } from "@/domain/catalogue/requirements";
 import { channelName } from "@/domain/channels/names";
 import { isUnsynced, sellOnBadge, sellOnRow } from "@/domain/listings/sell-on";
-import { type ChannelPlan, lookupIsbnFor, planProduct } from "@/jobs/listing-plan";
+import { type ChannelPlan, lookupIsbnFor, needsCategory, planProduct } from "@/jobs/listing-plan";
 import { planAll, publishCell } from "@/lib/operations/publish-many";
 
 /** One shop's plan as the web's Sell on row shows it (src/components/app/SellEverywhere.tsx). */
@@ -27,6 +27,7 @@ function planView(p: ChannelPlan): SellOnPlan {
     accountName: p.accountName,
     categoryLabel: p.categoryLabel,
     category: p.category ? { id: p.category.id, name: p.category.name } : null,
+    needsCategory: needsCategory(p.channel),
     // As the web: 8 suggestions, and value lists capped (400 when only those are accepted, else 300).
     suggestions: p.suggestions.slice(0, 8).map((c) => ({ id: c.id, name: c.name })),
     canSearch: p.canSearch,

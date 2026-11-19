@@ -26,6 +26,11 @@ export interface ConnectTicket {
   readonly channel: string;
   /** SHA-256 of the app's verifier, base64url. */
   readonly challenge: string;
+  /**
+   * Shopify and WooCommerce: the store's address the owner typed in the app, already checked. Bound
+   * into the ticket so the start uses this one, never an address added to the link.
+   */
+  readonly shop?: string;
   readonly exp: number;
   readonly jti: string;
 }
@@ -54,7 +59,7 @@ function sign(secret: string, payload: string, label = LABEL): string {
 
 export function createConnectTicket(
   secret: string,
-  input: { workspaceId: string; userId: string; channel: string; challenge: string },
+  input: { workspaceId: string; userId: string; channel: string; challenge: string; shop?: string },
   now: () => number = () => Math.floor(Date.now() / 1000),
 ): string {
   const body: ConnectTicket = { ...input, exp: now() + TTL_S, jti: randomBytes(12).toString("base64url") };
@@ -78,7 +83,8 @@ export function verifyConnectTicket(
       typeof body.workspaceId !== "string" ||
       typeof body.userId !== "string" ||
       typeof body.channel !== "string" ||
-      !wellFormed(body.challenge)
+      !wellFormed(body.challenge) ||
+      (body.shop !== undefined && (typeof body.shop !== "string" || body.shop.length > 300))
     )
       return null;
     return body;
