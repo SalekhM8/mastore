@@ -12,8 +12,8 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
   const sp = await props.searchParams;
   const interval: Interval = sp.interval === "year" ? "year" : "month";
   const marketplaces = tiktokPublished()
-    ? "eBay, Amazon, Etsy, TikTok Shop, WooCommerce and Wix, on every plan. Shopify is coming soon, at no extra cost."
-    : "eBay, Amazon, Etsy, WooCommerce and Wix, on every plan. TikTok Shop and Shopify are coming soon, at no extra cost.";
+    ? "eBay, Amazon, Etsy, TikTok Shop, WooCommerce and Wix, on every plan."
+    : "eBay, Amazon, Etsy, WooCommerce and Wix, on every plan. TikTok Shop is coming soon, at no extra cost.";
 
   return (
     <SiteShell>

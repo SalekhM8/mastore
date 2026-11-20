@@ -88,7 +88,6 @@ export default function Home() {
             <ChannelChip key={c} channel={c} label />
           ))}
           {tiktok ? <ChannelChip channel="tiktok" label /> : <ComingSoonChip channel="tiktok" />}
-          <ComingSoonChip channel="shopify" />
         </div>
       </section>
 

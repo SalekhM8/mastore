@@ -23,9 +23,9 @@ export function canConnect(channel: Channel, exempt: boolean): boolean {
   if (channel === "storefront") return Boolean(env().WIX_APP_ID && env().WIX_APP_SECRET);
   // WooCommerce: open to every seller (journeys passed on a live store, 19 Nov 2026). Nothing to register.
   if (channel === "woocommerce") return true;
-  // Shopify: founder and test workspaces only. Its journeys passed on a dev store, but the Mastore app is
-  // still a development app, which Shopify lets only development stores install, until it has public
-  // distribution (App Store review, which needs the compliance webhooks).
+  // Shopify: founder and test workspaces only, and not mentioned on the site. Parked 20 Nov 2026: the App
+  // Store needs Shopify billing (not Stripe), install started from Shopify with OAuth first, and an
+  // embedded app. Until then a Shopify seller can only be set up by hand on a custom-distribution app.
   if (channel === "shopify") return exempt && Boolean(env().SHOPIFY_API_KEY && env().SHOPIFY_API_SECRET);
   return exempt;
 }
