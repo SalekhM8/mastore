@@ -53,6 +53,21 @@ describe("which emails are due", () => {
     ).not.toContain("over_limit_2026-11");
   });
 
+  it("card first: the setup-call offer goes out, but nothing about a trial that has not started", () => {
+    const waiting = { ...base, cardFirst: true };
+    expect(dueEmails(waiting, at(2 * H))).toEqual(["trial_day1_call"]);
+    expect(dueEmails({ ...waiting, sent: new Set(["trial_day1_call"]) }, at(2 * D))).toEqual([]);
+    expect(dueEmails(waiting, at(11 * D + H))).not.toContain("trial_ending");
+    expect(dueEmails(waiting, at(14 * D + H))).not.toContain("trial_ended");
+  });
+
+  it("card first: a trial running on a card still gets the setup call and the connect nudge", () => {
+    const started = { ...base, cardFirst: true, subscribed: true, trialEndsAt: new Date(created.getTime() + 7 * D) };
+    expect(dueEmails(started, at(2 * H))).toEqual(["trial_day1_call"]);
+    expect(dueEmails({ ...started, sent: new Set(["trial_day1_call"]) }, at(2 * D))).toEqual(["trial_day2_nudge"]);
+    expect(dueEmails(started, at(5 * D))).not.toContain("trial_ending");
+  });
+
   it("never emails billing-exempt workspaces and never repeats a sent email", () => {
     expect(dueEmails({ ...base, exempt: true }, at(2 * H))).toEqual([]);
     expect(dueEmails({ ...base, sent: new Set(["trial_day1_call"]) }, at(2 * H))).toEqual([]);

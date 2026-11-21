@@ -568,7 +568,7 @@ export function Welcome({
                     </div>
                   </div>
                   <p className="mt-4 t-small text-ink-3">
-                    Your first 14 days are free. Estimates from your answers, not promises.
+                    Your first 7 days are free. Estimates from your answers, not promises.
                   </p>
                 </>
               ) : null}

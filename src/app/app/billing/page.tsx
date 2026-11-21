@@ -35,7 +35,9 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
   const a = accessFor(billing, now, settings);
   const configured = billingConfigured();
   // The app only locks with billing switched on, so the notice shows exactly when the lock applies.
-  const locked = configured && a.kind === "locked";
+  // A new workspace that has not added its card yet: this page is its first step, not a lock.
+  const cardFirst = configured && a.kind === "locked" && a.reason === "card_first";
+  const locked = configured && a.kind === "locked" && !cardFirst;
   const plan = currentPlan(billing, now);
   const trial = trialRunning(billing, now);
   const orders = await ordersThisMonth(workspace.id, now);
@@ -83,13 +85,23 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <PageHeader
-        eyebrow="Account"
-        title="Billing"
-        description="Pick the plan that fits your orders. Change or cancel any time."
-      />
+      {cardFirst ? (
+        <PageHeader
+          eyebrow="Last step"
+          title="Start your 7 free days"
+          description="7 days free. Card needed to start, nothing taken until day 8, cancel any time. Pick the plan that fits your orders; you can change it whenever you like."
+        />
+      ) : (
+        <PageHeader
+          eyebrow="Account"
+          title="Billing"
+          description="Pick the plan that fits your orders. Change or cancel any time."
+        />
+      )}
       <ClearMessageParams />
       {done ? <TrackEvent name="plan_chosen" /> : null}
+      {/* Straight from the welcome (not each time the app sends a card-first seller back here): the sign-up. */}
+      {cardFirst && sp.welcome === "1" ? <TrackEvent name="signup" /> : null}
       {error ? <Notice kind="error">{error}</Notice> : null}
       {done ? (
         <Notice>
@@ -140,79 +152,81 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
         </Card>
       ) : null}
 
-      <Card>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="text-sm text-ink-2">Plan</div>
-            <div className="t-h4 text-ink">
-              {billing.exempt
-                ? "Founding account"
-                : subscribed
-                  ? PLANS[billing.plan].name
-                  : `${PLANS[plan].name} trial`}
+      {cardFirst ? null : (
+        <Card>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="text-sm text-ink-2">Plan</div>
+              <div className="t-h4 text-ink">
+                {billing.exempt
+                  ? "Founding account"
+                  : subscribed
+                    ? PLANS[billing.plan].name
+                    : `${PLANS[plan].name} trial`}
+              </div>
+              <p className="mt-2 text-sm text-ink">{describe(billing, now)}</p>
+              {afterTrial ? (
+                <p className="mt-2 text-sm text-ink">
+                  Your trial runs on {PLANS[TRIAL_PLAN].name} until {afterTrial.on}; then you move to{" "}
+                  {PLANS[billing.plan].name}
+                  {afterTrial.losses.length > 0
+                    ? `: you'll lose ${afterTrial.losses.map((l) => l.replace(/^The /, "the ")).join("; ")}.`
+                    : "."}
+                </p>
+              ) : null}
             </div>
-            <p className="mt-2 text-sm text-ink">{describe(billing, now)}</p>
-            {afterTrial ? (
-              <p className="mt-2 text-sm text-ink">
-                Your trial runs on {PLANS[TRIAL_PLAN].name} until {afterTrial.on}; then you move to{" "}
-                {PLANS[billing.plan].name}
-                {afterTrial.losses.length > 0
-                  ? `: you'll lose ${afterTrial.losses.map((l) => l.replace(/^The /, "the ")).join("; ")}.`
-                  : "."}
+            <Badge tone={billing.exempt ? "ok" : (TONE[billing.status] ?? "neutral")}>
+              {billing.exempt
+                ? "Founding"
+                : ({
+                    trialing: "Trial",
+                    active: "Active",
+                    past_due: "Payment failed",
+                    cancelled: "Cancelled",
+                    paused: "Paused",
+                  }[billing.status] ?? billing.status)}
+            </Badge>
+          </div>
+          <div className="mt-6">
+            <div className="flex justify-between t-small text-ink-2">
+              <span>Orders this month</span>
+              <span className="tnum">
+                {u.used}
+                {u.limit !== null ? ` of ${u.limit.toLocaleString("en-GB")}` : ""}
+              </span>
+            </div>
+            {u.limit !== null ? (
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-sunk">
+                <div
+                  className={`h-full rounded-full ${u.kind === "over" ? "bg-bad" : u.kind === "near" ? "bg-orange-600" : "bg-ok"}`}
+                  style={{ width: `${Math.min(100, Math.round((u.used / u.limit) * 100))}%` }}
+                />
+              </div>
+            ) : null}
+            {u.kind === "over" ? (
+              <p className="mt-2 t-small text-ink">
+                You are over this plan's limit. Sync carries on as normal; please move to{" "}
+                {u.next ? u.next.name : "a bigger plan"} below.
               </p>
             ) : null}
           </div>
-          <Badge tone={billing.exempt ? "ok" : (TONE[billing.status] ?? "neutral")}>
-            {billing.exempt
-              ? "Founding"
-              : ({
-                  trialing: "Trial",
-                  active: "Active",
-                  past_due: "Payment failed",
-                  cancelled: "Cancelled",
-                  paused: "Paused",
-                }[billing.status] ?? billing.status)}
-          </Badge>
-        </div>
-        <div className="mt-6">
-          <div className="flex justify-between t-small text-ink-2">
-            <span>Orders this month</span>
-            <span className="tnum">
-              {u.used}
-              {u.limit !== null ? ` of ${u.limit.toLocaleString("en-GB")}` : ""}
-            </span>
-          </div>
-          {u.limit !== null ? (
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-sunk">
-              <div
-                className={`h-full rounded-full ${u.kind === "over" ? "bg-bad" : u.kind === "near" ? "bg-orange-600" : "bg-ok"}`}
-                style={{ width: `${Math.min(100, Math.round((u.used / u.limit) * 100))}%` }}
-              />
-            </div>
+          {!configured ? (
+            <p className="mt-4 t-small text-ink-2">Billing is not switched on in this environment.</p>
           ) : null}
-          {u.kind === "over" ? (
-            <p className="mt-2 t-small text-ink">
-              You are over this plan's limit. Sync carries on as normal; please move to{" "}
-              {u.next ? u.next.name : "a bigger plan"} below.
+          {configured && row?.stripe_customer_id && owner ? (
+            <form action={openPortal} className="mt-6">
+              <Button type="submit" tone={billing.status === "paused" ? "primary" : "tertiary"}>
+                {billing.status === "paused" ? "Resume, update card or cancel" : "Card, invoices and cancellation"}
+              </Button>
+            </form>
+          ) : null}
+          {!owner ? (
+            <p className="mt-4 t-small text-ink-2">
+              Only the workspace owner{askOwner ? ` (${askOwner})` : ""} can change billing.
             </p>
           ) : null}
-        </div>
-        {!configured ? (
-          <p className="mt-4 t-small text-ink-2">Billing is not switched on in this environment.</p>
-        ) : null}
-        {configured && row?.stripe_customer_id && owner ? (
-          <form action={openPortal} className="mt-6">
-            <Button type="submit" tone={billing.status === "paused" ? "primary" : "tertiary"}>
-              {billing.status === "paused" ? "Resume, update card or cancel" : "Card, invoices and cancellation"}
-            </Button>
-          </form>
-        ) : null}
-        {!owner ? (
-          <p className="mt-4 t-small text-ink-2">
-            Only the workspace owner{askOwner ? ` (${askOwner})` : ""} can change billing.
-          </p>
-        ) : null}
-      </Card>
+        </Card>
+      )}
 
       {canChoose ? (
         <section className="mt-10">
@@ -252,9 +266,11 @@ export default async function BillingPage(props: PageProps<"/app/billing">) {
           />
           {!subscribed ? (
             <p className="mt-4 t-small text-ink-2">
-              {trialEndsOn
-                ? `Whatever is left of your 14-day trial carries over: you keep ${PLANS[TRIAL_PLAN].name}'s features until ${trialEndsOn}, and nothing is charged until then.`
-                : "Stripe takes the first payment when you confirm."}
+              {cardFirst
+                ? "7 days free. Card needed to start, nothing taken until day 8, cancel any time."
+                : trialEndsOn
+                  ? `Whatever is left of your 14-day trial carries over: you keep ${PLANS[TRIAL_PLAN].name}'s features until ${trialEndsOn}, and nothing is charged until then.`
+                  : "Stripe takes the first payment when you confirm."}
             </p>
           ) : null}
         </section>

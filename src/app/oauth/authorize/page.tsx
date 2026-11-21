@@ -76,6 +76,11 @@ export default async function AuthorizePage(props: PageProps<"/oauth/authorize">
         body: "has no active plan. Choose a plan, then add the connector again.",
         link: "Choose a plan",
       },
+      card_first: {
+        title: "Start your free week first",
+        body: "hasn't started its 7 free days yet. Add a card on the Billing page (nothing is taken until day 8), then add the connector again.",
+        link: "Start your free week",
+      },
       trial_over: {
         title: "Your Mastore trial has ended",
         body: "has no plan yet. Choose a plan, then add the connector again.",

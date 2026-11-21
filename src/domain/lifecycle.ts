@@ -29,6 +29,11 @@ export interface LifecycleFacts {
   readonly connectedMarketplaces: number;
   readonly ordersThisMonth: number;
   readonly sent: ReadonlySet<string>;
+  /**
+   * settings.card_first: made since the card-first change, so its trial starts with a card (a
+   * subscription in Stripe's trial) rather than without one.
+   */
+  readonly cardFirst?: boolean;
   /** settings.billing_past_due_since: when the current unpaid spell began. */
   readonly pastDueSince?: Date | null;
 }
@@ -51,16 +56,21 @@ export function dueEmails(f: LifecycleFacts, now: Date): LifecycleKind[] {
   if (f.exempt) return [];
   const out: LifecycleKind[] = [];
   const c = f.createdAt.getTime();
-  const inTrial = !f.subscribed && f.status === "trialing";
+  // A card-first trial is a subscription in Stripe's trial; before the card it has not started.
+  const inTrial = f.status === "trialing" && (f.cardFirst ? true : !f.subscribed);
+  const trialStarted = !f.cardFirst || f.subscribed;
 
   if (inTrial && within(now, c + 2 * H, c + 3 * D)) out.push("trial_day1_call");
-  if (inTrial && f.connectedMarketplaces < 2 && within(now, c + 2 * D, c + 5 * D)) out.push("trial_day2_nudge");
+  if (inTrial && trialStarted && f.connectedMarketplaces < 2 && within(now, c + 2 * D, c + 5 * D))
+    out.push("trial_day2_nudge");
   if (f.status === "trialing" && within(now, c + 10 * D, c + 13 * D)) out.push("trial_day10_question");
 
   if (f.trialEndsAt) {
     const e = f.trialEndsAt.getTime();
-    if (!f.subscribed && within(now, e - 3 * D, e)) out.push("trial_ending");
-    if (!f.subscribed && within(now, e, e + 7 * D)) out.push("trial_ended");
+    // "Choose a plan before your trial ends" is for the no-card trial only: a card-first trial rolls
+    // into the plan chosen at the start, and one that never added a card never started.
+    if (!f.cardFirst && !f.subscribed && within(now, e - 3 * D, e)) out.push("trial_ending");
+    if (!f.cardFirst && !f.subscribed && within(now, e, e + 7 * D)) out.push("trial_ended");
     if (f.subscribed && f.status === "active" && within(now, e + 30 * D, e + 37 * D)) out.push("paid_day30_question");
   }
 

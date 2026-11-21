@@ -4,7 +4,7 @@ export const metadata = { title: "Terms of service" };
 
 export default function TermsPage() {
   return (
-    <Prose eyebrow="Legal" title="Terms of service" updated="18 September 2026">
+    <Prose eyebrow="Legal" title="Terms of service" updated="22 November 2026">
       <p>
         These terms govern your use of Mastore HQ ("Mastore", "the service"), provided by Salekh Ventures Ltd, company
         number 16500570, registered office 66 Gladstone Road, Sparkbrook, Birmingham, England, B11 1LW ("we", "us"). By
@@ -42,10 +42,11 @@ export default function TermsPage() {
           can be paid monthly or yearly.
         </li>
         <li>
-          The free trial lasts 14 days from sign-up and includes the Growth plan. No payment card is needed to start.
-          Nothing is charged before the trial ends; if you have not chosen a plan by then, the app pauses and stock
-          stays in sync for 7 more days, then sync stops until you choose one. Your data and listings are kept as they
-          are.
+          The free trial lasts 7 days and includes the Growth plan. To start it you choose a plan and add a payment
+          card; nothing is charged during the trial. On day 8 the plan you chose starts and your card is charged, unless
+          you cancel before then. Workspaces created before 22 November 2026 keep the trial they started with: 14 days
+          from sign-up with no card needed, after which, if no plan has been chosen, the app pauses and stock stays in
+          sync for 7 more days, then sync stops until you choose one. Your data and listings are kept as they are.
         </li>
         <li>
           Each plan includes a number of orders a calendar month (UK time). An order is one purchase on a connected

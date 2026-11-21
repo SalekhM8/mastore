@@ -13,6 +13,7 @@ import { NEW_ITEMS_PER_MONTH, ORDERS_PER_MONTH, volume, welcomeCategory } from "
 import { sendEmail } from "@/lib/email";
 import { SIGNUP_SOURCE_COOKIE } from "@/lib/google-sign-in";
 import { PENDING_CONNECT_COOKIE } from "@/lib/pending-connect";
+import { billingConfigured } from "@/lib/stripe";
 import { currentUser, supabaseServer } from "@/lib/supabase/server";
 import { recordUsage } from "@/lib/usage";
 
@@ -71,6 +72,13 @@ export async function createWorkspace(formData: FormData): Promise<void> {
     p_slug: slugify(parsed.data.name),
   });
   if (error) redirect(`/app/onboarding?error=${encodeURIComponent("Could not create the workspace. Try again.")}`);
+  // Card first: a workspace made from now on starts its 7 free days by adding a card on Billing, and
+  // nothing else in the app opens until it has (domain/billing.ts cardFirstPending). Workspaces made
+  // before this keep the trial they started with.
+  if (typeof id === "string") {
+    await db()`update public.workspaces set settings = settings || ${JSON.stringify({ card_first: true })}::jsonb
+      where id = ${id}`;
+  }
   // The number is the seller's own contact detail: kept on their account, not on the workspace, so
   // team members they invite later never see it. Failing to save it does not stop them getting in.
   // setup_started_at starts the "fully synced" countdown on Marketplaces.
@@ -132,8 +140,10 @@ export async function createWorkspace(formData: FormData): Promise<void> {
       }).then(() => undefined),
     );
   }
+  // The card comes first: 7 days free, nothing taken until day 8. Billing sends the seller on to their
+  // marketplaces (or to a waiting app-store install) once Stripe has the card (billing/started).
+  if (billingConfigured()) redirect("/app/billing?start=1&welcome=1");
   // A shop install started in a marketplace's app store is waiting: confirm it first.
   if ((await cookies()).get(PENDING_CONNECT_COOKIE)?.value) redirect("/connect/confirm?welcome=1");
-  // No card to start: the trial is free for 14 days and the seller picks a plan on Billing when ready.
   redirect("/app/channels?welcome=1");
 }

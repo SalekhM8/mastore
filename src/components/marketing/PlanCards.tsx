@@ -43,7 +43,7 @@ export function PlanCards({
               {isCurrent ? (
                 <span className="tag bg-ink text-white">Your plan</span>
               ) : id === highlight && !current ? (
-                <span className="tag bg-orange-100 text-orange-600">Free for 14 days</span>
+                <span className="tag bg-orange-100 text-orange-600">7 days free</span>
               ) : null}
             </div>
             <div className="mt-4 flex items-end gap-2">

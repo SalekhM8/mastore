@@ -75,8 +75,9 @@ export async function myWorkspaces(): Promise<{ id: string; name: string }[]> {
  * The signed-in user and their first workspace. Redirects to sign-in or onboarding when
  * either is missing. Every page under /app starts here.
  *
- * With Stripe configured, a workspace without a card after its trial, or with an unpaid or
- * cancelled subscription, is sent to the Billing page. The Billing page itself passes `gate: false`.
+ * With Stripe configured, a workspace without a card after its trial, a new workspace that has not
+ * added its card yet (card first), or one with an unpaid or cancelled subscription, is sent to the
+ * Billing page. The Billing page itself passes `gate: false`.
  */
 export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<WorkspaceContext> {
   const user = await currentUser();
@@ -86,7 +87,8 @@ export async function requireWorkspace(opts: { gate?: boolean } = {}): Promise<W
   const billing = billingState(row);
   if (opts.gate !== false && billingConfigured()) {
     const a = accessFor(billing, new Date(), row.settings);
-    if (a.kind === "locked") redirect("/app/billing?locked=1");
+    // A new workspace starts its trial by adding a card: the Billing page is its first step.
+    if (a.kind === "locked") redirect(a.reason === "card_first" ? "/app/billing?start=1" : "/app/billing?locked=1");
   }
   return {
     userId: user.id,

@@ -23,7 +23,8 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
           Pay for your <span className="em">orders,</span> not your channels.
         </h1>
         <p className="mt-4 max-w-xl text-[17px] text-ink-2">
-          Every plan includes every marketplace we support. Start with 14 days of Growth, free, no card needed.
+          Every plan includes every marketplace we support. 7 days free. Card needed to start, nothing taken until day
+          8, cancel any time.
         </p>
 
         <div className="mt-10 mb-6">
@@ -58,7 +59,7 @@ export default async function PricingPage(props: PageProps<"/pricing">) {
             ["Do you take a cut of sales?", "No. A flat monthly or yearly price. Your sales are yours."],
             [
               "What happens when the trial ends?",
-              "Choose a plan any time during the 14 days and nothing changes. If you don't, the app pauses and stock stays in sync for 7 more days, then sync stops until you choose one. Your listings stay exactly where they are.",
+              "You choose your plan and add a card when you start, and nothing is taken for 7 days. On day 8 your plan starts and the first payment is taken. Cancel before then and you pay nothing. Your listings stay exactly where they are either way.",
             ],
             [
               "What happens to my listings if I leave?",
