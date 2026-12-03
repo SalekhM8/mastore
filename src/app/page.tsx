@@ -77,7 +77,7 @@ export default function Home() {
         </p>
         <div className="mt-10 flex flex-wrap gap-3">
           <ButtonLink href="/signup">
-            Start free for 14 days <IconArrowRight size={18} />
+            Start free for 7 days <IconArrowRight size={18} />
           </ButtonLink>
           <ButtonLink href="/pricing" tone="secondary">
             See pricing <IconArrowRight size={18} />
@@ -131,7 +131,7 @@ export default function Home() {
 
       <section className="mx-auto w-full max-w-6xl px-6 pt-8">
         <CtaBanner
-          eyebrow="From £25 a month · 14 days free"
+          eyebrow="From £25 a month · 7 days free"
           title={
             <>
               List once.

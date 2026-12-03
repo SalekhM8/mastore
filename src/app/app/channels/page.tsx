@@ -47,6 +47,8 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
   const notice = typeof sp.notice === "string" ? sp.notice : null;
   const error = typeof sp.error === "string" ? sp.error : null;
   const welcome = sp.welcome === "1";
+  // Back from Stripe with a card: the card-first trial has just started.
+  const started = sp.started === "1";
   const supabase = await supabaseServer();
   const { data: accounts } = await supabase
     .from("channel_accounts")
@@ -102,10 +104,13 @@ export default async function ChannelsPage(props: PageProps<"/app/channels">) {
       {/* For ad optimisation, once each: the first marketplace connected, then the second (activation). */}
       {notice && justConnected === 1 ? <TrackEvent name="connected" /> : null}
       {notice && justConnected === 2 ? <TrackEvent name="activated" /> : null}
-      {welcome ? (
+      {started ? <TrackEvent name="plan_chosen" /> : null}
+      {welcome || started ? (
         <Notice kind="info">
-          Welcome to Mastore. Your 14-day trial has started, no card needed. Connect the marketplace you sell on most
-          first, then a second one: that is when stock starts staying in sync.
+          {started
+            ? "Welcome to Mastore. Your 7 free days have started and nothing is taken until day 8."
+            : "Welcome to Mastore."}{" "}
+          Connect the marketplace you sell on most first, then a second one: that is when stock starts staying in sync.
         </Notice>
       ) : null}
       {notice ? <Notice>{notice}</Notice> : null}

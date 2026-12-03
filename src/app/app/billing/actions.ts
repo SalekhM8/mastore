@@ -5,7 +5,7 @@ import { z } from "zod";
 import { applySubscription, getWorkspaceBilling, setStripeCustomer } from "@/db/billing";
 import { logActivity } from "@/db/ops";
 import { closureDeletesAt, closureRequestedAt } from "@/domain/account";
-import { changeTerms, fromStripeStatus } from "@/domain/billing";
+import { CARD_FIRST_TRIAL_DAYS, cardFirstPending, changeTerms, fromStripeStatus } from "@/domain/billing";
 import { PLANS } from "@/domain/plans";
 import { env } from "@/lib/env";
 import { withContext } from "@/lib/log";
@@ -13,6 +13,7 @@ import { enforceCurrentPlan } from "@/lib/operations/plan";
 import { billingConfigured, priceIdFor, stripe } from "@/lib/stripe";
 import { requireOwner } from "@/lib/workspace";
 
+/** The no-card trial that workspaces made before card first still run on. */
 const TRIAL_DAYS = 14;
 
 const Choice = z.object({
@@ -59,8 +60,9 @@ async function customerFor(workspaceId: string, name: string, email: string | nu
 }
 
 /**
- * Starts a subscription on the chosen plan through Stripe Checkout. Whatever is left of the
- * workspace's own 14-day trial carries over, so choosing a plan early never shortens it and
+ * Starts a subscription on the chosen plan through Stripe Checkout, card always taken. A card-first
+ * workspace (made since the change) starts its 7 free days here. An older workspace carries over
+ * whatever is left of its no-card 14-day trial, so choosing a plan early never shortens it and
  * choosing late never restarts it. Nothing is charged until the trial ends.
  */
 export async function startCheckout(formData: FormData): Promise<void> {
@@ -74,8 +76,13 @@ export async function startCheckout(formData: FormData): Promise<void> {
   if (billing.subscriptionId && billing.status !== "cancelled") redirect("/app/billing");
   const log = withContext({ workspaceId: workspace.id, channel: "stripe" });
   const customer = await customerFor(workspace.id, workspace.name, email);
+  // Card first: the trial starts now, with the card, and runs 7 days. A workspace from before keeps
+  // whatever is left of the trial it started without a card.
+  const first = cardFirstPending(billing, (await getWorkspaceBilling(workspace.id))?.settings);
   const remainingMs = billing.trialEndsAt ? new Date(billing.trialEndsAt).getTime() - Date.now() : 0;
-  const trialDays = Math.min(TRIAL_DAYS, Math.max(0, Math.ceil(remainingMs / 86_400_000)));
+  const trialDays = first
+    ? CARD_FIRST_TRIAL_DAYS
+    : Math.min(TRIAL_DAYS, Math.max(0, Math.ceil(remainingMs / 86_400_000)));
   const base = env().APP_URL;
   let url: string | null = null;
   try {
@@ -91,8 +98,12 @@ export async function startCheckout(formData: FormData): Promise<void> {
         ...(trialDays >= 1 ? { trial_period_days: trialDays } : {}),
       },
       metadata: { workspace_id: workspace.id },
-      success_url: `${base}/app/billing?done=${choice.plan}`,
-      cancel_url: `${base}/app/billing`,
+      // A first card goes straight on to the seller's marketplaces, via a page that reads the new
+      // subscription from Stripe so the seller is not sent back here before the webhook lands.
+      success_url: first
+        ? `${base}/app/billing/started?session_id={CHECKOUT_SESSION_ID}`
+        : `${base}/app/billing?done=${choice.plan}`,
+      cancel_url: `${base}/app/billing${first ? "?start=1" : ""}`,
     });
     url = session.url;
   } catch (e) {

@@ -61,7 +61,9 @@ export async function runSyncStop(
     const s = w.settings ?? {};
     const a = accessFor(billingState(w), now, s);
     const lockedSince = typeof s.billing_locked_since === "string" ? new Date(s.billing_locked_since) : null;
-    const step = syncStopStep({ locked: a.kind === "locked", lockedSince, stopped: "sync_stopped_at" in s, now });
+    // A new workspace waiting for its card has nothing syncing yet: no countdown and no email.
+    const locked = a.kind === "locked" && a.reason !== "card_first";
+    const step = syncStopStep({ locked, lockedSince, stopped: "sync_stopped_at" in s, now });
     if (step === "warn") {
       await startSyncStopCountdown(w.id, now);
       const stopsOn = syncStopsAt(now);

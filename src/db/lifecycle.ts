@@ -17,6 +17,7 @@ export interface LifecycleRow {
   connected: number;
   sent: string[];
   past_due_since: string | null;
+  card_first: boolean;
 }
 
 /**
@@ -34,7 +35,8 @@ export async function lifecycleCandidates(now: Date): Promise<LifecycleRow[]> {
            (select count(*)::int from public.channel_accounts a
              where a.workspace_id = w.id and a.deleted_at is null and a.status = 'healthy') as connected,
            coalesce((select array_agg(e.kind) from public.email_sends e where e.workspace_id = w.id), '{}') as sent,
-           w.settings->>'billing_past_due_since' as past_due_since
+           w.settings->>'billing_past_due_since' as past_due_since,
+           coalesce((w.settings->>'card_first')::boolean, false) as card_first
     from public.workspaces w
     where w.deleted_at is null
       and coalesce((w.feature_flags->>'billing_exempt')::boolean, false) = false

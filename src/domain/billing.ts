@@ -86,10 +86,27 @@ export function accessFor(
   now: Date,
   settings: Readonly<Record<string, unknown>> | null | undefined,
 ): Access {
+  if (cardFirstPending(state, settings)) return { kind: "locked", reason: "card_first" };
   const closing = closureRequestedAt(settings ?? null);
   if (closing && !closureDue(closing, now)) return { kind: "ok" };
   const since = settings?.billing_past_due_since;
   return access(state, now, typeof since === "string" ? new Date(since) : null);
+}
+
+/** The free trial for a workspace that must add a card before anything else (settings.card_first). */
+export const CARD_FIRST_TRIAL_DAYS = 7;
+
+/**
+ * A workspace made since the card-first change (settings.card_first) that has not started its trial
+ * with a card yet. Nothing in the app is open to it until it does; the Billing page is its first step.
+ * Founder and test (exempt) workspaces never wait. A subscription that later ends is the ordinary
+ * "cancelled" lock, not this.
+ */
+export function cardFirstPending(
+  state: BillingState,
+  settings: Readonly<Record<string, unknown>> | null | undefined,
+): boolean {
+  return settings?.card_first === true && !state.exempt && !state.subscriptionId && state.status === "trialing";
 }
 
 /** Once the app locks, stock stays in sync this long, then sync stops until there is a plan again. */
@@ -118,7 +135,11 @@ export function syncStopStep(input: {
 export type Access =
   | { readonly kind: "ok" }
   | { readonly kind: "needs_card"; readonly trialEndsAt: string | null }
-  | { readonly kind: "locked"; readonly reason: "trial_over" | "past_due" | "cancelled" | "paused" };
+  | {
+      readonly kind: "locked";
+      /** card_first: a new workspace that has not added its card yet, so its trial has not started. */
+      readonly reason: "card_first" | "trial_over" | "past_due" | "cancelled" | "paused";
+    };
 
 /** Stripe's subscription.status to ours. Anything unknown is treated as unpaid, never as paid. */
 export function fromStripeStatus(s: string): BillingStatus {

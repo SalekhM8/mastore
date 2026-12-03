@@ -29,7 +29,12 @@ function workspaceIdFrom(meta: Stripe.Metadata | null | undefined): string | nul
   return typeof v === "string" && v.length > 0 ? v : null;
 }
 
-async function applyFromSubscription(sub: Stripe.Subscription, now: Date): Promise<string | null> {
+/**
+ * Stores what a Stripe subscription says about its workspace. Also called straight after a first
+ * checkout (app/billing/started), so a card-first seller is in before the webhook lands; the
+ * webhook then applies the same state again, which changes nothing.
+ */
+export async function applyFromSubscription(sub: Stripe.Subscription, now: Date): Promise<string | null> {
   const customer = customerId(sub.customer);
   const wsFromMeta = workspaceIdFrom(sub.metadata);
   let workspaceId = wsFromMeta;

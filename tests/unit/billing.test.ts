@@ -3,6 +3,8 @@ import {
   access,
   accessFor,
   type BillingState,
+  CARD_FIRST_TRIAL_DAYS,
+  cardFirstPending,
   changeTerms,
   currentPlan,
   describe as describeState,
@@ -55,6 +57,30 @@ describe("billing access", () => {
       reason: "paused",
     });
     expect(access({ ...base, status: "cancelled", exempt: true }, NOW)).toEqual({ kind: "ok" });
+  });
+  it("a card-first workspace with no card is locked until it adds one; older trials are not", () => {
+    const first = { card_first: true };
+    expect(accessFor(base, NOW, first)).toEqual({ kind: "locked", reason: "card_first" });
+    expect(cardFirstPending(base, first)).toBe(true);
+    // A workspace from before card first keeps its no-card trial.
+    expect(accessFor(base, NOW, {})).toEqual({ kind: "needs_card", trialEndsAt: base.trialEndsAt });
+    expect(accessFor(base, NOW, null)).toEqual({ kind: "needs_card", trialEndsAt: base.trialEndsAt });
+  });
+  it("a card-first workspace is in once Stripe has its trial subscription", () => {
+    const first = { card_first: true };
+    const started = { ...base, subscriptionId: "sub_1" };
+    expect(cardFirstPending(started, first)).toBe(false);
+    expect(accessFor(started, NOW, first)).toEqual({ kind: "ok" });
+  });
+  it("card first never blocks an exempt workspace, and an ended subscription is the ordinary lock", () => {
+    const first = { card_first: true };
+    expect(accessFor({ ...base, exempt: true }, NOW, first)).toEqual({ kind: "ok" });
+    expect(accessFor({ ...base, status: "cancelled" }, NOW, first)).toEqual({ kind: "locked", reason: "trial_over" });
+    // Only a real true counts.
+    expect(accessFor(base, NOW, { card_first: "yes" }).kind).toBe("needs_card");
+  });
+  it("the card-first trial is 7 days", () => {
+    expect(CARD_FIRST_TRIAL_DAYS).toBe(7);
   });
   it("maps Stripe statuses conservatively", () => {
     expect(fromStripeStatus("trialing")).toBe("trialing");

@@ -38,6 +38,7 @@ export async function runLifecycleEmails(now = new Date()): Promise<{ sent: numb
         ordersThisMonth: orders,
         sent: new Set(w.sent),
         pastDueSince: w.past_due_since ? new Date(w.past_due_since) : null,
+        cardFirst: w.card_first,
       },
       now,
     );
