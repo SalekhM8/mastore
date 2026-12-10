@@ -1,0 +1,27 @@
+name: Production smoke check
+
+# After Vercel reports a successful production deploy, check the live site really serves that
+# commit, the key pages load, and Stripe will open a checkout page (created, then expired at once).
+# The Stripe step runs only when the STRIPE_SMOKE_KEY secret is set.
+on:
+  deployment_status:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Smoke check mastorehq.com
+        env:
+          BASE_URL: https://mastorehq.com
+          EXPECTED_SHA: ${{ github.event.deployment.sha }}
+          STRIPE_SMOKE_KEY: ${{ secrets.STRIPE_SMOKE_KEY }}
+        run: node scripts/smoke.mjs

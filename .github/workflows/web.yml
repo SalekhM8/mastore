@@ -1,0 +1,73 @@
+name: Web app
+
+# Every pull request and every push to the production branch runs the same checks a human would:
+# lint, typecheck, unit and connector tests, a production build, and the database tests against a
+# throwaway local Supabase (never the hosted project). A red check means do not merge.
+on:
+  pull_request:
+  push:
+    branches: [release/app-launch]
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Throwaway values so the app's env check passes in CI. Nothing here reaches a real service.
+  NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
+  SUPABASE_SERVICE_ROLE_KEY: ci-service-key
+  DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+  CREDENTIALS_MASTER_KEY: Y2ktb25seS1rZXktbm90LXVzZWQtYW55d2hlcmUtMDEyMzQ1Njc4OQ==
+  OAUTH_STATE_SECRET: Y2ktb25seS1zdGF0ZS1zZWNyZXQtbm90LXVzZWQtMDEyMzQ1Njc4OQ==
+  APP_URL: http://localhost:3000
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  checks:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint (Biome)
+        run: pnpm lint
+      - name: Generate Next route types
+        run: pnpm exec next typegen
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit and connector tests
+        run: pnpm exec vitest run tests/unit tests/contract
+      - name: Production build
+        run: pnpm build
+
+  database:
+    name: Database tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Start local Supabase (migrations and seed)
+        run: pnpm exec supabase start -x studio,logflare,vector,imgproxy,edge-runtime,realtime,storage-api,mailpit,postgres-meta,supavisor
+      - name: Database tests
+        run: pnpm test:db
+      - name: Stop Supabase
+        if: always()
+        run: pnpm exec supabase stop --no-backup
