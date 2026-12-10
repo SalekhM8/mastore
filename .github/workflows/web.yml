@@ -14,13 +14,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Throwaway values so the app's env check passes in CI. Nothing here reaches a real service.
+  # Throwaway values so the app's env check passes in CI (the master key is 32 random bytes, as the
+  # app requires). Nothing here reaches a real service.
   NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
   NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
   SUPABASE_SERVICE_ROLE_KEY: ci-service-key
   DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
-  CREDENTIALS_MASTER_KEY: Y2ktb25seS1rZXktbm90LXVzZWQtYW55d2hlcmUtMDEyMzQ1Njc4OQ==
-  OAUTH_STATE_SECRET: Y2ktb25seS1zdGF0ZS1zZWNyZXQtbm90LXVzZWQtMDEyMzQ1Njc4OQ==
+  CREDENTIALS_MASTER_KEY: vzbgPgCYtDhe672Sn6NkTYPDf3NeCeNfxtCXDQLSlcA=
+  OAUTH_STATE_SECRET: gXJBkL7I76GQeCWbZjo8ECTVtv4SpyTiTdN2umDMm5E=
   APP_URL: http://localhost:3000
   NEXT_TELEMETRY_DISABLED: "1"
 
