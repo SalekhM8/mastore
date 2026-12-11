@@ -5,7 +5,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { db, json } from "@/db/client";
+import { markCardFirst } from "@/db/billing";
+import { db } from "@/db/client";
 import { cleanSource } from "@/domain/attribution";
 import { contactPhone } from "@/domain/phone";
 import { sellsOn, sellsOnLabels } from "@/domain/sells-on";
@@ -75,12 +76,7 @@ export async function createWorkspace(formData: FormData): Promise<void> {
   // Card first: a workspace made from now on starts its 7 free days by adding a card on Billing, and
   // nothing else in the app opens until it has (domain/billing.ts cardFirstPending). Workspaces made
   // before this keep the trial they started with.
-  if (typeof id === "string") {
-    // json(): a string parameter cast to ::jsonb is stored as a JSON string, which turns settings into an array.
-    const sql = db();
-    await sql`update public.workspaces set settings = settings || ${json(sql, { card_first: true })}
-      where id = ${id}`;
-  }
+  if (typeof id === "string") await markCardFirst(id);
   // The number is the seller's own contact detail: kept on their account, not on the workspace, so
   // team members they invite later never see it. Failing to save it does not stop them getting in.
   // setup_started_at starts the "fully synced" countdown on Marketplaces.
