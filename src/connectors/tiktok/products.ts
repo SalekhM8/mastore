@@ -34,6 +34,30 @@ export interface Snapshot {
 const REJECTED_BADGE = "Rejected by TikTok";
 
 /**
+ * TikTok's review text arrives as HTML with policy links and boilerplate ("For more details...",
+ * "To learn about best practices, click here"). Keep the first few plain sentences that say what is
+ * wrong or what to change, without tags, links or the pointers to TikTok's help pages.
+ */
+function readable(text: string, max: number): string[] {
+  const plain = text
+    .replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, " ")
+    .replace(/<br\s*\/?>/gi, ". ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ");
+  return plain
+    .split(/(?<=[.!?:])\s+|\.\s*\.\s*/)
+    .map((x) => x.replace(/[\s.:]+$/, "").trim())
+    .filter(
+      (x) => x.length > 3 && !/click here|for more details|learn about|please review|guidelines|best practice/i.test(x),
+    )
+    .slice(0, max)
+    .map((x) => `${x}.`);
+}
+
+/**
  * TikTok's product review in Mastore's words. Every new product and every edit is reviewed; PENDING
  * means in review, FAILED means turned down, with TikTok's reasons when the product was read in full.
  */
@@ -44,12 +68,8 @@ export function reviewOf(s: Pick<Snapshot, "status" | "rejection">): {
 } {
   if (s.status === "PENDING") return { state: "processing" };
   if (s.status !== "FAILED") return { state: "live" };
-  const sentence = (t: string) => {
-    const x = t.trim();
-    return /[.!?]$/.test(x) ? x : `${x}.`;
-  };
-  const reasons = [...new Set(s.rejection?.reasons ?? [])].map(sentence);
-  const suggestions = [...new Set(s.rejection?.suggestions ?? [])].map(sentence);
+  const reasons = [...new Set((s.rejection?.reasons ?? []).flatMap((t) => readable(t, 1)))];
+  const suggestions = [...new Set((s.rejection?.suggestions ?? []).flatMap((t) => readable(t, 2)))];
   const why = reasons.length > 0 ? ` ${reasons.join(" ")}` : "";
   const fix = suggestions.length > 0 ? ` TikTok suggests: ${suggestions.join(" ")}` : "";
   return {
