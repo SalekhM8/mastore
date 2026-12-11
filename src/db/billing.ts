@@ -93,6 +93,18 @@ export async function trialsEndedUnapplied(now: Date): Promise<{ id: string }[]>
       and not coalesce((settings->>'trial_plan_applied_at')::timestamptz >= trial_ends_at, false)`;
 }
 
+/**
+ * Card first: from now on this workspace starts its trial by adding a card on Billing
+ * (domain/billing.ts cardFirstPending). Settings must stay a JSON object: pass json(), never a
+ * JSON.stringify(...) string cast to ::jsonb, which postgres.js stores as a string and `||` then
+ * turns settings into an array (the 22 Nov to 3 Dec bug).
+ */
+export async function markCardFirst(workspaceId: string): Promise<void> {
+  const sql = db();
+  await sql`update public.workspaces set settings = settings || ${json(sql, { card_first: true })}
+    where id = ${workspaceId}`;
+}
+
 export async function markTrialPlanApplied(workspaceId: string, now: Date): Promise<void> {
   const sql = db();
   await sql`update public.workspaces set settings = settings || ${json(sql, { trial_plan_applied_at: now.toISOString() })}
