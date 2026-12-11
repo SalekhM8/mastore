@@ -50,7 +50,9 @@ function readable(text: string, max: number): string[] {
   return plain
     .split(/(?<=[.!?:])\s+|\.\s*\.\s*/)
     .map((x) => x.replace(/[\s.:]+$/, "").trim())
-    .filter((x) => x.length > 3 && !/click here|for more details|learn about|please review|guidelines|best practice/i.test(x))
+    .filter(
+      (x) => x.length > 3 && !/click here|for more details|learn about|please review|guidelines|best practice/i.test(x),
+    )
     .slice(0, max)
     .map((x) => `${x}.`);
 }
